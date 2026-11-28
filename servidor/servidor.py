@@ -3914,6 +3914,127 @@ def quem_esta_em_casa():
     return jsonify({"pessoas": sorted(pessoas.values(), key=lambda x: (not x["em_casa"], x["nome"])), "configurado": True})
 
 
+# ---------- Comandos de voz/texto sem IA ("desliga a TV da sala") ----------
+APPS_POR_NOME = {
+    "youtube": ["com.google.android.youtube.tv", "com.google.android.youtube"],
+    "netflix": ["com.netflix.ninja", "com.netflix.mediaclient"],
+    "prime": ["com.amazon.amazonvideo.livingroom", "com.amazon.avod.thirdpartyclient"],
+    "disney": ["com.disney.disneyplus"], "max": ["com.wbd.stream", "com.hbo.hbonow"],
+    "globoplay": ["com.globo.globotv"], "spotify": ["com.spotify.tv.android", "com.spotify.music"],
+    "plex": ["com.plexapp.android"], "twitch": ["tv.twitch.android.app"], "pluto": ["tv.pluto.android"],
+    "whatsapp": ["com.whatsapp"], "instagram": ["com.instagram.android"], "tiktok": ["com.zhiliaoapp.musically"],
+}
+NOME_BONITO_APP = {"youtube": "YouTube", "netflix": "Netflix", "prime": "Prime Video", "disney": "Disney+",
+                   "max": "Max", "globoplay": "Globoplay", "spotify": "Spotify", "plex": "Plex", "twitch": "Twitch",
+                   "pluto": "Pluto TV", "whatsapp": "WhatsApp", "instagram": "Instagram", "tiktok": "TikTok"}
+PALAVRAS_VAZIAS = {"tv", "televisao", "da", "do", "de", "a", "o", "na", "no", "em", "celular", "notebook"}
+NUMEROS = {"um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7,
+           "oito": 8, "nove": 9, "dez": 10}
+
+
+def _escolher_aparelhos(t, aparelhos):
+    """Acha de quais aparelhos a frase fala pelo nome ('sala', 'quarto'). 'todas'/'tudo' = todas as TVs."""
+    controlaveis = [d for d in aparelhos if d.get("tipo") in ("tv", "celular", "outro")]
+    if re.search(r"\b(todas|todos|tudo|todas as tvs)\b", t):
+        return [d for d in controlaveis if d.get("tipo") == "tv"] or controlaveis
+    palavras = set(t.split())
+    pontos = []
+    for d in controlaveis:
+        chaves = [w for w in sem_acento(d["nome"]).split() if w not in PALAVRAS_VAZIAS]
+        acertos = sum(1 for w in chaves if w in palavras)
+        if acertos:
+            pontos.append((acertos, d))
+    if pontos:
+        melhor = max(p for p, _ in pontos)
+        return [d for p, d in pontos if p == melhor]
+    tvs = [d for d in controlaveis if d.get("tipo") == "tv"]
+    return tvs if len(tvs) == 1 else []
+
+
+def entender_comando(texto, aparelhos, cenas):
+    """Transforma a frase em passos. Devolve (passos, cena, resposta) ou (None, None, motivo)."""
+    t = re.sub(r"[^a-z0-9 ]", " ", sem_acento(texto))
+    t = re.sub(r"\s+", " ", t).strip()
+    if not t:
+        return None, None, "Diga o que fazer."
+    # Cena pelo nome ("boa noite", "roda a cena cinema")
+    for c in cenas:
+        nome = sem_acento(c.get("nome", ""))
+        if nome and (nome in t):
+            return [], c, f"Rodando a cena \"{c['nome']}\"."
+    alvo = _escolher_aparelhos(t, aparelhos)
+    numero = next((int(w) for w in t.split() if w.isdigit() and int(w) <= 30), None) \
+        or next((NUMEROS[w] for w in t.split() if w in NUMEROS), None)
+
+    def passos_para(acao, **extra):
+        return [dict({"tipo": acao, "dispositivo_id": d["id"]}, **extra) for d in alvo]
+
+    acao = None
+    app = next((nome for nome in APPS_POR_NOME if re.search(r"\b" + nome + r"\b", t)), None)
+    if app and not re.search(r"\b(desliga|desligar|apaga|apagar|fecha|fechar)\b", t):
+        pacotes = APPS_POR_NOME[app]
+        passos = []
+        for d in alvo:
+            ok, apps, _ = listar_apps(d)
+            instalados = {a["pacote"] for a in apps} if ok else set()
+            pacote = next((p for p in pacotes if p in instalados), pacotes[0])
+            passos.append({"tipo": "app", "dispositivo_id": d["id"], "pacote": pacote})
+        acao, feito = "app", f"abri o {NOME_BONITO_APP.get(app, app.title())}"
+    elif re.search(r"\b(desliga|desligar|apaga|apagar)\b", t):
+        acao, passos, feito = "desligar", passos_para("comando", comando="SLEEP", repetir=1), "desliguei"
+    elif re.search(r"\b(liga|ligar|acende|acender)\b", t):
+        acao, passos, feito = "ligar", passos_para("acordar"), "mandei ligar"
+    elif re.search(r"\b(aumenta|aumentar|sobe|subir|mais alto)\b", t) or re.search(r"volume (mais|pra cima|\+)", t):
+        acao, passos, feito = "volume", passos_para("comando", comando="VOLUME_UP", repetir=numero or 3), "aumentei o volume"
+    elif re.search(r"\b(abaixa|abaixar|diminui|diminuir|mais baixo|baixa)\b", t) or re.search(r"volume (menos|pra baixo|-)", t):
+        acao, passos, feito = "volume", passos_para("comando", comando="VOLUME_DOWN", repetir=numero or 3), "abaixei o volume"
+    elif re.search(r"\b(muta|mutar|mudo|silencio|sem som|tira o som)\b", t):
+        acao, passos, feito = "mudo", passos_para("comando", comando="MUTE", repetir=1), "deixei no mudo"
+    elif re.search(r"\b(pausa|pausar|pause|continua|continuar|play|despausa)\b", t):
+        acao, passos, feito = "play", passos_para("comando", comando="MEDIA_PLAY_PAUSE", repetir=1), "apertei play/pause"
+    elif re.search(r"\b(volta|voltar)\b", t):
+        acao, passos, feito = "voltar", passos_para("comando", comando="BACK", repetir=1), "voltei"
+    elif re.search(r"\b(inicio|tela inicial|home)\b", t):
+        acao, passos, feito = "inicio", passos_para("comando", comando="HOME", repetir=1), "fui pro início"
+    elif re.search(r"\b(manda|mandar|mostra|mostrar|avisa|avisar|escreve)\b.*\b(mensagem|aviso|que|dizendo)\b", t):
+        m = re.search(r"\b(?:dizendo|que|mensagem)\b\s*(?:que\s+)?(.+)$", texto, re.I)
+        recado = (m.group(1) if m else "").strip()
+        for d in alvo:  # tira o nome do aparelho do fim do recado ("... na tv da sala")
+            recado = re.sub(r"\s*(na|no)\s+" + re.escape(d["nome"]) + r"\s*$", "", recado, flags=re.I)
+        if not recado:
+            return None, None, "Qual é a mensagem? Ex: \"avisa na TV da sala que o jantar está pronto\"."
+        acao, passos, feito = "mensagem", passos_para("mensagem", texto=recado[:150]), "mostrei a mensagem"
+    if acao is None:
+        return None, None, "Não entendi esse comando."
+    if not alvo:
+        nomes = ", ".join(d["nome"] for d in aparelhos if d.get("tipo") in ("tv", "celular", "outro")) or "nenhum"
+        return None, None, f"Em qual aparelho? Diga o nome (ex: \"na TV da sala\"). Aparelhos: {nomes}."
+    return passos, None, f"Pronto, {feito}: " + ", ".join(d["nome"] for d in alvo) + "."
+
+
+@app.route("/api/falar", methods=["POST"])
+@exige_login
+def rota_falar():
+    texto = str((request.get_json(silent=True) or {}).get("texto", ""))[:300]
+    aparelhos = listar_dispositivos_salvos()
+    passos, cena, resposta = entender_comando(texto, aparelhos, listar_cenas_salvas())
+    if passos is None and cena is None:
+        return jsonify({"entendeu": False, "resposta": resposta})
+    if cena is not None:
+        if not iniciar_cena(cena, "voz", request.usuario):
+            return jsonify({"entendeu": True, "ok": False, "resposta": f"A cena \"{cena['nome']}\" já está rodando."})
+        return jsonify({"entendeu": True, "ok": True, "resposta": resposta})
+    erros = []
+    for passo in passos:
+        ok, _desc, erro, _codigo = executar_passo(passo, aparelhos, "voz", request.usuario)
+        if not ok:
+            nome = next((d["nome"] for d in aparelhos if d["id"] == passo["dispositivo_id"]), "?")
+            erros.append(f"{nome}: {erro}")
+    if erros:
+        return jsonify({"entendeu": True, "ok": False, "resposta": "Não consegui em " + "; ".join(erros)})
+    return jsonify({"entendeu": True, "ok": True, "resposta": resposta})
+
+
 def ip_da_rede():
     """Só para mostrar no terminal o endereço para abrir em outros aparelhos."""
     try:

@@ -286,6 +286,9 @@
     .rede-item .texto strong { display: block; }
     .rede-item select { width: auto; margin: 0; padding: 7px; font-size: 13px; }
     .rede-item button { padding: 7px 10px; font-size: 13px; }
+    .resposta-casa { margin: -12px 0 20px; padding: 10px 14px; background: #1A2747; border-left: 3px solid #FFD23F; border-radius: 10px; color: white; }
+    .resposta-casa.erro { border-left-color: #FF8A8A; }
+    #btnMicCasa.gravando { background: #FF5D5D; color: white; }
   </style>
 </head>
 <body>
@@ -374,8 +377,10 @@
           <div class="barra-ia">
             <span>✨</span>
             <input id="campoIA" placeholder="Fale com a casa… ex: desliga a TV da sala" autocomplete="off">
+            <button id="btnMicCasa" class="cinza escondido" title="Falar">🎤</button>
             <button id="btnIA">Enviar</button>
           </div>
+          <p id="respostaCasa" class="detalhe resposta-casa escondido"></p>
           <div class="atalhos">
             <button class="atalho" id="btnAbrirEnviar">📤 Enviar arquivos</button>
             <button class="atalho" data-ir="arquivos">📁 Ver arquivos</button>
@@ -2469,10 +2474,33 @@
     }
 
     // Barra "Fale com a casa": manda para o Assistente
-    function perguntarCasa() {
+    function respostaCasa(texto, erro) {
+      const r = pegar("respostaCasa");
+      r.textContent = texto;
+      r.classList.toggle("erro", !!erro);
+      r.classList.remove("escondido");
+      clearTimeout(respostaCasa.timer);
+      respostaCasa.timer = setTimeout(function () { r.classList.add("escondido"); }, 12000);
+    }
+    async function perguntarCasa() {
       const texto = pegar("campoIA").value.trim();
       if (!texto) return;
       pegar("campoIA").value = "";
+      respostaCasa("…");
+      // 1º: o "cérebro" grátis do servidor entende os comandos simples
+      try {
+        const r = await postar("/api/falar", { texto: texto });
+        if (r.entendeu) { respostaCasa(r.resposta, !r.ok); return; }
+        let iaLigada = false;
+        try { iaLigada = (await api("/api/ia/status")).configurada; } catch (erro) { /* sem IA */ }
+        if (!iaLigada) {
+          respostaCasa(r.resposta + " Tente: \"desliga a TV da sala\", \"aumenta o volume do quarto\", \"abre o YouTube na sala\", "
+            + "\"avisa na TV da sala que o jantar está pronto\" ou o nome de uma cena.", true);
+          return;
+        }
+      } catch (erro) { respostaCasa(erro.message, true); return; }
+      // 2º: o que ele não entendeu vai pro assistente de IA
+      pegar("respostaCasa").classList.add("escondido");
       mostrarAba("assistente");
       pegar("campoChat").value = texto;
       setTimeout(function () {
@@ -2484,6 +2512,30 @@
       }, 400);
     }
     pegar("btnIA").addEventListener("click", perguntarCasa);
+    // 🎤 no Início: só aparece onde o navegador libera o microfone (no PC por localhost, ou https)
+    (function microfoneCasa() {
+      const Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Reconhecimento || !window.isSecureContext) return;
+      const botao = pegar("btnMicCasa");
+      botao.classList.remove("escondido");
+      let ouvindo = null;
+      botao.addEventListener("click", function () {
+        if (ouvindo) { ouvindo.stop(); return; }
+        const r = new Reconhecimento();
+        r.lang = "pt-BR";
+        r.interimResults = false;
+        r.onresult = function (e) { pegar("campoIA").value = e.results[0][0].transcript; perguntarCasa(); };
+        r.onerror = function (e) {
+          respostaCasa(e.error === "not-allowed" ? "O microfone está bloqueado neste site. Libere nas permissões do navegador." : "Não ouvi direito, tenta de novo.", true);
+        };
+        r.onend = function () { ouvindo = null; botao.classList.remove("gravando"); botao.textContent = "🎤"; };
+        ouvindo = r;
+        botao.classList.add("gravando");
+        botao.textContent = "⏹";
+        respostaCasa("Pode falar…");
+        r.start();
+      });
+    })();
     pegar("campoIA").addEventListener("keydown", function (e) { if (e.key === "Enter") perguntarCasa(); });
 
     // Cenas rápidas no Início

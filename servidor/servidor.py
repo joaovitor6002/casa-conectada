@@ -4035,6 +4035,137 @@ def rota_falar():
     return jsonify({"entendeu": True, "ok": True, "resposta": resposta})
 
 
+# ---------- Adicionar um servidor novo à casa com um código de 6 números ----------
+codigos_pareamento = {}  # codigo -> {"expira", "tentativas"}
+tentativas_pareamento = {"n": 0, "desde": 0.0}
+
+
+def _chaves_do_codigo(codigo, sal):
+    dk = hashlib.pbkdf2_hmac("sha256", codigo.encode(), sal, 150000, dklen=64)
+    return dk[:32], dk[32:]
+
+
+def _cifrar_com(chaves, dados):
+    k_cifra, k_mac = chaves
+    nonce = secrets.token_bytes(16)
+    fluxo = b"".join(hmac.new(k_cifra, nonce + i.to_bytes(8, "big"), hashlib.sha256).digest()
+                     for i in range((len(dados) + 31) // 32))[:len(dados)]
+    corpo = nonce + _xor(dados, fluxo)
+    return hmac.new(k_mac, corpo, hashlib.sha256).digest() + corpo
+
+
+def _decifrar_com(chaves, pacote):
+    k_cifra, k_mac = chaves
+    marca, corpo = pacote[:32], pacote[32:]
+    if len(pacote) < 49 or not hmac.compare_digest(marca, hmac.new(k_mac, corpo, hashlib.sha256).digest()):
+        raise ValueError("código errado")
+    nonce, cifrado = corpo[:16], corpo[16:]
+    fluxo = b"".join(hmac.new(k_cifra, nonce + i.to_bytes(8, "big"), hashlib.sha256).digest()
+                     for i in range((len(cifrado) + 31) // 32))[:len(cifrado)]
+    return _xor(cifrado, fluxo)
+
+
+@app.route("/api/pareamento/codigo", methods=["POST"])
+@exige_admin
+def gerar_codigo_pareamento():
+    agora = time.time()
+    for c in [c for c, v in codigos_pareamento.items() if v["expira"] < agora]:
+        codigos_pareamento.pop(c, None)
+    codigo = f"{secrets.randbelow(1000000):06d}"
+    codigos_pareamento[codigo] = {"expira": agora + 600, "tentativas": 0}
+    registrar("site", request.usuario, "Gerou um código para adicionar servidor", True)
+    return jsonify({"codigo": codigo, "endereco": f"{ip_da_rede()}:{PORTA}", "expira_em": 600})
+
+
+@app.route("/api/pareamento/trocar", methods=["POST"])
+def trocar_pareamento():
+    """O servidor novo prova que tem o código e recebe a chave da casa, cifrada com o próprio código."""
+    agora = time.time()
+    if agora - tentativas_pareamento["desde"] > 600:
+        tentativas_pareamento.update(n=0, desde=agora)
+    if tentativas_pareamento["n"] >= 10:
+        return jsonify({"erro": "Muitas tentativas. Gere um código novo daqui a 10 minutos."}), 429
+    dados = request.get_json(silent=True) or {}
+    try:
+        sal = base64.b64decode(str(dados.get("sal", "")))
+        prova = base64.b64decode(str(dados.get("prova", "")))
+    except ValueError:
+        return jsonify({"erro": "pedido inválido"}), 400
+    if len(sal) != 16:
+        return jsonify({"erro": "pedido inválido"}), 400
+    for codigo, v in list(codigos_pareamento.items()):
+        if v["expira"] < agora:
+            codigos_pareamento.pop(codigo, None)
+            continue
+        chaves = _chaves_do_codigo(codigo, sal)
+        try:
+            if _decifrar_com(chaves, prova) != b"casa-conectada-pareamento":
+                continue
+        except ValueError:
+            continue
+        codigos_pareamento.pop(codigo, None)  # cada código vale uma vez
+        cfg = config_atualiza()
+        pacote = json.dumps({"segredo": _segredo, "nome": platform.node(),
+                             "hub": cfg["hub"], "publica": cfg["publica"]}).encode()
+        notificar(f"Um servidor novo ({request.remote_addr}) entrou na casa com o código.", "servidor", "admin", "servidores")
+        registrar("rede", request.remote_addr, "Servidor novo entrou na casa", True)
+        return jsonify({"chave": base64.b64encode(_cifrar_com(chaves, pacote)).decode()})
+    tentativas_pareamento["n"] += 1
+    return jsonify({"erro": "Código errado ou vencido. Gere um novo no servidor da casa."}), 403
+
+
+@app.route("/api/pareamento/entrar", methods=["POST"])
+@exige_admin
+def entrar_numa_casa():
+    """Roda no servidor NOVO: usa o código pra pegar a chave da casa e religa já fazendo parte dela."""
+    dados = request.get_json(silent=True) or {}
+    codigo = re.sub(r"\D", "", str(dados.get("codigo", "")))
+    endereco = str(dados.get("endereco", "")).strip().replace("http://", "").rstrip("/")
+    if len(codigo) != 6:
+        return jsonify({"erro": "O código tem 6 números."}), 400
+    if endereco and ":" not in endereco:
+        endereco += f":{PORTA}"
+    candidatos = [f"http://{endereco}"] if endereco else []
+    if not candidatos:
+        achado = achar_hub() or achar_principal()
+        if not achado:
+            return jsonify({"erro": "Não achei o servidor da casa na rede. Digite o endereço que aparece junto do código."}), 404
+        candidatos = [achado]
+    sal = secrets.token_bytes(16)
+    chaves = _chaves_do_codigo(codigo, sal)
+    prova = _cifrar_com(chaves, b"casa-conectada-pareamento")
+    corpo = json.dumps({"sal": base64.b64encode(sal).decode(), "prova": base64.b64encode(prova).decode()}).encode()
+    try:
+        pedido = urllib.request.Request(candidatos[0] + "/api/pareamento/trocar", data=corpo, method="POST",
+                                        headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(pedido, timeout=20) as r:
+            resposta = json.loads(r.read(64 * 1024).decode())
+    except urllib.error.HTTPError as erro:
+        try:
+            msg = json.loads(erro.read().decode()).get("erro")
+        except (ValueError, OSError):
+            msg = ""
+        return jsonify({"erro": msg or f"O servidor da casa recusou ({erro.code})."}), 400
+    except (OSError, ValueError):
+        return jsonify({"erro": "Não consegui falar com o servidor da casa nesse endereço."}), 502
+    try:
+        casa = json.loads(_decifrar_com(chaves, base64.b64decode(resposta["chave"])).decode())
+    except (ValueError, KeyError):
+        return jsonify({"erro": "A resposta do servidor da casa veio estranha. Tente de novo."}), 502
+    segredo = str(casa.get("segredo", "")).strip()
+    if len(segredo) < 16:
+        return jsonify({"erro": "Chave inválida."}), 502
+    if segredo != _segredo:
+        ARQ_SEGREDO.write_text(segredo, encoding="utf-8")
+    cfg = config_atualiza()
+    cfg.update(publica=False, hub=False, origem="", hub_url="", auto=True, modo="receber")
+    salvar_json(ARQ_CONFIG_ATUALIZA, cfg)
+    registrar("site", request.usuario, f"Entrou na casa de {casa.get('nome') or candidatos[0]}", True)
+    reiniciar_servidor()
+    return jsonify({"ok": True, "mensagem": f"Pronto! Este servidor entrou na casa ({casa.get('nome') or 'servidor da casa'}). "
+                                           "Ele vai religar e começar a sincronizar. Depois entre de novo com o login da casa."})
+
+
 def ip_da_rede():
     """Só para mostrar no terminal o endereço para abrir em outros aparelhos."""
     try:

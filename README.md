@@ -92,6 +92,8 @@ Notebook antigo (Windows 7) ── mesmo servidor, recebe as versões novas sozi
 
 **Windows 7:** `python win7/montar_pacote.py` gera um `.zip` com Python 3.8 portátil, Flask e ADB. No notebook, é só extrair e rodar o `INSTALAR.bat`.
 
+**Adicionar outro servidor à casa:** no servidor que já existe, vá em *Mais → Servidores → + Adicionar servidor* e anote o código de 6 números. No computador novo, abra o site dele em *Mais → Atualizações → Entrar numa casa* e digite o código. Ele recebe a chave da casa (cifrada com o próprio código), religa e começa a sincronizar.
+
 **IA (opcional):** crie uma chave em [console.anthropic.com](https://console.anthropic.com) (é paga à parte) e cole no arquivo `chave_anthropic.txt` da pasta de dados.
 
 ## Próximos passos

@@ -289,6 +289,7 @@
     .resposta-casa { margin: -12px 0 20px; padding: 10px 14px; background: #1A2747; border-left: 3px solid #FFD23F; border-radius: 10px; color: white; }
     .resposta-casa.erro { border-left-color: #FF8A8A; }
     #btnMicCasa.gravando { background: #FF5D5D; color: white; }
+    .codigo-par { font-size: 44px; letter-spacing: 10px; font-weight: 800; color: #FFD23F; margin: 6px 0; font-family: ui-monospace, Consolas, monospace; }
   </style>
 </head>
 <body>
@@ -751,6 +752,13 @@
           <p class="detalhe" style="margin-bottom:14px">Os computadores da casa que rodam o Casa Conectada. Eles trocam usuários, aparelhos e cenas entre si e o principal manda as atualizações.</p>
           <div class="linha-botoes" style="margin-bottom:14px">
             <button id="btnAtualizarServidores" class="cinza">↻ Atualizar</button>
+            <button id="btnAdicionarServidor">+ Adicionar servidor</button>
+          </div>
+          <div id="painelCodigo" class="painel escondido">
+            <h3>Código pra adicionar um servidor</h3>
+            <div class="codigo-par" id="codigoPar">------</div>
+            <p class="detalhe" id="infoCodigo"></p>
+            <p class="detalhe" style="margin-top:10px">No computador novo: instale o Casa Conectada, abra o site dele, entre em <strong>Mais → Atualizações → Entrar numa casa</strong> e digite este código (e o endereço, se ele pedir).</p>
           </div>
           <p id="avisoServidores" class="detalhe" style="min-height:20px;margin-bottom:10px"></p>
           <div id="gradeServidores" class="grade-servidores"></div>
@@ -838,6 +846,14 @@
               <button id="btnAtuPublicar" class="cinza">📦 Publicar versão agora</button>
             </div>
             <p id="avisoAtu" class="detalhe" style="min-height:20px;margin-top:10px"></p>
+          </div>
+          <div class="painel">
+            <h3>Entrar numa casa (servidor novo)</h3>
+            <p class="detalhe" style="margin-bottom:12px">Use num computador que acabou de instalar o Casa Conectada. Num servidor que já está na casa, gere o código em <strong>Mais → Servidores → + Adicionar servidor</strong>.</p>
+            <input id="parCodigo" placeholder="Código de 6 números" inputmode="numeric" maxlength="7" autocomplete="off">
+            <input id="parEndereco" placeholder="Endereço do servidor da casa (opcional, ex: 192.168.0.9:5000)" autocomplete="off">
+            <button id="btnEntrarCasa">Entrar na casa</button>
+            <p id="avisoPar" class="detalhe" style="min-height:20px;margin-top:10px"></p>
           </div>
           <p class="detalhe">Na fonte das atualizações, toda vez que o servidor liga com código novo, uma versão nova é publicada sozinha. Os outros servidores da casa baixam, conferem a assinatura e instalam sozinhos. Seus usuários, aparelhos e cenas não são mexidos, só o programa.</p>
         </section>
@@ -2393,6 +2409,25 @@
       } catch (erro) { pegar("avisoServidores").textContent = erro.message; }
     }
     pegar("btnAtualizarServidores").addEventListener("click", carregarServidores);
+    let relogioCodigo = null;
+    pegar("btnAdicionarServidor").addEventListener("click", async function () {
+      try {
+        const r = await postar("/api/pareamento/codigo", {});
+        pegar("painelCodigo").classList.remove("escondido");
+        pegar("codigoPar").textContent = r.codigo.slice(0, 3) + " " + r.codigo.slice(3);
+        const fim = Date.now() + r.expira_em * 1000;
+        clearInterval(relogioCodigo);
+        const atualizar = function () {
+          const s = Math.max(0, Math.round((fim - Date.now()) / 1000));
+          pegar("infoCodigo").textContent = s
+            ? "Endereço deste servidor: " + r.endereco + " · vale por mais " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + " e só uma vez."
+            : "Esse código venceu. Clique em \"+ Adicionar servidor\" pra gerar outro.";
+          if (!s) { clearInterval(relogioCodigo); pegar("codigoPar").textContent = "------"; }
+        };
+        atualizar();
+        relogioCodigo = setInterval(atualizar, 1000);
+      } catch (erro) { pegar("avisoServidores").textContent = erro.message; }
+    });
 
     // ---------- Notificações (sininho) ----------
     const ICONE_AVISO = { arquivo: "📤", conta: "👤", servidor: "🖥️", atualizacao: "🔄", falha: "⚠️", seguranca: "🔒", info: "🔔" };
@@ -2759,6 +2794,16 @@
       } catch (erro) { pegar("avisoAtu").textContent = erro.message; }
       b.disabled = false;
       carregarAtualizacoes();
+    });
+    pegar("btnEntrarCasa").addEventListener("click", async function () {
+      const b = pegar("btnEntrarCasa");
+      b.disabled = true;
+      pegar("avisoPar").textContent = "Falando com o servidor da casa...";
+      try {
+        const r = await postar("/api/pareamento/entrar", { codigo: pegar("parCodigo").value, endereco: pegar("parEndereco").value });
+        pegar("avisoPar").textContent = r.mensagem;
+        setTimeout(function () { sair("Este servidor entrou na casa. Entre com o seu login da casa."); location.reload(); }, 12000);
+      } catch (erro) { pegar("avisoPar").textContent = erro.message; b.disabled = false; }
     });
     pegar("btnAtuPublicar").addEventListener("click", async function () {
       try {

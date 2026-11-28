@@ -19,6 +19,8 @@ Os dados ficam FORA do OneDrive, em C:\\Users\\<você>\\CasaConectada
 import getpass
 import ipaddress
 import json
+import struct
+import http.client
 import os
 import re
 import secrets
@@ -70,7 +72,10 @@ ARQ_AGENDAS = PASTA_DADOS / "agendas.json"
 ARQ_APAGADOS_LISTAS = PASTA_DADOS / "apagados_listas.json"  # aparelhos/cenas/horários apagados (sincronizar)
 ARQ_NOTIFICACOES = PASTA_DADOS / "notificacoes.json"
 ARQ_PRESENCA_SYNC = PASTA_DADOS / "presenca.json"
-ARQUIVOS_SINCRONIZADOS = {ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES, ARQ_PRESENCA_SYNC}
+ARQ_ROTINAS = PASTA_DADOS / "rotinas.json"  # o que fazer quando alguém chega ou sai
+ARQ_INTERNET = PASTA_DADOS / "internet.json"  # testes de velocidade
+LISTAS_SYNC = (ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES, ARQ_PRESENCA_SYNC, ARQ_ROTINAS, ARQ_INTERNET)
+ARQUIVOS_SINCRONIZADOS = set(LISTAS_SYNC)
 ARQ_HISTORICO = PASTA_DADOS / "historico.jsonl"
 ARQ_SEGREDO = PASTA_DADOS / "segredo.key"
 ARQ_CHAVE_IA = PASTA_DADOS / "chave_anthropic.txt"
@@ -366,6 +371,19 @@ def so_rede_local():
         return jsonify({"erro": "acesso negado"}), 403
     if not e_rede_local(ip):
         return jsonify({"erro": "acesso negado"}), 403
+    if "Cf-Connecting-Ip" in request.headers:  # veio de fora pelo túnel do Cloudflare
+        tunel = globals().get("estado_tunel") or {}
+        if request.remote_addr not in ("127.0.0.1", "::1") or not tunel.get("proc"):
+            return jsonify({"erro": "acesso negado"}), 403
+        if request.path.startswith(("/api/sync/", "/api/pareamento/trocar", "/api/atualizacao/pacote", "/api/cadastro")):
+            return jsonify({"erro": "Isso só funciona dentro de casa."}), 403
+
+
+def ip_cliente():
+    """IP de quem pediu. Pelo túnel, usa o IP real da pessoa (pra contar tentativas de senha)."""
+    if "Cf-Connecting-Ip" in request.headers and request.remote_addr in ("127.0.0.1", "::1"):
+        return "fora:" + request.headers["Cf-Connecting-Ip"][:64]
+    return request.remote_addr
 
 
 @app.after_request
@@ -477,6 +495,7 @@ for _nome, _tipo in (
     ("manifest.webmanifest", "application/manifest+json"),
     ("icone-192.png", "image/png"),
     ("icone-512.png", "image/png"),
+    ("sw.js", "text/javascript"),
 ):
     _rota_arquivo_site(_nome, _tipo)
 
@@ -514,7 +533,7 @@ def achar_conta(digitado, usuarios=None):
 
 @app.route("/api/login", methods=["POST"])
 def login():
-    ip = request.remote_addr
+    ip = ip_cliente()
     if bloqueado_por_tentativas(ip):
         return jsonify({"erro": "Muitas tentativas. Espere 5 minutos."}), 429
 
@@ -750,7 +769,7 @@ def testar_email():
 
 @app.route("/api/senha/esqueci", methods=["POST"])
 def senha_esqueci():
-    ip = request.remote_addr
+    ip = ip_cliente()
     if bloqueado_por_tentativas(ip):
         return jsonify({"erro": "Muitas tentativas. Espere 5 minutos."}), 429
     usuarios = ler_usuarios()
@@ -841,7 +860,7 @@ def salvar_minha_conta():
 @exige_login
 def trocar_minha_senha():
     dados = request.get_json(silent=True) or {}
-    ip = request.remote_addr
+    ip = ip_cliente()
     if bloqueado_por_tentativas(ip):
         return jsonify({"erro": "Muitas tentativas. Espere 5 minutos."}), 429
     with trava_arquivos:
@@ -934,7 +953,7 @@ def ver_foto_usuario(nome):
 @app.route("/api/cadastro", methods=["POST"])
 def cadastro():
     """Qualquer um da rede de casa pode pedir uma conta; ela só funciona depois que o administrador aprovar."""
-    ip = request.remote_addr
+    ip = ip_cliente()
     agora = time.time()
     recentes = [t for t in cadastros_por_ip.get(ip, []) if agora - t < 3600]
     if len(recentes) >= 3:
@@ -2986,7 +3005,7 @@ def estado_local():
     with trava_arquivos:
         return {"usuarios": usuarios_brutos(), "apagados": ler_json(ARQ_APAGADOS, {}),
                 "email": ler_json(ARQ_EMAIL, {}),
-                "listas": {a.stem: ler_json(a, []) for a in (ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES, ARQ_PRESENCA_SYNC)},
+                "listas": {a.stem: ler_json(a, []) for a in LISTAS_SYNC},
                 "apagados_listas": ler_json(ARQ_APAGADOS_LISTAS, {})}
 
 
@@ -3075,7 +3094,7 @@ def mesclar_listas(remoto, preferir_remoto):
     with trava_arquivos:
         todos_apag = ler_json(ARQ_APAGADOS_LISTAS, {})
         novo_apag = {k: dict(v) for k, v in todos_apag.items()}
-        for arquivo in (ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES, ARQ_PRESENCA_SYNC):
+        for arquivo in LISTAS_SYNC:
             col = arquivo.stem
             if col not in rem_listas:
                 continue  # o outro servidor ainda é da versão antiga
@@ -3870,6 +3889,7 @@ def laco_presenca():
         try:
             if ler_json(ARQ_PRESENCA, []):
                 varrer_rede()
+                checar_rotinas()
         except Exception as erro:  # nunca derruba o servidor
             print("Rede:", erro)
         time.sleep(180)
@@ -3915,25 +3935,10 @@ def marcar_dono():
 @app.route("/api/presenca")
 @exige_login
 def quem_esta_em_casa():
-    marcados = [p for p in ler_json(ARQ_PRESENCA, []) if isinstance(p, dict)]
-    if not marcados:
+    if not [p for p in ler_json(ARQ_PRESENCA, []) if isinstance(p, dict)]:
         return jsonify({"pessoas": [], "configurado": False})
-    usuarios = ler_usuarios()
-    agora = time.time()
-    pessoas = {}
-    with trava_rede:
-        vistos = dict(estado_rede["vistos"])
-    for p in marcados:
-        u = p.get("usuario")
-        if u not in usuarios:
-            continue
-        visto = vistos.get(p.get("mac"), 0)
-        atual = pessoas.setdefault(u, {"usuario": u, "nome": usuarios[u].get("nome") or u,
-                                       "foto_v": usuarios[u].get("foto_v", 0), "visto": 0})
-        atual["visto"] = max(atual["visto"], visto)
-    for pessoa in pessoas.values():
-        pessoa["em_casa"] = agora - pessoa["visto"] < 10 * 60
-    return jsonify({"pessoas": sorted(pessoas.values(), key=lambda x: (not x["em_casa"], x["nome"])), "configurado": True})
+    pessoas = pessoas_em_casa().values()
+    return jsonify({"pessoas": sorted(pessoas, key=lambda x: (not x["em_casa"], x["nome"])), "configurado": True})
 
 
 # ---------- Comandos de voz/texto sem IA ("desliga a TV da sala") ----------
@@ -4188,6 +4193,847 @@ def entrar_numa_casa():
                                            "Ele vai religar e começar a sincronizar. Depois entre de novo com o login da casa."})
 
 
+# ---------- Rotinas quando alguém chega ou sai ----------
+QUANDO_ROTINA = {"chegou": "Quando chegar em casa", "saiu": "Quando sair de casa",
+                 "primeiro_chegou": "Quando o primeiro chegar (casa vazia)", "todos_sairam": "Quando o último sair"}
+estado_presenca = {"antes": None}
+
+
+def pessoas_em_casa():
+    """usuario -> {nome, foto_v, visto, em_casa} de quem tem celular marcado."""
+    marcados = [p for p in ler_json(ARQ_PRESENCA, []) if isinstance(p, dict)]
+    usuarios = ler_usuarios()
+    agora = time.time()
+    with trava_rede:
+        vistos = dict(estado_rede["vistos"])
+    pessoas = {}
+    for p in marcados:
+        u = p.get("usuario")
+        if u not in usuarios:
+            continue
+        atual = pessoas.setdefault(u, {"usuario": u, "nome": usuarios[u].get("nome") or u,
+                                       "foto_v": usuarios[u].get("foto_v", 0), "visto": 0})
+        atual["visto"] = max(atual["visto"], vistos.get(p.get("mac"), 0))
+    for pessoa in pessoas.values():
+        pessoa["em_casa"] = agora - pessoa["visto"] < 10 * 60
+    return pessoas
+
+
+def disparar_rotina(rotina, quando, nome):
+    texto = {"chegou": f"{nome} chegou em casa", "saiu": f"{nome} saiu de casa",
+             "primeiro_chegou": f"{nome} chegou (a casa estava vazia)", "todos_sairam": "Todo mundo saiu de casa"}[quando]
+    cena = achar_cena(rotina.get("cena_id")) if rotina.get("cena_id") else None
+    if cena:
+        iniciar_cena(cena, "rotina", "rotina")
+        texto += f" · rodei a cena \"{cena['nome']}\""
+    if rotina.get("avisar", True) or cena:
+        notificar(texto + ".", "presenca", rotina.get("para") or "todos", "")
+    registrar("rotina", "rotina", f"Rotina \"{rotina.get('nome', '')}\": {texto}", True)
+
+
+def checar_rotinas():
+    pessoas = pessoas_em_casa()
+    agora_em_casa = {u for u, p in pessoas.items() if p["em_casa"]}
+    antes = estado_presenca["antes"]
+    estado_presenca["antes"] = agora_em_casa
+    if antes is None or not pessoas:
+        return  # primeira olhada depois de ligar: só aprende quem está
+    chegaram = agora_em_casa - antes
+    sairam = (antes - agora_em_casa) & set(pessoas)
+    if (not chegaram and not sairam) or principal_cuida_dos_horarios():
+        return
+    eventos = [("chegou", u) for u in chegaram] + [("saiu", u) for u in sairam]
+    if chegaram and not antes:
+        eventos.append(("primeiro_chegou", sorted(chegaram)[0]))
+    if sairam and not agora_em_casa:
+        eventos.append(("todos_sairam", ""))
+    rotinas = [r for r in ler_json(ARQ_ROTINAS, []) if isinstance(r, dict) and r.get("ativa", True)]
+    for quando, u in eventos:
+        for r in rotinas:
+            if r.get("quando") != quando:
+                continue
+            if quando in ("chegou", "saiu") and r.get("pessoa") and r["pessoa"] != u:
+                continue
+            try:
+                disparar_rotina(r, quando, pessoas[u]["nome"] if u else "")
+            except Exception as erro:
+                print("Rotina:", erro)
+
+
+@app.route("/api/rotinas")
+@exige_admin
+def listar_rotinas():
+    return jsonify({"itens": [r for r in ler_json(ARQ_ROTINAS, []) if isinstance(r, dict)], "quando": QUANDO_ROTINA})
+
+
+@app.route("/api/rotinas", methods=["POST"])
+@exige_admin
+def salvar_rotina():
+    d = request.get_json(silent=True) or {}
+    quando = str(d.get("quando", ""))
+    if quando not in QUANDO_ROTINA:
+        return jsonify({"erro": "Escolha quando a rotina acontece."}), 400
+    pessoa = str(d.get("pessoa", "")).strip().lower() if quando in ("chegou", "saiu") else ""
+    if pessoa and pessoa not in ler_usuarios():
+        return jsonify({"erro": "Pessoa não encontrada."}), 404
+    cena_id = str(d.get("cena_id", "")).strip()
+    if cena_id and not achar_cena(cena_id):
+        return jsonify({"erro": "Cena não encontrada."}), 404
+    avisar = bool(d.get("avisar", True))
+    if not cena_id and not avisar:
+        return jsonify({"erro": "A rotina precisa rodar uma cena ou avisar."}), 400
+    with trava_arquivos:
+        lista = [r for r in ler_json(ARQ_ROTINAS, []) if isinstance(r, dict)]
+        id_r = str(d.get("id", ""))
+        if not any(r.get("id") == id_r for r in lista):
+            id_r = secrets.token_hex(5)
+        nova = {"id": id_r, "nome": str(d.get("nome", "")).strip()[:60] or QUANDO_ROTINA[quando],
+                "quando": quando, "pessoa": pessoa, "cena_id": cena_id, "avisar": avisar,
+                "para": "todos", "ativa": bool(d.get("ativa", True))}
+        lista = [nova if r.get("id") == id_r else r for r in lista]
+        if nova not in lista:
+            lista.append(nova)
+        salvar_json(ARQ_ROTINAS, lista)
+    return jsonify({"ok": True, "id": id_r})
+
+
+@app.route("/api/rotinas/<id_r>", methods=["DELETE"])
+@exige_admin
+def apagar_rotina(id_r):
+    with trava_arquivos:
+        lista = [r for r in ler_json(ARQ_ROTINAS, []) if isinstance(r, dict) and r.get("id") != id_r]
+        salvar_json(ARQ_ROTINAS, lista)
+    return jsonify({"ok": True})
+
+
+# ---------- Backup automático dos dados da casa ----------
+PASTA_BACKUPS = PASTA_DADOS / "backups"
+FORA_DO_BACKUP = {"segredo.key", "chave_anthropic.txt", "email.json", "atualizacao.json", "tunel.json"}
+NOME_BACKUP_RE = re.compile(r"^casa-[0-9_-]+(-[a-z-]+)?\.zip$")
+serializador_backup = URLSafeTimedSerializer(_segredo, salt="casa-backup")
+TIPO_BACKUP_RE = re.compile(r"^casa-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-([a-z-]+))?$")
+
+
+def tipo_backup(nome):
+    achado = TIPO_BACKUP_RE.match(Path(nome).stem)
+    return (achado.group(1) or "") if achado else "?"
+
+
+def fazer_backup(motivo=""):
+    PASTA_BACKUPS.mkdir(parents=True, exist_ok=True)
+    nome = datetime.now().strftime("casa-%Y-%m-%d_%H-%M-%S") + (f"-{motivo}" if motivo else "") + ".zip"
+    destino = PASTA_BACKUPS / nome
+    temp = destino.with_suffix(".tmp")
+    with trava_arquivos, zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in sorted(PASTA_DADOS.glob("*.json")):
+            if p.name not in FORA_DO_BACKUP:
+                z.write(p, p.name)
+        for pasta in (PASTA_CAPAS, PASTA_FOTOS):
+            if pasta.is_dir():
+                for f in pasta.iterdir():
+                    if f.is_file():
+                        z.write(f, f"{pasta.name}/{f.name}")
+    os.replace(temp, destino)
+    # guarda os 14 diários mais novos e os 5 mais novos de cada outro tipo
+    grupos = {}
+    for p in sorted(PASTA_BACKUPS.glob("casa-*.zip"), reverse=True):
+        grupos.setdefault(tipo_backup(p.name), []).append(p)
+    for tipo, arquivos in grupos.items():
+        for velho in arquivos[14 if tipo == "" else 5:]:
+            try:
+                velho.unlink()
+            except OSError:
+                pass
+    return nome
+
+
+def lista_backups():
+    itens = []
+    for p in sorted(PASTA_BACKUPS.glob("casa-*.zip"), reverse=True) if PASTA_BACKUPS.is_dir() else []:
+        try:
+            info = p.stat()
+        except OSError:
+            continue
+        itens.append({"nome": p.name, "tamanho": info.st_size, "quando": int(info.st_mtime), "tipo": tipo_backup(p.name)})
+    return itens
+
+
+def laco_backup():
+    time.sleep(120)
+    while True:
+        try:
+            diarios = [b for b in lista_backups() if tipo_backup(b["nome"]) == ""]
+            if not diarios or time.time() - diarios[0]["quando"] > 20 * 3600:
+                fazer_backup()
+        except Exception as erro:
+            print("Backup:", erro)
+        time.sleep(3600)
+
+
+def restaurar_backup(nome):
+    arquivo = PASTA_BACKUPS / nome
+    fazer_backup("antes-de-restaurar")
+    agora = time.time()
+    sincronizadas = {a.name for a in LISTAS_SYNC}
+    with trava_arquivos, zipfile.ZipFile(arquivo) as z:
+        for info in z.infolist():
+            n = info.filename
+            if "/" in n:
+                pasta, resto = n.split("/", 1)
+                if pasta not in (PASTA_CAPAS.name, PASTA_FOTOS.name) or not resto or Path(resto).name != resto:
+                    continue
+                destino = PASTA_DADOS / pasta / resto
+                dados = z.read(info)
+            else:
+                if not n.endswith(".json") or n in FORA_DO_BACKUP or Path(n).name != n:
+                    continue
+                destino = PASTA_DADOS / n
+                obj = json.loads(z.read(info).decode("utf-8"))
+                # a cópia restaurada tem que vencer a sincronização com os outros servidores
+                if n in sincronizadas and isinstance(obj, list):
+                    for item in obj:
+                        if isinstance(item, dict):
+                            item["atualizado"] = agora
+                elif n == ARQ_USUARIOS.name and isinstance(obj, dict):
+                    for u in obj.values():
+                        if isinstance(u, dict):
+                            u["atualizado"] = agora
+                elif n in (ARQ_APAGADOS.name, ARQ_APAGADOS_LISTAS.name):
+                    obj = {}
+                dados = json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8")
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            temp = destino.with_name(destino.name + ".tmp")
+            temp.write_bytes(dados)
+            os.replace(temp, destino)
+
+
+@app.route("/api/backups")
+@exige_admin
+def rota_lista_backups():
+    return jsonify({"itens": lista_backups()})
+
+
+@app.route("/api/backups", methods=["POST"])
+@exige_admin
+def rota_fazer_backup():
+    nome = fazer_backup("manual")
+    registrar("site", request.usuario, "Fez um backup", True)
+    return jsonify({"ok": True, "nome": nome})
+
+
+@app.route("/api/backups/link")
+@exige_admin
+def rota_link_backup():
+    nome = request.args.get("nome", "")
+    if not NOME_BACKUP_RE.match(nome) or not (PASTA_BACKUPS / nome).is_file():
+        return jsonify({"erro": "backup não encontrado"}), 404
+    return jsonify({"url": "/baixar-backup/" + serializador_backup.dumps({"n": nome})})
+
+
+@app.route("/baixar-backup/<token>")
+def baixar_backup(token):
+    try:
+        nome = serializador_backup.loads(token, max_age=60).get("n", "")
+    except (BadSignature, SignatureExpired):
+        return jsonify({"erro": "link expirado"}), 403
+    if not NOME_BACKUP_RE.match(nome) or not (PASTA_BACKUPS / nome).is_file():
+        return jsonify({"erro": "backup não encontrado"}), 404
+    return send_file(PASTA_BACKUPS / nome, as_attachment=True, download_name=nome)
+
+
+@app.route("/api/backups/restaurar", methods=["POST"])
+@exige_admin
+def rota_restaurar_backup():
+    nome = str((request.get_json(silent=True) or {}).get("nome", ""))
+    if not NOME_BACKUP_RE.match(nome) or not (PASTA_BACKUPS / nome).is_file():
+        return jsonify({"erro": "backup não encontrado"}), 404
+    try:
+        restaurar_backup(nome)
+    except (OSError, ValueError, zipfile.BadZipFile) as erro:
+        return jsonify({"erro": f"Não consegui restaurar: {erro}"}), 500
+    registrar("site", request.usuario, f"Restaurou o backup {nome}", True)
+    notificar(f"{request.usuario} restaurou o backup de {nome[5:21].replace('_', ' ')}.", "servidor", "admin", "backup")
+    reiniciar_servidor()
+    return jsonify({"ok": True})
+
+
+# ---------- Alertas dos servidores ----------
+LIMITE_TEMPERATURA = 88
+LIMITE_DISCO_GB = 5
+alertas_enviados = {}
+estado_alerta_hub = {"avisado": False}
+
+
+def alertar(chave, texto, intervalo=6 * 3600):
+    if time.time() - alertas_enviados.get(chave, 0) < intervalo:
+        return
+    alertas_enviados[chave] = time.time()
+    notificar(texto, "alerta", "admin", "servidores")
+
+
+def checar_alertas():
+    info = info_deste_pc()
+    nome = info.get("nome") or "Este servidor"
+    nomes_temp = {"cpu": "o processador", "gpu": "a placa de vídeo", "placa": "a placa-mãe"}
+    for qual, valor in (info.get("temperaturas") or {}).items():
+        if valor and valor >= LIMITE_TEMPERATURA:
+            alertar(f"temp-{qual}", f"🔥 {nome}: {nomes_temp.get(qual, qual)} está a {round(valor)} °C.")
+    livre, total = info.get("disco_livre_gb"), info.get("disco_total_gb")
+    if livre is not None and total and (livre < LIMITE_DISCO_GB or livre / total < 0.05):
+        alertar("disco", f"💽 {nome}: o disco está quase cheio ({livre} GB livres).", 24 * 3600)
+    if info.get("bateria") is not None and info.get("carregando") is False:
+        alertar("tomada", f"🔌 {nome} está na bateria ({info['bateria']}%). Acabou a energia ou o carregador soltou?", 2 * 3600)
+        if info["bateria"] <= 15:
+            alertar("bateria", f"🪫 {nome}: bateria em {info['bateria']}%, vai desligar logo.", 3600)
+    cfg = config_atualiza()
+    if not cfg["hub"] and estado_sync.get("ok_em"):
+        sumido = time.time() - estado_sync["ok_em"]
+        if sumido > 10 * 60 and not estado_alerta_hub["avisado"]:
+            estado_alerta_hub["avisado"] = True
+            notificar("⚠️ O servidor principal da casa não responde há mais de 10 minutos.", "alerta", "admin", "servidores")
+        elif sumido < 120 and estado_alerta_hub["avisado"]:
+            estado_alerta_hub["avisado"] = False
+            notificar("✅ O servidor principal da casa voltou.", "servidor", "admin", "servidores")
+
+
+def laco_alertas():
+    time.sleep(90)
+    while True:
+        try:
+            checar_alertas()
+        except Exception as erro:
+            print("Alertas:", erro)
+        time.sleep(120)
+
+
+# ---------- Velocidade da internet ----------
+URL_BAIXAR_TESTE = "https://speed.cloudflare.com/__down?bytes="
+URL_SUBIR_TESTE = "https://speed.cloudflare.com/__up"
+estado_internet = {"testando": False, "erro": ""}
+INTERVALO_TESTE_INTERNET = 6 * 3600
+
+
+def _ping_internet():
+    conexao = http.client.HTTPSConnection("speed.cloudflare.com", timeout=6)
+    tempos = []
+    try:
+        for _ in range(5):
+            inicio = time.perf_counter()
+            conexao.request("GET", "/__down?bytes=0", headers={"User-Agent": "CasaConectada"})
+            conexao.getresponse().read()
+            tempos.append((time.perf_counter() - inicio) * 1000)
+    finally:
+        conexao.close()
+    return round(min(tempos[1:] or tempos))
+
+
+def _medir(trabalho, linhas, segundos):
+    contador = [0]
+    trava = threading.Lock()
+    fim = time.time() + segundos
+    aquecer = time.time() + 1.5
+    marca = {}
+
+    def somar(n):
+        with trava:
+            contador[0] += n
+            if time.time() >= aquecer and "t" not in marca:
+                marca.update(t=time.time(), b=contador[0])
+
+    linhas_t = [threading.Thread(target=trabalho, args=(fim, somar), daemon=True) for _ in range(linhas)]
+    for t in linhas_t:
+        t.start()
+    for t in linhas_t:
+        t.join(segundos + 15)
+    if "t" not in marca:
+        return 0.0
+    duracao = max(0.3, min(time.time(), fim) - marca["t"])
+    return round((contador[0] - marca["b"]) * 8 / duracao / 1e6, 1)
+
+
+def _baixar(fim, somar):
+    while time.time() < fim:
+        try:
+            pedido = urllib.request.Request(URL_BAIXAR_TESTE + "25000000", headers={"User-Agent": "CasaConectada"})
+            with urllib.request.urlopen(pedido, timeout=10) as r:
+                while time.time() < fim:
+                    pedaco = r.read(65536)
+                    if not pedaco:
+                        break
+                    somar(len(pedaco))
+        except OSError:
+            return
+
+
+def _subir(fim, somar):
+    bloco = os.urandom(2 * 1024 * 1024)
+    while time.time() < fim:
+        try:
+            pedido = urllib.request.Request(URL_SUBIR_TESTE, data=bloco, method="POST",
+                                            headers={"User-Agent": "CasaConectada", "Content-Type": "application/octet-stream"})
+            with urllib.request.urlopen(pedido, timeout=15) as r:
+                r.read()
+            somar(len(bloco))
+        except OSError:
+            return
+
+
+def testar_internet(quem="automático"):
+    if estado_internet["testando"]:
+        return None
+    estado_internet.update(testando=True, erro="")
+    try:
+        ping = _ping_internet()
+        baixa = _medir(_baixar, 4, 8)
+        sobe = _medir(_subir, 3, 7)
+        item = {"id": secrets.token_hex(5), "t": time.time(), "baixa": baixa, "sobe": sobe, "ping": ping,
+                "servidor": platform.node(), "quem": quem}
+        with trava_arquivos:
+            lista = [i for i in ler_json(ARQ_INTERNET, []) if isinstance(i, dict)]
+            lista.append(item)
+            lista.sort(key=lambda i: i.get("t", 0))
+            salvar_json(ARQ_INTERNET, lista[-200:])
+        return item
+    except (OSError, ValueError, http.client.HTTPException) as erro:
+        estado_internet["erro"] = ("O servidor não conseguiu um certificado seguro (Windows antigo?)"
+                                   if "CERTIFICATE" in str(erro).upper() else f"Não consegui medir: {erro}")
+        return None
+    finally:
+        estado_internet["testando"] = False
+
+
+def laco_internet():
+    time.sleep(300)
+    while True:
+        try:
+            ultimos = [i.get("t", 0) for i in ler_json(ARQ_INTERNET, []) if isinstance(i, dict)]
+            if not principal_cuida_dos_horarios() and time.time() - max(ultimos or [0]) > INTERVALO_TESTE_INTERNET:
+                testar_internet()
+        except Exception as erro:
+            print("Internet:", erro)
+        time.sleep(600)
+
+
+@app.route("/api/internet")
+@exige_login
+def rota_internet():
+    itens = sorted([i for i in ler_json(ARQ_INTERNET, []) if isinstance(i, dict)], key=lambda i: i.get("t", 0))
+    return jsonify({"itens": itens[-120:], "testando": estado_internet["testando"], "erro": estado_internet["erro"],
+                    "intervalo_h": INTERVALO_TESTE_INTERNET // 3600})
+
+
+@app.route("/api/internet/testar", methods=["POST"])
+@exige_admin
+def rota_testar_internet():
+    if estado_internet["testando"]:
+        return jsonify({"ok": True, "ja": True})
+    threading.Thread(target=testar_internet, args=(request.usuario,), daemon=True).start()
+    return jsonify({"ok": True})
+
+
+# ---------- Acesso de fora de casa (túnel do Cloudflare) ----------
+ARQ_TUNEL = PASTA_DADOS / "tunel.json"
+estado_tunel = {"proc": None, "url": "", "erro": ""}
+trava_tunel = threading.Lock()
+
+
+def achar_cloudflared():
+    for p in (PASTA_DADOS / "cloudflared.exe", PASTA_APP / "cloudflared.exe", PASTA_DADOS / "cloudflared"):
+        if p.is_file():
+            return str(p)
+    return shutil.which("cloudflared") or ""
+
+
+def ligar_tunel():
+    with trava_tunel:
+        if estado_tunel["proc"] and estado_tunel["proc"].poll() is None:
+            return True
+        exe = achar_cloudflared()
+        if not exe:
+            estado_tunel["erro"] = "cloudflared.exe não encontrado."
+            return False
+        try:
+            proc = subprocess.Popen([exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{PORTA}"],
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=SEM_JANELA)
+        except OSError as erro:
+            estado_tunel["erro"] = f"Não consegui abrir o cloudflared: {erro}"
+            return False
+        estado_tunel.update(proc=proc, url="", erro="")
+
+    def ler_saida():
+        for linha in proc.stdout:
+            achado = re.search(rb"https://[a-z0-9-]+\.trycloudflare\.com", linha)
+            if achado and not estado_tunel["url"]:
+                estado_tunel["url"] = achado.group().decode()
+                notificar(f"🌍 Acesso de fora ligado: {estado_tunel['url']}", "servidor", "admin", "fora")
+        with trava_tunel:
+            if estado_tunel["proc"] is proc:
+                estado_tunel.update(proc=None, url="")
+                if ler_json(ARQ_TUNEL, {}).get("ligado"):
+                    estado_tunel["erro"] = "O túnel parou. Tente ligar de novo."
+    threading.Thread(target=ler_saida, daemon=True).start()
+    return True
+
+
+def desligar_tunel():
+    with trava_tunel:
+        proc = estado_tunel["proc"]
+        estado_tunel.update(proc=None, url="", erro="")
+    if proc:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+
+
+@app.route("/api/fora")
+@exige_admin
+def rota_fora():
+    ligado = bool(estado_tunel["proc"] and estado_tunel["proc"].poll() is None)
+    return jsonify({"tem_programa": bool(achar_cloudflared()), "ligado": ligado, "url": estado_tunel["url"],
+                    "erro": estado_tunel["erro"], "pasta": str(PASTA_DADOS),
+                    "por_fora": "Cf-Connecting-Ip" in request.headers})
+
+
+@app.route("/api/fora", methods=["POST"])
+@exige_admin
+def rota_fora_ligar():
+    ligar = bool((request.get_json(silent=True) or {}).get("ligar"))
+    if not ligar and "Cf-Connecting-Ip" in request.headers:
+        return jsonify({"erro": "Desligue o acesso de fora estando em casa (senão você se tranca pra fora)."}), 400
+    salvar_json(ARQ_TUNEL, {"ligado": ligar})
+    if ligar:
+        if not ligar_tunel():
+            return jsonify({"erro": estado_tunel["erro"]}), 400
+    else:
+        desligar_tunel()
+    registrar("site", request.usuario, "Ligou o acesso de fora" if ligar else "Desligou o acesso de fora", True)
+    return jsonify({"ok": True})
+
+
+# ---------- Bloqueador de anúncios (DNS da casa) ----------
+ARQ_BLOQUEADOR = PASTA_DADOS / "bloqueador.json"
+ARQ_LISTA_ANUNCIOS = PASTA_DADOS / "lista_anuncios.txt"
+URL_LISTA_ANUNCIOS = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+PORTA_DNS = int(os.environ.get("PORTA_DNS", "53"))
+DNS_DE_FORA = [("1.1.1.1", 53), ("8.8.8.8", 53)]
+estado_dns = {"rodando": False, "erro": "", "consultas": 0, "bloqueadas": 0, "top": {}, "dominios": set(),
+              "liberados": set(), "lista_em": 0, "socks": [], "desde": 0}
+trava_dns = threading.Lock()
+
+
+def config_bloqueador():
+    cfg = {"ligado": False, "liberados": [], "extras": []}
+    cfg.update(ler_json(ARQ_BLOQUEADOR, {}))
+    return cfg
+
+
+def carregar_lista_anuncios(baixar=False):
+    velha = not ARQ_LISTA_ANUNCIOS.exists() or time.time() - ARQ_LISTA_ANUNCIOS.stat().st_mtime > 7 * 86400
+    if baixar or velha:
+        try:
+            pedido = urllib.request.Request(URL_LISTA_ANUNCIOS, headers={"User-Agent": "CasaConectada"})
+            with urllib.request.urlopen(pedido, timeout=60) as r:
+                dados = r.read(40 * 1024 * 1024)
+            temp = ARQ_LISTA_ANUNCIOS.with_suffix(".tmp")
+            temp.write_bytes(dados)
+            os.replace(temp, ARQ_LISTA_ANUNCIOS)
+        except OSError as erro:
+            if not ARQ_LISTA_ANUNCIOS.exists():
+                estado_dns["erro"] = f"Não consegui baixar a lista de anúncios: {erro}"
+                return 0
+    dominios = set()
+    for linha in ARQ_LISTA_ANUNCIOS.read_text(encoding="utf-8", errors="ignore").splitlines():
+        partes = linha.split("#", 1)[0].split()
+        if len(partes) >= 2 and partes[0] in ("0.0.0.0", "127.0.0.1") and "." in partes[1]:
+            d = partes[1].lower().rstrip(".")
+            if d not in ("localhost", "localhost.localdomain", "0.0.0.0", "broadcasthost"):
+                dominios.add(d)
+    cfg = config_bloqueador()
+    dominios.update(str(d).lower() for d in cfg["extras"])
+    estado_dns.update(dominios=dominios, liberados={str(d).lower() for d in cfg["liberados"]},
+                      lista_em=ARQ_LISTA_ANUNCIOS.stat().st_mtime)
+    return len(dominios)
+
+
+def dominio_bloqueado(nome):
+    partes = nome.split(".")
+    sufixos = [".".join(partes[i:]) for i in range(len(partes) - 1)]
+    if any(s in estado_dns["liberados"] for s in sufixos):
+        return False
+    return any(s in estado_dns["dominios"] for s in sufixos)
+
+
+def _ler_pergunta(pacote):
+    """Devolve (nome, tipo, fim_da_pergunta) de uma consulta DNS simples, ou (None, 0, 0)."""
+    if len(pacote) < 17 or pacote[4:6] != b"\x00\x01":
+        return None, 0, 0
+    i, partes = 12, []
+    while i < len(pacote):
+        n = pacote[i]
+        if n == 0:
+            i += 1
+            break
+        if n & 0xC0 or i + 1 + n > len(pacote):
+            return None, 0, 0
+        partes.append(pacote[i + 1:i + 1 + n].decode("ascii", "ignore"))
+        i += 1 + n
+    if i + 4 > len(pacote):
+        return None, 0, 0
+    return ".".join(partes).lower(), struct.unpack(">H", pacote[i:i + 2])[0], i + 4
+
+
+def _resposta_bloqueada(pacote, tipo, fim):
+    respostas = 1 if tipo in (1, 28) else 0
+    cab = pacote[:2] + bytes([0x81 | (pacote[2] & 0x01), 0x80]) + b"\x00\x01" + struct.pack(">H", respostas) + b"\x00\x00\x00\x00"
+    corpo = pacote[12:fim]
+    if tipo == 1:
+        corpo += b"\xc0\x0c\x00\x01\x00\x01" + struct.pack(">I", 300) + b"\x00\x04" + bytes(4)
+    elif tipo == 28:
+        corpo += b"\xc0\x0c\x00\x1c\x00\x01" + struct.pack(">I", 300) + b"\x00\x10" + bytes(16)
+    return cab + corpo
+
+
+def _perguntar_fora(pacote):
+    for servidor in DNS_DE_FORA:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(2.5)
+            try:
+                s.sendto(pacote, servidor)
+                return s.recv(4096)
+            except OSError:
+                continue
+    return None
+
+
+def _receber_tudo(conexao, n):
+    dados = b""
+    while len(dados) < n:
+        pedaco = conexao.recv(n - len(dados))
+        if not pedaco:
+            raise OSError("fechou")
+        dados += pedaco
+    return dados
+
+
+def _perguntar_fora_tcp(pacote):
+    for servidor in DNS_DE_FORA:
+        try:
+            with socket.create_connection(servidor, timeout=4) as c:
+                c.sendall(struct.pack(">H", len(pacote)) + pacote)
+                return _receber_tudo(c, struct.unpack(">H", _receber_tudo(c, 2))[0])
+        except OSError:
+            continue
+    return None
+
+
+def _responder_dns(pacote, tcp=False):
+    nome, tipo, fim = _ler_pergunta(pacote)
+    estado_dns["consultas"] += 1
+    if nome and dominio_bloqueado(nome):
+        with trava_dns:
+            estado_dns["bloqueadas"] += 1
+            top = estado_dns["top"]
+            top[nome] = top.get(nome, 0) + 1
+            if len(top) > 4000:
+                estado_dns["top"] = dict(sorted(top.items(), key=lambda x: -x[1])[:800])
+        return _resposta_bloqueada(pacote, tipo, fim)
+    return _perguntar_fora_tcp(pacote) if tcp else _perguntar_fora(pacote)
+
+
+def _laco_dns_udp(sock, pool):
+    while estado_dns["rodando"]:
+        try:
+            pacote, quem = sock.recvfrom(4096)
+        except OSError:
+            if not estado_dns["rodando"]:
+                break
+            continue
+
+        def atender(pacote=pacote, quem=quem):
+            resposta = _responder_dns(pacote)
+            if resposta:
+                try:
+                    sock.sendto(resposta, quem)
+                except OSError:
+                    pass
+        pool.submit(atender)
+
+
+def _laco_dns_tcp(sock, pool):
+    while estado_dns["rodando"]:
+        try:
+            conexao, _ = sock.accept()
+        except OSError:
+            if not estado_dns["rodando"]:
+                break
+            continue
+
+        def atender(conexao=conexao):
+            with conexao:
+                try:
+                    conexao.settimeout(6)
+                    pacote = _receber_tudo(conexao, struct.unpack(">H", _receber_tudo(conexao, 2))[0])
+                    resposta = _responder_dns(pacote, tcp=True)
+                    if resposta:
+                        conexao.sendall(struct.pack(">H", len(resposta)) + resposta)
+                except OSError:
+                    pass
+        pool.submit(atender)
+
+
+def ligar_bloqueador():
+    with trava_dns:
+        if estado_dns["rodando"]:
+            return True
+        estado_dns["erro"] = ""
+        if not estado_dns["dominios"] and not carregar_lista_anuncios():
+            return False
+        try:
+            udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            udp.bind(("0.0.0.0", PORTA_DNS))
+            tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            tcp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            tcp.bind(("0.0.0.0", PORTA_DNS))
+            tcp.listen(32)
+        except OSError as erro:
+            estado_dns["erro"] = f"Não consegui usar a porta {PORTA_DNS} ({erro}). Outro programa de DNS está aberto?"
+            return False
+        pool = ThreadPoolExecutor(max_workers=48)
+        estado_dns.update(rodando=True, socks=[udp, tcp], desde=time.time(), consultas=0, bloqueadas=0, top={})
+        threading.Thread(target=_laco_dns_udp, args=(udp, pool), daemon=True).start()
+        threading.Thread(target=_laco_dns_tcp, args=(tcp, pool), daemon=True).start()
+        return True
+
+
+def desligar_bloqueador():
+    with trava_dns:
+        estado_dns["rodando"] = False
+        for s in estado_dns["socks"]:
+            try:
+                s.close()
+            except OSError:
+                pass
+        estado_dns["socks"] = []
+
+
+def laco_lista_anuncios():
+    while True:
+        time.sleep(24 * 3600)
+        if estado_dns["rodando"]:
+            try:
+                carregar_lista_anuncios()
+            except Exception as erro:
+                print("Lista de anúncios:", erro)
+
+
+@app.route("/api/bloqueador")
+@exige_admin
+def rota_bloqueador():
+    cfg = config_bloqueador()
+    top = sorted(estado_dns["top"].items(), key=lambda x: -x[1])[:12]
+    return jsonify({"ligado": cfg["ligado"], "rodando": estado_dns["rodando"], "erro": estado_dns["erro"],
+                    "consultas": estado_dns["consultas"], "bloqueadas": estado_dns["bloqueadas"],
+                    "desde": estado_dns["desde"], "top": [{"dominio": d, "vezes": n} for d, n in top],
+                    "total_lista": len(estado_dns["dominios"]), "lista_em": estado_dns["lista_em"],
+                    "liberados": cfg["liberados"], "ip": ip_da_rede()})
+
+
+@app.route("/api/bloqueador", methods=["POST"])
+@exige_admin
+def rota_bloqueador_ligar():
+    ligar = bool((request.get_json(silent=True) or {}).get("ligar"))
+    cfg = config_bloqueador()
+    cfg["ligado"] = ligar
+    salvar_json(ARQ_BLOQUEADOR, cfg)
+    if ligar:
+        if not ligar_bloqueador():
+            return jsonify({"erro": estado_dns["erro"]}), 400
+    else:
+        desligar_bloqueador()
+    registrar("site", request.usuario, "Ligou o bloqueador de anúncios" if ligar else "Desligou o bloqueador de anúncios", True)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/bloqueador/liberar", methods=["POST"])
+@exige_admin
+def rota_bloqueador_liberar():
+    d = request.get_json(silent=True) or {}
+    dominio = str(d.get("dominio", "")).strip().lower().rstrip(".")
+    dominio = re.sub(r"^https?://", "", dominio).split("/")[0]
+    if not re.match(r"^[a-z0-9.-]{3,253}$", dominio) or "." not in dominio:
+        return jsonify({"erro": "Domínio inválido."}), 400
+    cfg = config_bloqueador()
+    liberados = [x for x in cfg["liberados"] if x != dominio]
+    if d.get("liberar", True):
+        liberados.append(dominio)
+    cfg["liberados"] = liberados
+    salvar_json(ARQ_BLOQUEADOR, cfg)
+    estado_dns["liberados"] = set(liberados)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/bloqueador/lista", methods=["POST"])
+@exige_admin
+def rota_bloqueador_lista():
+    total = carregar_lista_anuncios(baixar=True)
+    if not total:
+        return jsonify({"erro": estado_dns["erro"] or "Não consegui atualizar a lista."}), 502
+    return jsonify({"ok": True, "total": total})
+
+
+# ---------- Nuvem da casa: Jellyfin e backup das fotos do celular ----------
+def _jellyfin_em(ip):
+    try:
+        with urllib.request.urlopen(f"http://{ip}:8096/System/Info/Public", timeout=2) as r:
+            info = json.loads(r.read(64 * 1024).decode())
+        return {"ip": ip, "url": f"http://{ip}:8096", "nome": info.get("ServerName", ""), "versao": info.get("Version", "")}
+    except (OSError, ValueError):
+        return None
+
+
+@app.route("/api/nuvem")
+@exige_login
+def rota_nuvem():
+    ips = [ip_da_rede()]
+    ips += [d.get("ip") for d in listar_dispositivos_salvos() if d.get("tipo") in ("servidor", "notebook") and d.get("ip")]
+    ips += list(contatos_sync)
+    hub = config_atualiza().get("hub_url", "")
+    if hub:
+        ips.append(hub.replace("http://", "").split(":")[0])
+    ips = list(dict.fromkeys(i for i in ips if i))[:8]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        achados = [j for j in pool.map(_jellyfin_em, ips) if j]
+    return jsonify({"jellyfin": achados})
+
+
+@app.route("/api/fotos/faltando", methods=["POST"])
+@exige_login
+def fotos_faltando():
+    """Backup do celular: cria 'Fotos do celular/<pessoa>' e diz quais fotos ainda não estão lá."""
+    itens = (request.get_json(silent=True) or {}).get("itens") or []
+    pasta = PASTA_COMPARTILHADA / "Fotos do celular" / request.usuario
+    pasta.mkdir(parents=True, exist_ok=True)
+    existentes = set()
+    for p in pasta.iterdir():
+        try:
+            existentes.add((p.name, p.stat().st_size))
+        except OSError:
+            pass
+    faltando = []
+    for n, item in enumerate(itens[:5000]):
+        if not isinstance(item, dict):
+            continue
+        nome = secure_filename(str(item.get("nome", "")))
+        try:
+            tamanho = int(item.get("tamanho", -1))
+        except (TypeError, ValueError):
+            tamanho = -1
+        if nome and (nome, tamanho) not in existentes:
+            faltando.append(n)
+    return jsonify({"caminho": relativo_a_base(pasta.resolve()), "faltando": faltando})
+
+
 def ip_da_rede():
     """Só para mostrar no terminal o endereço para abrir em outros aparelhos."""
     try:
@@ -4252,4 +5098,12 @@ if __name__ == "__main__":
     threading.Thread(target=laco_sync, daemon=True).start()
     threading.Thread(target=ler_temperaturas, daemon=True).start()  # já deixa a temperatura pronta
     threading.Thread(target=laco_presenca, daemon=True).start()
+    threading.Thread(target=laco_backup, daemon=True).start()
+    threading.Thread(target=laco_alertas, daemon=True).start()
+    threading.Thread(target=laco_internet, daemon=True).start()
+    threading.Thread(target=laco_lista_anuncios, daemon=True).start()
+    if config_bloqueador()["ligado"]:
+        threading.Thread(target=ligar_bloqueador, daemon=True).start()
+    if ler_json(ARQ_TUNEL, {}).get("ligado"):
+        ligar_tunel()
     app.run(host="0.0.0.0", port=PORTA, threaded=True)

@@ -305,6 +305,19 @@
     .visor .seta { position: fixed; top: 50%; transform: translateY(-50%); background: rgba(255,255,255,.12); color: white; width: 48px; height: 64px; font-size: 26px; padding: 0; }
     .visor .seta.esq { left: 10px; } .visor .seta.dir { right: 10px; }
     .visor.escondido, .visor .escondido { display: none; }
+    /* Rotinas, backup, internet, bloqueador, acesso de fora, nuvem */
+    .linha-item { display: flex; gap: 10px; align-items: center; background: #1A2747; border: 1px solid #22325A; border-radius: 12px; padding: 10px 14px; margin-bottom: 8px; flex-wrap: wrap; }
+    .linha-item .texto { flex: 1; min-width: 180px; }
+    .numeros { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .numero { background: #1A2747; border: 1px solid #22325A; border-radius: 12px; padding: 12px; }
+    .numero strong { display: block; font-size: 26px; color: #FFD23F; }
+    .numero small { color: #AEB9D6; }
+    .grafico { width: 100%; height: 220px; display: block; }
+    .grafico text { fill: #AEB9D6; font-size: 11px; }
+    .endereco-fora { font-size: 18px; font-weight: 700; word-break: break-all; color: #7EE0A1; }
+    #barraFotos { height: 100%; width: 0; background: #FFD23F; transition: width .2s; }
+    .botao-link { background: #FFD23F; color: #0B1430; padding: 9px 16px; border-radius: 10px; font-weight: 700; text-decoration: none; }
+    .chave { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; margin: 6px 14px 6px 0; }
   </style>
 </head>
 <body>
@@ -771,6 +784,18 @@
           </div>
           <p id="avisoRede" class="detalhe" style="min-height:20px;margin-bottom:10px"></p>
           <div id="listaRede"></div>
+          <div class="painel" style="margin-top:18px">
+            <h3>🤖 Rotinas quando alguém chega ou sai</h3>
+            <p class="detalhe" style="margin-bottom:12px">Funcionam com os celulares marcados acima. Quem sai só conta depois de uns 10 minutos sem o celular aparecer.</p>
+            <div id="listaRotinas"></div>
+            <select id="rotQuando"></select>
+            <select id="rotPessoa"></select>
+            <select id="rotCena"></select>
+            <label class="chave"><input type="checkbox" id="rotAvisar" checked> Avisar no 🔔</label>
+            <input id="rotNome" placeholder="Nome (opcional, ex: Chegou em casa)" autocomplete="off">
+            <button id="btnAddRotina">Adicionar rotina</button>
+            <p id="avisoRotinas" class="detalhe" style="min-height:20px;margin-top:10px"></p>
+          </div>
           <p class="detalhe" style="margin-top:12px">Dica: iPhone e Android novos usam um "MAC privado" diferente pra cada Wi-Fi. Ele não muda nessa rede, então dá pra marcar normalmente. Celular dormindo às vezes some da lista por alguns minutos.</p>
         </section>
 
@@ -792,6 +817,108 @@
           <div id="gradeServidores" class="grade-servidores"></div>
         </section>
 
+        <!-- Backup -->
+        <section id="secBackup" class="escondido">
+          <h2 class="titulo-secao">Backup</h2>
+          <p class="detalhe" style="margin-bottom:14px">Todo dia este servidor guarda uma cópia dos dados da casa: usuários, aparelhos, cenas, horários, rotinas, fotos de perfil e capas. Ficam os 14 últimos. (Senhas de e-mail e a chave da casa não entram.)</p>
+          <div class="linha-botoes" style="margin-bottom:14px">
+            <button id="btnFazerBackup">💾 Fazer backup agora</button>
+          </div>
+          <p id="avisoBackup" class="detalhe" style="min-height:20px;margin-bottom:10px"></p>
+          <div id="listaBackups"></div>
+          <p class="detalhe" style="margin-top:12px">Restaurar volta tudo para como estava naquele dia (antes ele guarda uma cópia de agora, por segurança) e religa o servidor. Os outros servidores recebem a versão restaurada pela sincronização.</p>
+        </section>
+
+        <!-- Internet -->
+        <section id="secInternet" class="escondido">
+          <h2 class="titulo-secao">Internet</h2>
+          <p class="detalhe" style="margin-bottom:14px" id="infoInternet">O servidor principal da casa mede a velocidade sozinho de tempos em tempos.</p>
+          <div class="numeros" id="numerosInternet"></div>
+          <div class="painel">
+            <h3>Últimos testes (Mbps)</h3>
+            <svg id="graficoInternet" class="grafico" viewBox="0 0 600 220" preserveAspectRatio="none"></svg>
+            <p class="detalhe"><span style="color:#7EE0A1">■</span> download &nbsp; <span style="color:#6FB7FF">■</span> upload</p>
+          </div>
+          <div class="linha-botoes" style="margin-bottom:10px">
+            <button id="btnTestarInternet" class="so-admin">⚡ Testar agora</button>
+          </div>
+          <p id="avisoInternet" class="detalhe" style="min-height:20px"></p>
+          <p class="detalhe">O resultado é a velocidade que chega no computador que fez o teste. Se ele estiver no Wi-Fi ou tiver uma placa de rede antiga (100 Mbps), vai dar menos que o plano.</p>
+        </section>
+
+        <!-- Bloqueador de anúncios -->
+        <section id="secBloqueador" class="escondido">
+          <h2 class="titulo-secao">Bloqueador de anúncios</h2>
+          <p class="detalhe" style="margin-bottom:14px">Este servidor vira o "DNS" da casa e bloqueia endereços de anúncio e rastreamento para todos os aparelhos que usarem ele: celulares, TVs e computadores.</p>
+          <div class="painel">
+            <label class="chave"><input type="checkbox" id="dnsLigado"> <strong>Ligado neste servidor</strong></label>
+            <p class="detalhe" id="dnsStatus" style="margin-top:8px"></p>
+          </div>
+          <div class="numeros" id="numerosDns"></div>
+          <div class="painel">
+            <h3>Como fazer a casa usar</h3>
+            <p class="detalhe">No roteador (DHCP / DNS), coloque como DNS o endereço <strong id="dnsIp"></strong>. Ou só num aparelho: Wi-Fi → editar rede → DNS manual.</p>
+            <p class="detalhe" style="margin-top:8px">⚠️ Se este computador desligar, quem usa ele como DNS fica sem internet. Use no servidor que fica sempre ligado.</p>
+          </div>
+          <div class="painel">
+            <h3>Mais bloqueados</h3>
+            <div id="topDns"></div>
+          </div>
+          <div class="painel">
+            <h3>Liberar um site</h3>
+            <p class="detalhe" style="margin-bottom:10px">Se algum app ou site parar de funcionar, libere o endereço dele.</p>
+            <input id="dnsLiberar" placeholder="ex: exemplo.com" autocomplete="off">
+            <div class="linha-botoes">
+              <button id="btnDnsLiberar">Liberar</button>
+              <button id="btnDnsLista" class="cinza">↻ Atualizar lista de anúncios</button>
+            </div>
+            <div id="liberadosDns" style="margin-top:10px"></div>
+          </div>
+          <p id="avisoDns" class="detalhe" style="min-height:20px"></p>
+        </section>
+
+        <!-- Acesso de fora / app -->
+        <section id="secFora" class="escondido">
+          <h2 class="titulo-secao">App e acesso de fora</h2>
+          <div class="painel">
+            <h3>📱 Instalar como app</h3>
+            <p class="detalhe" id="textoInstalar" style="margin-bottom:10px">Abre em tela cheia, com ícone na tela inicial.</p>
+            <button id="btnInstalarApp" class="escondido">Instalar o app</button>
+          </div>
+          <div class="painel">
+            <h3>🌍 Usar o site fora de casa</h3>
+            <p class="detalhe" style="margin-bottom:10px">Cria um endereço seguro (https) pelo Cloudflare, de graça, pra abrir o site do 4G ou de qualquer lugar. Precisa do login da casa, e cadastro novo e sincronização não funcionam por ele. O endereço muda toda vez que o servidor religa (chega no 🔔).</p>
+            <p class="endereco-fora" id="enderecoFora"></p>
+            <label class="chave"><input type="checkbox" id="foraLigado"> <strong>Ligado neste servidor</strong></label>
+            <p class="detalhe" id="foraStatus" style="margin-top:8px"></p>
+          </div>
+          <p id="avisoFora" class="detalhe" style="min-height:20px"></p>
+        </section>
+
+        <!-- Nuvem da casa -->
+        <section id="secNuvem" class="escondido">
+          <h2 class="titulo-secao">Nuvem da casa</h2>
+          <div class="painel">
+            <h3>📷 Backup das fotos do celular</h3>
+            <p class="detalhe" style="margin-bottom:10px">Escolha as fotos e vídeos do celular: só vão os que ainda não estão no servidor, pra pasta <strong>Fotos do celular</strong> com o seu nome.</p>
+            <input type="file" id="campoFotosCelular" class="escondido" multiple accept="image/*,video/*">
+            <button id="btnFotosCelular">Escolher fotos e vídeos</button>
+            <div id="progressoFotos" class="escondido" style="margin-top:12px">
+              <div class="barra-progresso"><div id="barraFotos"></div></div>
+            </div>
+            <p id="avisoFotos" class="detalhe" style="min-height:20px;margin-top:10px"></p>
+          </div>
+          <div class="painel">
+            <h3>🎬 Filmes e séries (Jellyfin)</h3>
+            <div id="infoJellyfin" class="detalhe">Procurando...</div>
+          </div>
+          <div class="painel">
+            <h3>🛡️ Bloqueador de anúncios</h3>
+            <p class="detalhe" style="margin-bottom:10px">Bloqueia propaganda na casa toda, até nas TVs.</p>
+            <button class="cinza so-admin" data-ir="bloqueador">Abrir o bloqueador</button>
+          </div>
+        </section>
+
         <!-- Mais -->
         <section id="secMais" class="escondido">
           <h2 class="titulo-secao">Mais</h2>
@@ -800,8 +927,13 @@
             <button class="tile" id="btnConta"><span class="ico">👤</span>Minha conta<small>Foto, nome, e-mail e senha</small></button>
             <button class="tile" data-ir="historico"><span class="ico">🕘</span>Histórico<small>Tudo o que foi feito</small></button>
             <button class="tile so-admin" data-ir="usuarios"><span class="ico">👥</span>Usuários<small>Contas, aprovações, e-mail</small></button>
-            <button class="tile so-admin" data-ir="rede"><span class="ico">📶</span>Rede de casa<small>Quem está conectado no Wi-Fi</small></button>
+            <button class="tile so-admin" data-ir="rede"><span class="ico">📶</span>Rede de casa<small>Wi-Fi, quem está em casa, rotinas</small></button>
             <button class="tile so-admin" data-ir="servidores"><span class="ico">🖥️</span>Servidores<small>Os computadores da casa</small></button>
+            <button class="tile" data-ir="nuvem"><span class="ico">☁️</span>Nuvem da casa<small>Fotos do celular, filmes</small></button>
+            <button class="tile" data-ir="internet"><span class="ico">🌐</span>Internet<small>Velocidade ao longo do dia</small></button>
+            <button class="tile so-admin" data-ir="bloqueador"><span class="ico">🛡️</span>Bloqueador<small>Sem anúncios na casa toda</small></button>
+            <button class="tile so-admin" data-ir="backup"><span class="ico">💾</span>Backup<small>Cópia diária dos dados</small></button>
+            <button class="tile" data-ir="fora"><span class="ico">📱</span>App e acesso de fora<small>Instalar e usar no 4G</small></button>
             <button class="tile so-admin" data-ir="atualizacoes"><span class="ico">🔄</span>Atualizações<small>Versão e sincronização</small></button>
             <button class="tile" id="btnSair"><span class="ico">🚪</span>Sair<small>Desconectar desta conta</small></button>
           </div>
@@ -909,7 +1041,8 @@
     const SECOES = {
       dispositivos: "secDispositivos", cenas: "secCenas", arquivos: "secArquivos",
       assistente: "secAssistente", historico: "secHistorico", usuarios: "secUsuarios",
-      atualizacoes: "secAtualizacoes", conta: "secConta", mais: "secMais", enviar: "secEnviar", servidores: "secServidores", rede: "secRede"
+      atualizacoes: "secAtualizacoes", conta: "secConta", mais: "secMais", enviar: "secEnviar", servidores: "secServidores", rede: "secRede",
+      backup: "secBackup", internet: "secInternet", bloqueador: "secBloqueador", fora: "secFora", nuvem: "secNuvem"
     };
 
     // O site é servido pelo próprio servidor, então o endereço é o mesmo da página.
@@ -981,7 +1114,7 @@
       pegar("secControle").classList.add("escondido");
       pegar("secComputador").classList.add("escondido");
       pegar(SECOES[nome]).classList.remove("escondido");
-      const doMais = ["mais", "assistente", "historico", "usuarios", "atualizacoes", "conta", "servidores", "rede"].indexOf(nome) >= 0;
+      const doMais = ["mais", "assistente", "historico", "usuarios", "atualizacoes", "conta", "servidores", "rede", "backup", "internet", "bloqueador", "fora", "nuvem"].indexOf(nome) >= 0;
       document.querySelectorAll(".aba").forEach(function (b) {
         const aba = b.getAttribute("data-aba");
         b.classList.toggle("ativa", aba === nome || (aba === "mais" && doMais));
@@ -997,7 +1130,12 @@
       if (nome === "conta") carregarConta();
       if (nome === "enviar") abrirEnviar();
       if (nome === "servidores") carregarServidores();
-      if (nome === "rede") carregarRede(false);
+      if (nome === "rede") { carregarRede(false); carregarRotinas(); }
+      if (nome === "backup") carregarBackups();
+      if (nome === "internet") carregarInternet();
+      if (nome === "bloqueador") carregarBloqueador();
+      if (nome === "fora") carregarFora();
+      if (nome === "nuvem") carregarNuvem();
     }
 
     document.querySelectorAll(".aba").forEach(function (b) {
@@ -2183,7 +2321,7 @@
     }
     pegar("btnConta").addEventListener("click", function () { mostrarAba("conta"); });
     pegar("quemTopo").addEventListener("click", function () { mostrarAba("conta"); });
-    document.querySelectorAll(".tile[data-ir], .atalho[data-ir]").forEach(function (t) {
+    document.querySelectorAll(".tile[data-ir], .atalho[data-ir], button[data-ir]").forEach(function (t) {
       t.addEventListener("click", function () { mostrarAba(t.getAttribute("data-ir")); });
     });
 
@@ -2369,6 +2507,329 @@
       if (/intel |^intel$|realtek|asus|hon hai|foxconn/.test(f)) return "💻";
       return "🔌";
     }
+
+    // ---------- Rotinas ----------
+    async function carregarRotinas() {
+      const caixa = pegar("listaRotinas");
+      try {
+        const [r, nomes, cenas] = await Promise.all([api("/api/rotinas"), api("/api/usuarios/nomes"), api("/api/cenas")]);
+        const listaCenas = cenas.cenas || cenas.itens || cenas || [];
+        const nomeDe = {};
+        nomes.usuarios.forEach(function (u) { nomeDe[u.usuario] = u.nome; });
+        const cenaDe = {};
+        listaCenas.forEach(function (c) { cenaDe[c.id] = c.nome; });
+        const q = pegar("rotQuando");
+        if (!q.options.length) {
+          Object.keys(r.quando).forEach(function (k) { q.appendChild(new Option(r.quando[k], k)); });
+          q.addEventListener("change", function () { pegar("rotPessoa").classList.toggle("escondido", ["chegou", "saiu"].indexOf(q.value) < 0); });
+        }
+        const p = pegar("rotPessoa");
+        p.innerHTML = "";
+        p.appendChild(new Option("Qualquer pessoa", ""));
+        nomes.usuarios.forEach(function (u) { p.appendChild(new Option(u.nome, u.usuario)); });
+        const c = pegar("rotCena");
+        c.innerHTML = "";
+        c.appendChild(new Option("Não rodar cena (só avisar)", ""));
+        listaCenas.forEach(function (x) { c.appendChild(new Option("Rodar a cena: " + x.nome, x.id)); });
+        caixa.innerHTML = "";
+        if (!r.itens.length) caixa.appendChild(criar("p", "detalhe", "Nenhuma rotina ainda."));
+        r.itens.forEach(function (it) {
+          const linha = criar("div", "linha-item");
+          const t = criar("div", "texto");
+          t.appendChild(criar("strong", "", it.nome));
+          const partes = [r.quando[it.quando] || it.quando];
+          if (it.pessoa) partes.push(nomeDe[it.pessoa] || it.pessoa);
+          if (it.cena_id) partes.push("cena " + (cenaDe[it.cena_id] || "(apagada)"));
+          if (it.avisar) partes.push("avisa no 🔔");
+          t.appendChild(criar("p", "detalhe", partes.join(" · ")));
+          linha.appendChild(t);
+          const ativa = criar("button", "cinza", it.ativa ? "⏸ Pausar" : "▶ Ativar");
+          ativa.addEventListener("click", async function () {
+            await postar("/api/rotinas", Object.assign({}, it, { ativa: !it.ativa }));
+            carregarRotinas();
+          });
+          linha.appendChild(ativa);
+          linha.appendChild(botaoApagar(async function () {
+            await api("/api/rotinas/" + encodeURIComponent(it.id), { method: "DELETE" });
+            carregarRotinas();
+          }));
+          caixa.appendChild(linha);
+        });
+      } catch (erro) { pegar("avisoRotinas").textContent = erro.message; }
+    }
+    pegar("btnAddRotina").addEventListener("click", async function () {
+      try {
+        await postar("/api/rotinas", { quando: pegar("rotQuando").value, pessoa: pegar("rotPessoa").value,
+          cena_id: pegar("rotCena").value, avisar: pegar("rotAvisar").checked, nome: pegar("rotNome").value });
+        pegar("rotNome").value = "";
+        pegar("avisoRotinas").textContent = "Rotina criada.";
+        carregarRotinas();
+      } catch (erro) { pegar("avisoRotinas").textContent = erro.message; }
+    });
+
+    // ---------- Backup ----------
+    async function carregarBackups() {
+      const caixa = pegar("listaBackups");
+      try {
+        const d = await api("/api/backups");
+        caixa.innerHTML = "";
+        if (!d.itens.length) caixa.appendChild(criar("p", "detalhe", "Ainda não tem backup. O primeiro sai uns minutos depois do servidor ligar."));
+        d.itens.forEach(function (b) {
+          const linha = criar("div", "linha-item");
+          const t = criar("div", "texto");
+          const rotulo = { "": "Diário", manual: "Manual", "antes-de-restaurar": "Antes de restaurar" }[b.tipo] || b.tipo;
+          t.appendChild(criar("strong", "", new Date(b.quando * 1000).toLocaleString("pt-BR")));
+          t.appendChild(criar("p", "detalhe", rotulo + " · " + tamanhoBonito(b.tamanho)));
+          linha.appendChild(t);
+          const baixar = criar("button", "cinza", "⬇ Baixar");
+          baixar.addEventListener("click", async function () {
+            const l = await api("/api/backups/link?nome=" + encodeURIComponent(b.nome));
+            const a = document.createElement("a");
+            a.href = enderecoServidor + l.url; a.download = b.nome;
+            document.body.appendChild(a); a.click(); a.remove();
+          });
+          linha.appendChild(baixar);
+          const restaurar = criar("button", "cinza", "↩ Restaurar");
+          let armado = false;
+          restaurar.addEventListener("click", async function () {
+            if (!armado) { armado = true; restaurar.textContent = "Clique de novo pra confirmar"; return; }
+            restaurar.disabled = true;
+            pegar("avisoBackup").textContent = "Restaurando... o servidor vai religar.";
+            try {
+              await postar("/api/backups/restaurar", { nome: b.nome });
+              setTimeout(function () { location.reload(); }, 9000);
+            } catch (erro) { pegar("avisoBackup").textContent = erro.message; restaurar.disabled = false; }
+          });
+          linha.appendChild(restaurar);
+          caixa.appendChild(linha);
+        });
+      } catch (erro) { pegar("avisoBackup").textContent = erro.message; }
+    }
+    pegar("btnFazerBackup").addEventListener("click", async function () {
+      try {
+        await postar("/api/backups", {});
+        pegar("avisoBackup").textContent = "Backup feito.";
+        carregarBackups();
+      } catch (erro) { pegar("avisoBackup").textContent = erro.message; }
+    });
+
+    // ---------- Internet ----------
+    let relogioInternet = null;
+    function desenharGrafico(itens) {
+      const svg = pegar("graficoInternet");
+      const ns = "http://www.w3.org/2000/svg";
+      svg.innerHTML = "";
+      if (itens.length < 1) return;
+      const L = 600, A = 220, m = 28;
+      const maximo = Math.max(10, ...itens.map(function (i) { return Math.max(i.baixa, i.sobe); })) * 1.1;
+      const x = function (n) { return itens.length === 1 ? L / 2 : m + (n * (L - m - 8)) / (itens.length - 1); };
+      const y = function (v) { return A - 20 - (v / maximo) * (A - 34); };
+      [0, 0.5, 1].forEach(function (f) {
+        const v = maximo * f, linha = document.createElementNS(ns, "line");
+        linha.setAttribute("x1", m); linha.setAttribute("x2", L); linha.setAttribute("y1", y(v)); linha.setAttribute("y2", y(v));
+        linha.setAttribute("stroke", "#2A3B66"); linha.setAttribute("stroke-width", "1");
+        svg.appendChild(linha);
+        const t = document.createElementNS(ns, "text");
+        t.setAttribute("x", 0); t.setAttribute("y", y(v) + 4); t.textContent = Math.round(v);
+        svg.appendChild(t);
+      });
+      [["baixa", "#7EE0A1"], ["sobe", "#6FB7FF"]].forEach(function (par) {
+        const caminho = document.createElementNS(ns, "polyline");
+        caminho.setAttribute("points", itens.map(function (i, n) { return x(n) + "," + y(i[par[0]]); }).join(" "));
+        caminho.setAttribute("fill", "none"); caminho.setAttribute("stroke", par[1]); caminho.setAttribute("stroke-width", "2.5");
+        caminho.setAttribute("vector-effect", "non-scaling-stroke");
+        svg.appendChild(caminho);
+      });
+      const fim = document.createElementNS(ns, "text");
+      fim.setAttribute("x", L - 120); fim.setAttribute("y", A - 4);
+      fim.textContent = new Date(itens[itens.length - 1].t * 1000).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      svg.appendChild(fim);
+      const ini = document.createElementNS(ns, "text");
+      ini.setAttribute("x", m); ini.setAttribute("y", A - 4);
+      ini.textContent = new Date(itens[0].t * 1000).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      svg.appendChild(ini);
+    }
+    async function carregarInternet() {
+      try {
+        const d = await api("/api/internet");
+        const itens = d.itens.slice(-40);
+        const ult = itens[itens.length - 1];
+        const caixa = pegar("numerosInternet");
+        caixa.innerHTML = "";
+        const media = function (k) { return itens.length ? Math.round(itens.reduce(function (s, i) { return s + i[k]; }, 0) / itens.length) : 0; };
+        [["Download agora", ult ? ult.baixa + " Mbps" : "-"], ["Upload agora", ult ? ult.sobe + " Mbps" : "-"],
+         ["Resposta (ping)", ult ? ult.ping + " ms" : "-"], ["Média download", itens.length ? media("baixa") + " Mbps" : "-"]].forEach(function (par) {
+          const n = criar("div", "numero");
+          n.appendChild(criar("small", "", par[0]));
+          n.appendChild(criar("strong", "", par[1]));
+          caixa.appendChild(n);
+        });
+        pegar("infoInternet").textContent = "O servidor principal da casa mede sozinho a cada " + d.intervalo_h + " horas." +
+          (ult ? " Último teste: " + tempoAtras(ult.t) + " por " + ult.servidor + "." : "");
+        desenharGrafico(itens);
+        pegar("avisoInternet").textContent = d.testando ? "Testando... (uns 20 segundos)" : d.erro;
+        pegar("btnTestarInternet").disabled = d.testando;
+        clearTimeout(relogioInternet);
+        if (d.testando) relogioInternet = setTimeout(carregarInternet, 3000);
+      } catch (erro) { pegar("avisoInternet").textContent = erro.message; }
+    }
+    pegar("btnTestarInternet").addEventListener("click", async function () {
+      try { await postar("/api/internet/testar", {}); setTimeout(carregarInternet, 600); }
+      catch (erro) { pegar("avisoInternet").textContent = erro.message; }
+    });
+
+    // ---------- Bloqueador de anúncios ----------
+    async function carregarBloqueador() {
+      try {
+        const d = await api("/api/bloqueador");
+        pegar("dnsLigado").checked = d.ligado;
+        pegar("dnsIp").textContent = d.ip;
+        pegar("dnsStatus").textContent = d.erro ? "⚠️ " + d.erro :
+          d.rodando ? "Funcionando desde " + new Date(d.desde * 1000).toLocaleString("pt-BR") + " · lista com " + d.total_lista.toLocaleString("pt-BR") + " endereços." :
+          "Desligado.";
+        const caixa = pegar("numerosDns");
+        caixa.innerHTML = "";
+        const pct = d.consultas ? Math.round((100 * d.bloqueadas) / d.consultas) : 0;
+        [["Consultas", d.consultas.toLocaleString("pt-BR")], ["Bloqueadas", d.bloqueadas.toLocaleString("pt-BR")], ["Bloqueado", pct + "%"]].forEach(function (par) {
+          const n = criar("div", "numero");
+          n.appendChild(criar("small", "", par[0]));
+          n.appendChild(criar("strong", "", par[1]));
+          caixa.appendChild(n);
+        });
+        const top = pegar("topDns");
+        top.innerHTML = "";
+        if (!d.top.length) top.appendChild(criar("p", "detalhe", "Nada bloqueado ainda."));
+        d.top.forEach(function (t) {
+          const linha = criar("div", "linha-item");
+          linha.appendChild(criar("span", "texto", t.dominio));
+          linha.appendChild(criar("span", "detalhe", t.vezes + "×"));
+          const lib = criar("button", "cinza", "Liberar");
+          lib.addEventListener("click", function () { liberarDominio(t.dominio, true); });
+          linha.appendChild(lib);
+          top.appendChild(linha);
+        });
+        const lib = pegar("liberadosDns");
+        lib.innerHTML = "";
+        d.liberados.forEach(function (dom) {
+          const linha = criar("div", "linha-item");
+          linha.appendChild(criar("span", "texto", "✅ " + dom));
+          const b = criar("button", "cinza", "Bloquear de novo");
+          b.addEventListener("click", function () { liberarDominio(dom, false); });
+          linha.appendChild(b);
+          lib.appendChild(linha);
+        });
+      } catch (erro) { pegar("avisoDns").textContent = erro.message; }
+    }
+    async function liberarDominio(dominio, liberar) {
+      try { await postar("/api/bloqueador/liberar", { dominio: dominio, liberar: liberar }); carregarBloqueador(); }
+      catch (erro) { pegar("avisoDns").textContent = erro.message; }
+    }
+    pegar("dnsLigado").addEventListener("change", async function () {
+      pegar("avisoDns").textContent = this.checked ? "Ligando (na primeira vez baixa a lista, pode levar um minuto)..." : "";
+      try { await postar("/api/bloqueador", { ligar: this.checked }); pegar("avisoDns").textContent = ""; }
+      catch (erro) { pegar("avisoDns").textContent = erro.message; }
+      carregarBloqueador();
+    });
+    pegar("btnDnsLiberar").addEventListener("click", function () {
+      liberarDominio(pegar("dnsLiberar").value, true);
+      pegar("dnsLiberar").value = "";
+    });
+    pegar("btnDnsLista").addEventListener("click", async function () {
+      pegar("avisoDns").textContent = "Baixando a lista nova...";
+      try { const r = await postar("/api/bloqueador/lista", {}); pegar("avisoDns").textContent = "Lista atualizada: " + r.total.toLocaleString("pt-BR") + " endereços."; carregarBloqueador(); }
+      catch (erro) { pegar("avisoDns").textContent = erro.message; }
+    });
+
+    // ---------- App e acesso de fora ----------
+    let pedidoInstalar = null;
+    if ("serviceWorker" in navigator && window.isSecureContext) {
+      navigator.serviceWorker.register("/sw.js").catch(function () { /* sem app, tudo bem */ });
+    }
+    window.addEventListener("beforeinstallprompt", function (e) {
+      e.preventDefault();
+      pedidoInstalar = e;
+      pegar("btnInstalarApp").classList.remove("escondido");
+    });
+    pegar("btnInstalarApp").addEventListener("click", async function () {
+      if (!pedidoInstalar) return;
+      pedidoInstalar.prompt();
+      await pedidoInstalar.userChoice;
+      pedidoInstalar = null;
+      pegar("btnInstalarApp").classList.add("escondido");
+    });
+    async function carregarFora() {
+      const instalado = window.matchMedia("(display-mode: standalone)").matches;
+      pegar("textoInstalar").textContent = instalado ? "✅ Você já está usando o app." :
+        !window.isSecureContext ? "No celular, o Chrome só deixa instalar pelo endereço https (o de fora, abaixo). Abra ele no celular e use ⋮ → Instalar app / Adicionar à tela inicial." :
+        pedidoInstalar ? "Toque no botão pra instalar." : "No Chrome: ⋮ → Instalar app. No iPhone (Safari): Compartilhar → Adicionar à Tela de Início.";
+      if (meuPapel !== "admin") { pegar("foraLigado").disabled = true; }
+      try {
+        if (meuPapel !== "admin") throw new Error("Só o administrador liga o acesso de fora.");
+        const d = await api("/api/fora");
+        pegar("foraLigado").checked = d.ligado;
+        pegar("enderecoFora").textContent = d.url || "";
+        pegar("foraStatus").textContent = !d.tem_programa
+          ? "Falta o programa do Cloudflare: baixe o cloudflared-windows-amd64.exe no GitHub oficial do Cloudflare (github.com/cloudflare/cloudflared/releases), renomeie pra cloudflared.exe e coloque em " + d.pasta + "."
+          : d.erro ? "⚠️ " + d.erro : d.ligado && !d.url ? "Criando o endereço... (uns 10 segundos)" : d.ligado ? "Abra esse endereço no celular. Ele também chega no 🔔 quando muda." : "Desligado.";
+        if (d.ligado && !d.url) setTimeout(function () { if (!pegar("secFora").classList.contains("escondido")) carregarFora(); }, 3000);
+      } catch (erro) { pegar("foraStatus").textContent = erro.message; }
+    }
+    pegar("foraLigado").addEventListener("change", async function () {
+      try { await postar("/api/fora", { ligar: this.checked }); pegar("avisoFora").textContent = ""; }
+      catch (erro) { pegar("avisoFora").textContent = erro.message; }
+      carregarFora();
+    });
+
+    // ---------- Nuvem da casa ----------
+    async function carregarNuvem() {
+      const caixa = pegar("infoJellyfin");
+      caixa.textContent = "Procurando o Jellyfin nos servidores da casa...";
+      try {
+        const d = await api("/api/nuvem");
+        caixa.innerHTML = "";
+        if (!d.jellyfin.length) {
+          caixa.appendChild(criar("p", "detalhe", "Nenhum Jellyfin encontrado. Ele é um programa grátis que transforma uma pasta de filmes num \"Netflix da casa\" (com app pra TV e celular). Instale no computador que guarda os filmes (jellyfin.org) e ele aparece aqui sozinho."));
+          return;
+        }
+        d.jellyfin.forEach(function (j) {
+          const linha = criar("div", "linha-item");
+          const t = criar("div", "texto");
+          t.appendChild(criar("strong", "", j.nome || "Jellyfin"));
+          t.appendChild(criar("p", "detalhe", j.url + (j.versao ? " · versão " + j.versao : "")));
+          linha.appendChild(t);
+          const a = criar("a", "", "▶ Abrir");
+          a.href = j.url; a.target = "_blank"; a.rel = "noopener";
+          a.className = "botao-link";
+          linha.appendChild(a);
+          caixa.appendChild(linha);
+        });
+        caixa.appendChild(criar("p", "detalhe", "Na TV, instale o app Jellyfin e use esse endereço."));
+      } catch (erro) { caixa.textContent = erro.message; }
+    }
+    pegar("btnFotosCelular").addEventListener("click", function () { pegar("campoFotosCelular").click(); });
+    pegar("campoFotosCelular").addEventListener("change", async function () {
+      const arquivos = Array.from(this.files);
+      this.value = "";
+      if (!arquivos.length) return;
+      const aviso = pegar("avisoFotos");
+      try {
+        aviso.textContent = "Conferindo o que já está no servidor...";
+        const r = await postar("/api/fotos/faltando", { itens: arquivos.map(function (f) { return { nome: f.name, tamanho: f.size }; }) });
+        const faltam = r.faltando.map(function (n) { return arquivos[n]; });
+        if (!faltam.length) { aviso.textContent = "✅ Tudo isso já estava no servidor."; return; }
+        const total = faltam.reduce(function (s, f) { return s + f.size; }, 0) || 1;
+        let feito = 0;
+        pegar("progressoFotos").classList.remove("escondido");
+        for (let i = 0; i < faltam.length; i++) {
+          aviso.textContent = "Enviando " + (i + 1) + " de " + faltam.length + " (" + (arquivos.length - faltam.length) + " já estavam lá)...";
+          await enviarUm(faltam[i], r.caminho, function (n) { pegar("barraFotos").style.width = Math.min(100, (100 * (feito + n)) / total) + "%"; });
+          feito += faltam[i].size;
+        }
+        pegar("barraFotos").style.width = "100%";
+        aviso.textContent = "✅ " + faltam.length + " arquivos guardados em Arquivos → " + r.caminho + ".";
+      } catch (erro) { aviso.textContent = erro.message; }
+    });
+
     async function carregarRede(varrer) {
       const lista = pegar("listaRede");
       pegar("avisoRede").textContent = varrer ? "Procurando aparelhos na rede (uns 5 segundos)..." : "";

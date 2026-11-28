@@ -37,3 +37,5 @@ __pycache__/
 # Pacote do Windows 7 montado (gerado pelo montar_pacote.py)
 win7/CasaConectada-Win7/
 iniciar-casa-conectada.bat
+cloudflared.exe
+lista_anuncios.txt

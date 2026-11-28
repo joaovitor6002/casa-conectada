@@ -272,6 +272,20 @@
     .papel strong { display: block; margin-bottom: 2px; }
     .papel small { color: #AEB9D6; font-size: 13px; }
     .etiqueta.fonte { background: #6B5BA8; }
+    /* Rede de casa e presença */
+    .em-casa { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 24px; }
+    .pessoa { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 76px; text-align: center; font-size: 13px; }
+    .pessoa .avatar { width: 52px; height: 52px; font-size: 20px; position: relative; overflow: visible; }
+    .pessoa .avatar::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 14px; height: 14px; border-radius: 50%; background: #8A96B5; border: 2px solid #0F1A33; }
+    .pessoa.dentro .avatar::after { background: #3DDC84; }
+    .pessoa.fora { opacity: 0.55; }
+    .pessoa small { color: #AEB9D6; font-size: 11px; }
+    .rede-item { display: flex; gap: 12px; align-items: center; background: #1A2747; border: 1px solid #22325A; border-radius: 14px; padding: 12px 14px; margin-bottom: 8px; flex-wrap: wrap; }
+    .rede-item .ico { font-size: 26px; }
+    .rede-item .texto { flex: 1; min-width: 180px; }
+    .rede-item .texto strong { display: block; }
+    .rede-item select { width: auto; margin: 0; padding: 7px; font-size: 13px; }
+    .rede-item button { padding: 7px 10px; font-size: 13px; }
   </style>
 </head>
 <body>
@@ -365,6 +379,10 @@
           <div class="atalhos">
             <button class="atalho" id="btnAbrirEnviar">📤 Enviar arquivos</button>
             <button class="atalho" data-ir="arquivos">📁 Ver arquivos</button>
+          </div>
+          <div id="blocoEmCasa" class="escondido">
+            <div class="cabecalho-secao"><h3>Em casa</h3></div>
+            <div id="listaEmCasa" class="em-casa"></div>
           </div>
           <div class="cabecalho-secao"><h3>Cenas rápidas</h3></div>
           <div id="chipsCenas" class="chips"></div>
@@ -710,6 +728,18 @@
           <p class="detalhe">Os arquivos ficam no servidor, na pasta da casa ou em "Recebidos" da pessoa, e qualquer um da casa consegue abrir pela aba Arquivos. Quem recebe ganha um aviso no 🔔.</p>
         </section>
 
+        <!-- Rede de casa -->
+        <section id="secRede" class="escondido">
+          <h2 class="titulo-secao">Rede de casa</h2>
+          <p class="detalhe" style="margin-bottom:14px">Os aparelhos conectados no Wi-Fi (e no cabo) agora. Marque de quem é cada celular pra aparecer quem está em casa no Início.</p>
+          <div class="linha-botoes" style="margin-bottom:14px">
+            <button id="btnVarrerRede">🔍 Ver quem está conectado</button>
+          </div>
+          <p id="avisoRede" class="detalhe" style="min-height:20px;margin-bottom:10px"></p>
+          <div id="listaRede"></div>
+          <p class="detalhe" style="margin-top:12px">Dica: iPhone e Android novos usam um "MAC privado" diferente pra cada Wi-Fi. Ele não muda nessa rede, então dá pra marcar normalmente. Celular dormindo às vezes some da lista por alguns minutos.</p>
+        </section>
+
         <!-- Servidores -->
         <section id="secServidores" class="escondido">
           <h2 class="titulo-secao">Servidores</h2>
@@ -729,6 +759,7 @@
             <button class="tile" id="btnConta"><span class="ico">👤</span>Minha conta<small>Foto, nome, e-mail e senha</small></button>
             <button class="tile" data-ir="historico"><span class="ico">🕘</span>Histórico<small>Tudo o que foi feito</small></button>
             <button class="tile so-admin" data-ir="usuarios"><span class="ico">👥</span>Usuários<small>Contas, aprovações, e-mail</small></button>
+            <button class="tile so-admin" data-ir="rede"><span class="ico">📶</span>Rede de casa<small>Quem está conectado no Wi-Fi</small></button>
             <button class="tile so-admin" data-ir="servidores"><span class="ico">🖥️</span>Servidores<small>Os computadores da casa</small></button>
             <button class="tile so-admin" data-ir="atualizacoes"><span class="ico">🔄</span>Atualizações<small>Versão e sincronização</small></button>
             <button class="tile" id="btnSair"><span class="ico">🚪</span>Sair<small>Desconectar desta conta</small></button>
@@ -829,7 +860,7 @@
     const SECOES = {
       dispositivos: "secDispositivos", cenas: "secCenas", arquivos: "secArquivos",
       assistente: "secAssistente", historico: "secHistorico", usuarios: "secUsuarios",
-      atualizacoes: "secAtualizacoes", conta: "secConta", mais: "secMais", enviar: "secEnviar", servidores: "secServidores"
+      atualizacoes: "secAtualizacoes", conta: "secConta", mais: "secMais", enviar: "secEnviar", servidores: "secServidores", rede: "secRede"
     };
 
     // O site é servido pelo próprio servidor, então o endereço é o mesmo da página.
@@ -901,13 +932,13 @@
       pegar("secControle").classList.add("escondido");
       pegar("secComputador").classList.add("escondido");
       pegar(SECOES[nome]).classList.remove("escondido");
-      const doMais = ["mais", "assistente", "historico", "usuarios", "atualizacoes", "conta", "servidores"].indexOf(nome) >= 0;
+      const doMais = ["mais", "assistente", "historico", "usuarios", "atualizacoes", "conta", "servidores", "rede"].indexOf(nome) >= 0;
       document.querySelectorAll(".aba").forEach(function (b) {
         const aba = b.getAttribute("data-aba");
         b.classList.toggle("ativa", aba === nome || (aba === "mais" && doMais));
       });
       window.scrollTo(0, 0);
-      if (nome === "dispositivos") { atualizarStatus(); carregarCenasRapidas(); }
+      if (nome === "dispositivos") { atualizarStatus(); carregarCenasRapidas(); carregarEmCasa(); }
       if (nome === "cenas") carregarCenas();
       if (nome === "arquivos") carregarArquivos(pastaAtual);
       if (nome === "assistente") verificarIA();
@@ -917,6 +948,7 @@
       if (nome === "conta") carregarConta();
       if (nome === "enviar") abrirEnviar();
       if (nome === "servidores") carregarServidores();
+      if (nome === "rede") carregarRede(false);
     }
 
     document.querySelectorAll(".aba").forEach(function (b) {
@@ -2177,6 +2209,91 @@
       if (t.gpu !== undefined) cartaoInfo(caixa, Math.round(t.gpu) + "°C", "Placa de vídeo 🌡️");
       if (t.placa !== undefined) cartaoInfo(caixa, Math.round(t.placa) + "°C", "Temperatura 🌡️");
     }
+
+    // ---------- Quem está em casa (Início) ----------
+    async function carregarEmCasa() {
+      try {
+        const d = await api("/api/presenca");
+        pegar("blocoEmCasa").classList.toggle("escondido", !d.configurado);
+        const lista = pegar("listaEmCasa");
+        lista.innerHTML = "";
+        d.pessoas.forEach(function (p) {
+          const item = criar("div", "pessoa " + (p.em_casa ? "dentro" : "fora"));
+          const foto = criar("span", "avatar");
+          pintarAvatar(foto, p.usuario, p.nome, p.foto_v);
+          item.appendChild(foto);
+          item.appendChild(criar("span", "", String(p.nome).split(" ")[0]));
+          item.appendChild(criar("small", "", p.em_casa ? "em casa" : (p.visto ? "saiu " + tempoAtras(p.visto) : "fora")));
+          lista.appendChild(item);
+        });
+      } catch (erro) { /* sem presença configurada */ }
+    }
+    setInterval(function () { if (token && !pegar("secDispositivos").classList.contains("escondido")) carregarEmCasa(); }, 60000);
+
+    // ---------- Rede de casa ----------
+    let nomesUsuariosRede = null;
+    function iconeRede(i) {
+      if (i.este) return "🖥️";
+      if (i.roteador) return "📡";
+      const f = (i.fabricante || "").toLowerCase();
+      if (/tcl|lg/.test(f) || /tv/.test((i.cadastrado || "").toLowerCase())) return "📺";
+      if (/privado|apple|samsung|xiaomi|motorola|huawei/.test(f)) return "📱";
+      if (/espressif/.test(f)) return "💡";
+      if (/intel |^intel$|realtek|asus|hon hai|foxconn/.test(f)) return "💻";
+      return "🔌";
+    }
+    async function carregarRede(varrer) {
+      const lista = pegar("listaRede");
+      pegar("avisoRede").textContent = varrer ? "Procurando aparelhos na rede (uns 5 segundos)..." : "";
+      try {
+        if (!nomesUsuariosRede) nomesUsuariosRede = (await api("/api/usuarios/nomes")).usuarios;
+        const d = varrer ? await postar("/api/rede/varrer", {}) : await api("/api/rede");
+        if (!d.itens.length && !varrer) { carregarRede(true); return; }
+        pegar("avisoRede").textContent = d.itens.length + " aparelhos conectados · visto " + tempoAtras(d.quando);
+        lista.innerHTML = "";
+        d.itens.forEach(function (i) {
+          const item = criar("div", "rede-item");
+          item.appendChild(criar("span", "ico", iconeRede(i)));
+          const texto = criar("div", "texto");
+          const titulo = criar("strong", "", i.este ? (i.nome || "Este servidor") + " (este servidor)"
+            : i.cadastrado || (i.roteador ? "Roteador" : "") || i.nome || i.fabricante || "Aparelho desconhecido");
+          if (i.dono_nome) titulo.appendChild(criar("span", "etiqueta recebe", "👤 " + i.dono_nome));
+          if (i.cadastrado) titulo.appendChild(criar("span", "etiqueta", "cadastrado"));
+          texto.appendChild(titulo);
+          texto.appendChild(criar("small", "detalhe", [i.ip, i.mac, i.fabricante, i.cadastrado && i.nome ? i.nome : ""].filter(Boolean).join(" · ")));
+          item.appendChild(texto);
+          if (i.mac && !i.roteador && !i.cadastrado) {
+            const dono = criar("select");
+            dono.appendChild(new Option(i.dono ? "De quem é?" : "De quem é este celular?", ""));
+            nomesUsuariosRede.forEach(function (u) { dono.appendChild(new Option(u.nome, u.usuario)); });
+            dono.value = i.dono || "";
+            if (i.dono) dono.options[0].text = "Ninguém";
+            dono.addEventListener("change", async function () {
+              try {
+                await postar("/api/rede/dono", { mac: i.mac, usuario: dono.value });
+                pegar("avisoRede").textContent = dono.value ? "Marcado! Ele vai aparecer em \"Em casa\" no Início." : "Desmarcado.";
+                carregarRede(false);
+              } catch (erro) { pegar("avisoRede").textContent = erro.message; }
+            });
+            item.appendChild(dono);
+          }
+          if (!i.cadastrado && !i.este && !i.roteador) {
+            const cad = criar("button", "cinza", "+ Cadastrar");
+            cad.addEventListener("click", function () {
+              mostrarAba("dispositivos");
+              abrirFormulario(null);
+              pegar("nomeNovo").value = i.nome || i.fabricante || "";
+              pegar("ipNovo").value = i.ip;
+              pegar("macNovo").value = i.mac || "";
+              window.scrollTo(0, 0);
+            });
+            item.appendChild(cad);
+          }
+          lista.appendChild(item);
+        });
+      } catch (erro) { pegar("avisoRede").textContent = erro.message; }
+    }
+    pegar("btnVarrerRede").addEventListener("click", function () { carregarRede(true); });
 
     // ---------- Aba Servidores ----------
     async function carregarServidores() {

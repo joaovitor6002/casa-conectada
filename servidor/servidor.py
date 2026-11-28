@@ -69,7 +69,8 @@ ARQ_CENAS = PASTA_DADOS / "cenas.json"
 ARQ_AGENDAS = PASTA_DADOS / "agendas.json"
 ARQ_APAGADOS_LISTAS = PASTA_DADOS / "apagados_listas.json"  # aparelhos/cenas/horários apagados (sincronizar)
 ARQ_NOTIFICACOES = PASTA_DADOS / "notificacoes.json"
-ARQUIVOS_SINCRONIZADOS = {ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES}
+ARQ_PRESENCA_SYNC = PASTA_DADOS / "presenca.json"
+ARQUIVOS_SINCRONIZADOS = {ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES, ARQ_PRESENCA_SYNC}
 ARQ_HISTORICO = PASTA_DADOS / "historico.jsonl"
 ARQ_SEGREDO = PASTA_DADOS / "segredo.key"
 ARQ_CHAVE_IA = PASTA_DADOS / "chave_anthropic.txt"
@@ -2963,7 +2964,7 @@ def estado_local():
     with trava_arquivos:
         return {"usuarios": usuarios_brutos(), "apagados": ler_json(ARQ_APAGADOS, {}),
                 "email": ler_json(ARQ_EMAIL, {}),
-                "listas": {a.stem: ler_json(a, []) for a in (ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES)},
+                "listas": {a.stem: ler_json(a, []) for a in (ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES, ARQ_PRESENCA_SYNC)},
                 "apagados_listas": ler_json(ARQ_APAGADOS_LISTAS, {})}
 
 
@@ -3052,7 +3053,7 @@ def mesclar_listas(remoto, preferir_remoto):
     with trava_arquivos:
         todos_apag = ler_json(ARQ_APAGADOS_LISTAS, {})
         novo_apag = {k: dict(v) for k, v in todos_apag.items()}
-        for arquivo in (ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES):
+        for arquivo in (ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES, ARQ_PRESENCA_SYNC):
             col = arquivo.stem
             if col not in rem_listas:
                 continue  # o outro servidor ainda é da versão antiga
@@ -3737,6 +3738,182 @@ def rota_inicio_com_windows():
     return jsonify({"ok": True, "mensagem": msg})
 
 
+# ---------- Rede de casa: aparelhos conectados e quem está em casa ----------
+ARQ_PRESENCA = PASTA_DADOS / "presenca.json"  # celulares de cada pessoa (sincronizado)
+FABRICANTES = {  # começo do MAC -> fabricante (os mais comuns em casa)
+    "00:1A:11": "Google", "3C:5A:B4": "Google", "F4:F5:D8": "Google", "D8:6C:63": "Google",
+    "AC:63:BE": "Amazon", "74:C2:46": "Amazon", "FC:65:DE": "Amazon", "44:65:0D": "Amazon",
+    "F0:18:98": "Apple", "A4:83:E7": "Apple", "BC:D0:74": "Apple", "3C:22:FB": "Apple", "DC:A9:04": "Apple",
+    "8C:85:90": "Apple", "F4:0F:24": "Apple", "28:CF:E9": "Apple", "AC:BC:32": "Apple", "60:F8:1D": "Apple",
+    "5C:0A:5B": "Samsung", "8C:77:12": "Samsung", "A0:CB:FD": "Samsung", "FC:A1:3E": "Samsung", "84:25:19": "Samsung",
+    "B4:79:A7": "Samsung", "E4:7C:F9": "Samsung", "34:14:5F": "Samsung", "50:01:BB": "Samsung", "C0:BD:D1": "Samsung",
+    "64:CC:2E": "Xiaomi", "28:6C:07": "Xiaomi", "F8:A4:5F": "Xiaomi", "7C:1D:D9": "Xiaomi", "50:EC:50": "Xiaomi",
+    "AC:C1:EE": "Xiaomi", "04:CF:8C": "Xiaomi", "9C:99:A0": "Xiaomi", "D4:63:FE": "Motorola", "E8:91:20": "Motorola",
+    "34:BB:26": "Motorola", "40:78:6A": "Motorola", "CC:61:E5": "Motorola", "9C:D9:17": "Motorola",
+    "C8:28:E5": "TCL", "B8:BC:5B": "TCL", "8C:F7:10": "TCL", "60:32:B1": "TCL", "00:A0:96": "TCL",
+    "A8:23:FE": "LG", "C8:08:E9": "LG", "88:C9:D0": "LG", "64:BC:0C": "LG",
+    "B0:4E:26": "TP-Link", "50:C7:BF": "TP-Link", "98:DA:C4": "TP-Link", "C0:06:C3": "TP-Link", "60:A4:B7": "TP-Link",
+    "00:E0:4C": "Realtek", "52:54:00": "Máquina virtual", "08:00:27": "Máquina virtual",
+    "3C:A9:F4": "Intel", "A4:C3:F0": "Intel", "F8:94:C2": "Intel", "8C:8D:28": "Intel", "DC:21:5C": "Intel",
+    "24:4B:FE": "ASUS", "04:D9:F5": "ASUS", "1C:87:2C": "ASUS", "E8:9C:25": "ASUS",
+    "C4:6E:1F": "TP-Link", "E0:06:E6": "Hon Hai (Foxconn)", "B0:A4:60": "Intel",
+    "24:0A:C4": "Espressif (casa inteligente)", "84:F3:EB": "Espressif (casa inteligente)", "A4:CF:12": "Espressif (casa inteligente)",
+    "BC:DD:C2": "Espressif (casa inteligente)", "D8:F1:5B": "Espressif (casa inteligente)",
+    "00:25:9E": "Huawei", "48:46:FB": "Huawei", "E8:CD:2D": "Huawei", "C8:51:95": "Huawei",
+    "34:6B:5B": "ZTE", "FC:2D:5E": "ZTE", "D0:5B:A8": "ZTE", "00:1E:73": "ZTE", "54:22:F8": "ZTE",
+    "E8:65:D4": "Fiberhome", "C4:70:0B": "Fiberhome", "8C:14:B4": "Fiberhome",
+}
+MAC_TEXTO_RE = re.compile(r"(\d{1,3}(?:\.\d{1,3}){3})\s+((?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2})")
+estado_rede = {"quando": 0.0, "itens": [], "vistos": {}}  # vistos: mac -> último momento visto
+trava_rede = threading.Lock()
+
+
+def fabricante_do_mac(mac):
+    if int(mac[1], 16) & 2:  # bit "local": MAC privado/aleatório (iPhone e Android novos usam por rede)
+        return "MAC privado (celular)"
+    return FABRICANTES.get(mac[:8], "")
+
+
+def tabela_arp():
+    comando = ["arp", "-a"] if sys.platform == "win32" else ["ip", "neigh"]
+    try:
+        r = subprocess.run(comando, capture_output=True, text=True, timeout=8, creationflags=SEM_JANELA, errors="replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    pares = {}
+    for linha in r.stdout.splitlines():
+        if sys.platform != "win32":  # "192.168.0.5 dev wlan0 lladdr aa:bb:.. REACHABLE"
+            partes = linha.split()
+            if "lladdr" in partes:
+                linha = partes[0] + " " + partes[partes.index("lladdr") + 1]
+        m = MAC_TEXTO_RE.search(linha)
+        if m:
+            ip, mac = m.group(1), m.group(2).upper().replace("-", ":")
+            if mac.startswith(("FF:FF", "01:00:5E", "33:33")) or mac == "00:00:00:00:00:00":
+                continue
+            pares[ip] = mac
+    return pares
+
+
+def nome_na_rede(ip):
+    try:
+        return socket.gethostbyaddr(ip)[0].split(".")[0][:40]
+    except (OSError, UnicodeError):
+        return ""
+
+
+def varrer_rede():
+    """'Chama' cada endereço da rede (um pacotinho UDP faz o computador descobrir quem responde) e lê a tabela ARP."""
+    eu = ip_da_rede()
+    base = eu.rsplit(".", 1)[0]
+    ips = [f"{base}.{n}" for n in range(1, 255)]
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        for ip in ips:
+            try:
+                s.sendto(b"\x00", (ip, 9))
+            except OSError:
+                pass
+    time.sleep(2.5)
+    pares = {ip: mac for ip, mac in tabela_arp().items() if ip.startswith(base + ".") and ip != f"{base}.255"}
+    with ThreadPoolExecutor(max_workers=32) as pool:
+        nomes = dict(zip(pares, pool.map(nome_na_rede, pares)))
+    aparelhos = {d.get("ip"): d for d in listar_dispositivos_salvos()}
+    donos = {p.get("mac"): p for p in ler_json(ARQ_PRESENCA, []) if isinstance(p, dict)}
+    usuarios = ler_usuarios()
+    agora = time.time()
+    itens = []
+    for ip, mac in sorted(pares.items(), key=lambda par: int(par[0].rsplit(".", 1)[1])):
+        dono = donos.get(mac)
+        item = {"ip": ip, "mac": mac, "fabricante": fabricante_do_mac(mac), "nome": nomes.get(ip, ""),
+                "roteador": ip == f"{base}.1", "cadastrado": (aparelhos.get(ip) or {}).get("nome", ""),
+                "dono": (dono or {}).get("usuario", ""), "dono_nome": ""}
+        if item["dono"]:
+            item["dono_nome"] = (usuarios.get(item["dono"]) or {}).get("nome") or item["dono"]
+        itens.append(item)
+    itens.append({"ip": eu, "mac": "", "fabricante": "", "nome": platform.node(), "roteador": False,
+                  "cadastrado": "", "dono": "", "dono_nome": "", "este": True})
+    with trava_rede:
+        estado_rede["quando"] = agora
+        estado_rede["itens"] = itens
+        for item in itens:
+            if item["mac"]:
+                estado_rede["vistos"][item["mac"]] = agora
+    return itens
+
+
+def laco_presenca():
+    """Varre a rede a cada 3 minutos para saber quem está em casa (só se alguém tem celular marcado)."""
+    time.sleep(30)
+    while True:
+        try:
+            if ler_json(ARQ_PRESENCA, []):
+                varrer_rede()
+        except Exception as erro:  # nunca derruba o servidor
+            print("Rede:", erro)
+        time.sleep(180)
+
+
+@app.route("/api/rede")
+@exige_admin
+def ver_rede():
+    with trava_rede:
+        return jsonify({"itens": estado_rede["itens"], "quando": estado_rede["quando"]})
+
+
+@app.route("/api/rede/varrer", methods=["POST"])
+@exige_admin
+def rota_varrer_rede():
+    return jsonify({"itens": varrer_rede(), "quando": estado_rede["quando"]})
+
+
+@app.route("/api/rede/dono", methods=["POST"])
+@exige_admin
+def marcar_dono():
+    """Diz de quem é um celular (pelo MAC). usuario vazio = tira."""
+    dados = request.get_json(silent=True) or {}
+    mac = str(dados.get("mac", "")).upper().replace("-", ":")
+    usuario = str(dados.get("usuario", "")).strip().lower()
+    if not MAC_RE.match(mac):
+        return jsonify({"erro": "MAC inválido"}), 400
+    if usuario and usuario not in ler_usuarios():
+        return jsonify({"erro": "Usuário não encontrado"}), 404
+    with trava_arquivos:
+        lista = [p for p in ler_json(ARQ_PRESENCA, []) if isinstance(p, dict) and p.get("mac") != mac]
+        if usuario:
+            lista.append({"id": mac.replace(":", ""), "mac": mac, "usuario": usuario})
+        salvar_json(ARQ_PRESENCA, lista)
+    with trava_rede:
+        for item in estado_rede["itens"]:
+            if item.get("mac") == mac:
+                item["dono"] = usuario
+                item["dono_nome"] = (ler_usuarios().get(usuario) or {}).get("nome") or usuario if usuario else ""
+    return jsonify({"ok": True})
+
+
+@app.route("/api/presenca")
+@exige_login
+def quem_esta_em_casa():
+    marcados = [p for p in ler_json(ARQ_PRESENCA, []) if isinstance(p, dict)]
+    if not marcados:
+        return jsonify({"pessoas": [], "configurado": False})
+    usuarios = ler_usuarios()
+    agora = time.time()
+    pessoas = {}
+    with trava_rede:
+        vistos = dict(estado_rede["vistos"])
+    for p in marcados:
+        u = p.get("usuario")
+        if u not in usuarios:
+            continue
+        visto = vistos.get(p.get("mac"), 0)
+        atual = pessoas.setdefault(u, {"usuario": u, "nome": usuarios[u].get("nome") or u,
+                                       "foto_v": usuarios[u].get("foto_v", 0), "visto": 0})
+        atual["visto"] = max(atual["visto"], visto)
+    for pessoa in pessoas.values():
+        pessoa["em_casa"] = agora - pessoa["visto"] < 10 * 60
+    return jsonify({"pessoas": sorted(pessoas.values(), key=lambda x: (not x["em_casa"], x["nome"])), "configurado": True})
+
+
 def ip_da_rede():
     """Só para mostrar no terminal o endereço para abrir em outros aparelhos."""
     try:
@@ -3800,4 +3977,5 @@ if __name__ == "__main__":
     threading.Thread(target=laco_atualizacoes, daemon=True).start()
     threading.Thread(target=laco_sync, daemon=True).start()
     threading.Thread(target=ler_temperaturas, daemon=True).start()  # já deixa a temperatura pronta
+    threading.Thread(target=laco_presenca, daemon=True).start()
     app.run(host="0.0.0.0", port=PORTA, threaded=True)

@@ -3395,6 +3395,7 @@ def info_deste_pc():
     info = {"nome": platform.node(), "sistema": f"{platform.system()} {platform.release()}",
             "versao": nome_versao(versao_local()), "modo": config_atualiza()["modo"],
             "publica": config_atualiza()["publica"], "hub": config_atualiza()["hub"],
+            "inicia_com_windows": inicia_com_windows() if sys.platform == "win32" else None,
             "bateria": None, "carregando": None, "ligado_ha_min": None}
     try:
         uso = shutil.disk_usage(str(Path.home().anchor or "/"))
@@ -3458,12 +3459,15 @@ def executar_no_pc(acao, texto=""):
         if acao == "atualizar":
             ok, msg = atualizar_agora("site")
             return ok, msg
+        if acao in ("inicio_on", "inicio_off"):
+            return ligar_inicio_com_windows(acao == "inicio_on")
     except (OSError, subprocess.TimeoutExpired) as erro:
         return False, str(erro)
     return False, "ação desconhecida"
 
 
-ACOES_PC = {"info", "bloquear", "suspender", "desligar", "reiniciar", "cancelar", "mensagem", "atualizar"}
+ACOES_PC = {"info", "bloquear", "suspender", "desligar", "reiniciar", "cancelar", "mensagem", "atualizar",
+            "inicio_on", "inicio_off"}
 
 
 @app.route("/api/sync/pc", methods=["POST"])
@@ -3563,6 +3567,84 @@ def listar_servidores():
             item["sem_contato"] = falhas_sync["perdido"]
         lista.append(item)
     return jsonify({"servidores": lista, "eu": eu, "modo": cfg["modo"], "hub": cfg["hub"], "publica": cfg["publica"]})
+
+
+# ---------- Ligar o Casa Conectada junto com o Windows ----------
+NOME_ATALHO_INICIO = "Casa Conectada.vbs"
+
+
+def pasta_inicializar():
+    appdata = os.environ.get("APPDATA")
+    if sys.platform != "win32" or not appdata:
+        return None
+    return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+
+
+def inicia_com_windows():
+    pasta = pasta_inicializar()
+    return bool(pasta and (pasta / NOME_ATALHO_INICIO).exists())
+
+
+def ligar_inicio_com_windows(ligar):
+    """Cria (ou tira) um atalho na pasta Inicializar que abre o servidor minimizado quando o Windows liga."""
+    pasta = pasta_inicializar()
+    if pasta is None:
+        return False, "Isso só funciona em computador com Windows."
+    atalho = pasta / NOME_ATALHO_INICIO
+    if not ligar:
+        try:
+            atalho.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as erro:
+            return False, f"Não consegui tirar o atalho: {erro}"
+        return True, "O Casa Conectada não vai mais ligar sozinho com o Windows."
+    lancador = PASTA_APP / "iniciar-casa-conectada.bat"
+    bat = "\r\n".join([
+        "@echo off",
+        "title Casa Conectada - servidor (deixe esta janela aberta)",
+        f'cd /d "{PASTA}"',
+        f'set "ADB_PATH={ADB}"',
+        f'set "CASA_DADOS={PASTA_DADOS}"',
+        ":ligar",
+        f'"{sys.executable}" -X utf8 "{Path(__file__).resolve()}"',
+        "if errorlevel 3 if not errorlevel 4 (",
+        "  timeout /t 3 >nul",
+        "  goto ligar",
+        ")",
+        "",
+    ])
+    vbs = f'CreateObject("WScript.Shell").Run """{lancador}""", 7, False\r\n'  # 7 = minimizado
+    try:
+        # o cmd lê o .bat na página de código do console ("oem"); o .vbs é lido em "mbcs" (ANSI)
+        lancador.write_text(bat, encoding="oem" if sys.platform == "win32" else "utf-8")
+        pasta.mkdir(parents=True, exist_ok=True)
+        atalho.write_text(vbs, encoding="mbcs" if sys.platform == "win32" else "utf-8")
+    except OSError as erro:
+        return False, f"Não consegui criar o atalho: {erro}"
+    return True, "Pronto: o Casa Conectada vai abrir sozinho (minimizado) quando este computador ligar."
+
+
+@app.route("/api/servidores/inicio", methods=["POST"])
+@exige_admin
+def rota_inicio_com_windows():
+    dados = request.get_json(silent=True) or {}
+    ip, ligar = str(dados.get("ip", "")), bool(dados.get("ligar"))
+    if ip in ("", "127.0.0.1", ip_da_rede()):
+        ok, msg = ligar_inicio_com_windows(ligar)
+    else:
+        try:
+            pedido = json.dumps({"acao": "inicio_on" if ligar else "inicio_off", "quem": request.usuario}).encode()
+            resposta = json.loads(_postar_cifrado(f"http://{ip}:{PORTA}/api/sync/pc", pedido, 8).decode())
+            ok, msg = resposta.get("ok"), resposta.get("resultado")
+        except urllib.error.HTTPError:
+            return jsonify({"erro": "Esse servidor está numa versão antiga. Atualize ele primeiro."}), 502
+        except (OSError, ValueError):
+            return jsonify({"erro": "Esse servidor não respondeu."}), 502
+    registrar("site", request.usuario, f"Ligar com o Windows ({ip or 'este'}): {'sim' if ligar else 'não'}", bool(ok))
+    if not ok:
+        return jsonify({"erro": str(msg)}), 502
+    return jsonify({"ok": True, "mensagem": msg})
 
 
 def ip_da_rede():

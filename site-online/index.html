@@ -2238,6 +2238,19 @@
             atu.addEventListener("click", function () { mostrarAba("atualizacoes"); });
             botoes.appendChild(atu);
           }
+          if (sv.online && i.inicia_com_windows !== undefined && i.inicia_com_windows !== null) {
+            const ini = criar("button", i.inicia_com_windows ? "" : "cinza", i.inicia_com_windows ? "⚡ Liga com o Windows: Sim" : "⚡ Liga com o Windows: Não");
+            ini.title = "Abrir o Casa Conectada sozinho (minimizado) quando este computador ligar";
+            ini.addEventListener("click", async function () {
+              ini.disabled = true;
+              try {
+                const r = await postar("/api/servidores/inicio", { ip: sv.este ? "" : sv.ip, ligar: !i.inicia_com_windows });
+                pegar("avisoServidores").textContent = (sv.nome || i.nome || sv.ip) + ": " + r.mensagem;
+                carregarServidores();
+              } catch (erro) { pegar("avisoServidores").textContent = erro.message; ini.disabled = false; }
+            });
+            botoes.appendChild(ini);
+          }
           if (sv.problema === "versao_antiga") card.appendChild(criar("p", "detalhe", "Esse servidor está numa versão antiga. Atualize ele (aba Atualizações do site dele) pra aparecer completo."));
           if (sv.problema === "chave_diferente") card.appendChild(criar("p", "detalhe", "A segredo.key desse servidor é diferente da deste. Copie a segredo.key do principal pra pasta CasaConectada dele."));
           card.appendChild(botoes);

@@ -2809,6 +2809,11 @@ def atualizacao_estado():
 def atualizacao_config():
     dados = request.get_json(silent=True) or {}
     cfg = config_atualiza()
+    if dados.get("modo") == "principal" and cfg["modo"] != "principal":
+        outro = achar_principal()  # só pode haver um PC principal na casa
+        if outro:
+            return jsonify({"erro": f"Já existe um PC principal na rede ({outro.replace('http://', '')}). "
+                                    "Deixe este como \"recebe\": ele pega as versões novas de lá."}), 409
     if dados.get("modo") in ("principal", "receber"):
         cfg["modo"] = dados["modo"]
     if "auto" in dados:

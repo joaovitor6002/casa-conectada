@@ -290,6 +290,20 @@
     .resposta-casa.erro { border-left-color: #FF8A8A; }
     #btnMicCasa.gravando { background: #FF5D5D; color: white; }
     .codigo-par { font-size: 44px; letter-spacing: 10px; font-weight: 800; color: #FFD23F; margin: 6px 0; font-family: ui-monospace, Consolas, monospace; }
+    /* Galeria */
+    .galeria { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 18px; }
+    .miniatura { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: #1A2747; cursor: pointer; border: 1px solid #22325A; }
+    .miniatura img, .miniatura video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .miniatura .tipo { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.6); border-radius: 999px; padding: 2px 8px; font-size: 12px; }
+    .miniatura.audio { display: flex; align-items: center; justify-content: center; flex-direction: column; font-size: 40px; text-align: center; }
+    .miniatura.audio small { font-size: 11px; color: #AEB9D6; padding: 0 6px; word-break: break-all; }
+    .visor { position: fixed; inset: 0; background: rgba(5, 10, 25, 0.96); z-index: 80; display: flex; align-items: center; justify-content: center; }
+    .visor .conteudo img, .visor .conteudo video { max-width: 94vw; max-height: 82vh; border-radius: 10px; display: block; }
+    .visor .conteudo audio { width: min(520px, 90vw); }
+    .visor .topo-visor { position: fixed; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; gap: 10px; }
+    .visor .topo-visor span { color: #D6DDF0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .visor .seta { position: fixed; top: 50%; transform: translateY(-50%); background: rgba(255,255,255,.12); color: white; width: 48px; height: 64px; font-size: 26px; padding: 0; }
+    .visor .seta.esq { left: 10px; } .visor .seta.dir { right: 10px; }
   </style>
 </head>
 <body>
@@ -339,6 +353,18 @@
   </div>
 
   <!-- TELA PRINCIPAL -->
+  <div id="visor" class="visor escondido">
+    <div class="topo-visor">
+      <span id="visorNome"></span>
+      <div class="linha-botoes">
+        <button id="visorBaixar" class="cinza">⬇ Baixar</button>
+        <button id="visorFechar" class="cinza">✕ Fechar</button>
+      </div>
+    </div>
+    <button class="seta esq" id="visorAnterior">‹</button>
+    <div class="conteudo" id="visorConteudo"></div>
+    <button class="seta dir" id="visorProximo">›</button>
+  </div>
   <div id="telaApp" class="escondido">
     <div id="painelAvisos" class="painel-avisos escondido">
       <div class="topo-avisos">
@@ -734,6 +760,7 @@
           <p class="detalhe">Os arquivos ficam no servidor, na pasta da casa ou em "Recebidos" da pessoa, e qualquer um da casa consegue abrir pela aba Arquivos. Quem recebe ganha um aviso no 🔔.</p>
         </section>
 
+        <!-- (visor da galeria fica fora das seções) -->
         <!-- Rede de casa -->
         <section id="secRede" class="escondido">
           <h2 class="titulo-secao">Rede de casa</h2>
@@ -1879,12 +1906,41 @@
         lista.appendChild(criar("p", "detalhe", "Pasta vazia."));
         return;
       }
+      // Galeria: fotos, vídeos e músicas da pasta em miniaturas
+      midiasPasta = itens.filter(function (it) { return it.ver; });
+      if (midiasPasta.length) {
+        const galeria = criar("div", "galeria");
+        midiasPasta.forEach(function (it, n) {
+          const mini = criar("div", "miniatura" + (it.midia === "audio" ? " audio" : ""));
+          if (it.midia === "foto") {
+            const img = criar("img");
+            img.loading = "lazy";
+            img.alt = it.nome;
+            img.src = enderecoServidor + it.ver;
+            mini.appendChild(img);
+          } else if (it.midia === "video") {
+            const v = criar("video");
+            v.muted = true;
+            v.preload = "metadata";
+            v.src = enderecoServidor + it.ver + "#t=0.5";
+            mini.appendChild(v);
+            mini.appendChild(criar("span", "tipo", "▶ vídeo"));
+          } else {
+            mini.appendChild(document.createTextNode("🎵"));
+            mini.appendChild(criar("small", "", it.nome));
+          }
+          mini.addEventListener("click", function () { abrirVisor(n); });
+          galeria.appendChild(mini);
+        });
+        lista.appendChild(galeria);
+      }
       itens.forEach(function (it) {
         const linha = criar("div", "item");
-        linha.appendChild(criar("span", "", it.pasta ? "📁" : "📄"));
+        linha.appendChild(criar("span", "", it.pasta ? "📁" : it.midia === "foto" ? "🖼️" : it.midia === "video" ? "🎬" : it.midia === "audio" ? "🎵" : "📄"));
         const nome = criar("span", "texto nome", it.nome);
         nome.addEventListener("click", function () {
           if (it.pasta) carregarArquivos(juntar(pastaAtual, it.nome));
+          else if (it.ver) abrirVisor(midiasPasta.indexOf(it));
           else baixarArquivo(juntar(pastaAtual, it.nome), it.nome);
         });
         linha.appendChild(nome);
@@ -1900,6 +1956,55 @@
         lista.appendChild(linha);
       });
     }
+
+    // ---------- Visor da galeria ----------
+    let midiasPasta = [];
+    let posVisor = 0;
+    function abrirVisor(n) {
+      if (!midiasPasta.length) return;
+      posVisor = (n + midiasPasta.length) % midiasPasta.length;
+      const it = midiasPasta[posVisor];
+      const caixa = pegar("visorConteudo");
+      caixa.innerHTML = "";
+      let el;
+      if (it.midia === "foto") { el = criar("img"); el.alt = it.nome; }
+      else { el = criar(it.midia === "video" ? "video" : "audio"); el.controls = true; el.autoplay = true; el.playsInline = true; }
+      el.src = enderecoServidor + it.ver;
+      caixa.appendChild(el);
+      pegar("visorNome").textContent = (posVisor + 1) + "/" + midiasPasta.length + " · " + it.nome;
+      pegar("visorAnterior").classList.toggle("escondido", midiasPasta.length < 2);
+      pegar("visorProximo").classList.toggle("escondido", midiasPasta.length < 2);
+      pegar("visor").classList.remove("escondido");
+    }
+    function fecharVisor() {
+      pegar("visorConteudo").innerHTML = "";  // para o vídeo
+      pegar("visor").classList.add("escondido");
+    }
+    pegar("visorFechar").addEventListener("click", fecharVisor);
+    pegar("visorAnterior").addEventListener("click", function () { abrirVisor(posVisor - 1); });
+    pegar("visorProximo").addEventListener("click", function () { abrirVisor(posVisor + 1); });
+    pegar("visorBaixar").addEventListener("click", function () {
+      const it = midiasPasta[posVisor];
+      baixarArquivo(juntar(pastaAtual, it.nome), it.nome);
+    });
+    pegar("visor").addEventListener("click", function (e) { if (e.target.id === "visor") fecharVisor(); });
+    document.addEventListener("keydown", function (e) {
+      if (pegar("visor").classList.contains("escondido")) return;
+      if (e.key === "Escape") fecharVisor();
+      if (e.key === "ArrowLeft") abrirVisor(posVisor - 1);
+      if (e.key === "ArrowRight") abrirVisor(posVisor + 1);
+      e.stopPropagation();
+    }, true);
+    (function deslizar() {  // no celular: arrastar pro lado passa a foto
+      let x0 = null;
+      pegar("visor").addEventListener("touchstart", function (e) { x0 = e.touches[0].clientX; }, { passive: true });
+      pegar("visor").addEventListener("touchend", function (e) {
+        if (x0 === null) return;
+        const dx = e.changedTouches[0].clientX - x0;
+        if (Math.abs(dx) > 60) abrirVisor(posVisor + (dx < 0 ? 1 : -1));
+        x0 = null;
+      });
+    })();
 
     async function baixarArquivo(caminho, nome) {
       const aviso = pegar("avisoArquivos");

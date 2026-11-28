@@ -331,6 +331,10 @@ app.config["MAX_CONTENT_LENGTH"] = 128 * 1024  # envio de arquivos tem limite pr
 _segredo = ARQ_SEGREDO.read_text(encoding="utf-8").strip()
 serializador = URLSafeTimedSerializer(_segredo, salt="casa-conectada")
 serializador_download = URLSafeTimedSerializer(_segredo, salt="casa-download")
+serializador_ver = URLSafeTimedSerializer(_segredo, salt="casa-ver")  # links da galeria (fotos e vídeos)
+TIPOS_MIDIA = {".jpg": "foto", ".jpeg": "foto", ".png": "foto", ".gif": "foto", ".webp": "foto", ".bmp": "foto",
+               ".mp4": "video", ".webm": "video", ".mov": "video", ".m4v": "video",
+               ".mp3": "audio", ".m4a": "audio", ".ogg": "audio", ".wav": "audio", ".aac": "audio"}
 HASH_FALSO = generate_password_hash(secrets.token_hex(8))
 
 
@@ -2130,15 +2134,33 @@ def listar_arquivos():
             info = p.stat()
         except OSError:
             continue
-        itens.append(
-            {
-                "nome": p.name,
-                "pasta": p.is_dir(),
-                "tamanho": 0 if p.is_dir() else info.st_size,
-                "modificado": int(info.st_mtime),
-            }
-        )
+        item = {
+            "nome": p.name,
+            "pasta": p.is_dir(),
+            "tamanho": 0 if p.is_dir() else info.st_size,
+            "modificado": int(info.st_mtime),
+        }
+        midia = TIPOS_MIDIA.get(p.suffix.lower()) if not p.is_dir() else None
+        if midia:  # link pra ver no site (galeria), vale 12 horas
+            item["midia"] = midia
+            item["ver"] = "/ver/" + serializador_ver.dumps({"c": relativo_a_base(p)})
+        itens.append(item)
     return jsonify({"caminho": relativo_a_base(pasta), "itens": itens})
+
+
+@app.route("/ver/<token>")
+def ver_arquivo(token):
+    """Mostra foto/vídeo/áudio no site (aceita pular pro meio do vídeo)."""
+    try:
+        dados = serializador_ver.loads(token, max_age=12 * 3600)
+    except (BadSignature, SignatureExpired):
+        return jsonify({"erro": "link expirado, abra a pasta de novo"}), 403
+    arquivo = caminho_seguro(dados.get("c", ""))
+    if arquivo is None or not arquivo.is_file() or arquivo.suffix.lower() not in TIPOS_MIDIA:
+        return jsonify({"erro": "arquivo não encontrado"}), 404
+    resposta = send_file(arquivo, as_attachment=False, conditional=True, max_age=3600)
+    resposta.headers["Cache-Control"] = "private, max-age=3600"
+    return resposta
 
 
 @app.route("/api/arquivos/link")

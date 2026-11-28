@@ -1424,6 +1424,7 @@
         const d = r.resultado;
         caixa.innerHTML = "";
         cartaoInfo(caixa, d.nome || "?", d.sistema || "Computador");
+        cartoesStatus(caixa, d);
         if (d.bateria !== null && d.bateria !== undefined) cartaoInfo(caixa, d.bateria + "%", d.carregando ? "Bateria (na tomada ⚡)" : "Bateria");
         if (d.disco_livre_gb !== undefined) cartaoInfo(caixa, d.disco_livre_gb + " GB", "Livres de " + d.disco_total_gb + " GB");
         if (d.ligado_ha_min !== null && d.ligado_ha_min !== undefined) {
@@ -2167,6 +2168,16 @@
       mostrarAba("arquivos");
     });
 
+    // Processador, memória e temperatura (aba Servidores e tela do computador)
+    function cartoesStatus(caixa, i) {
+      if (i.cpu_pct !== undefined) cartaoInfo(caixa, i.cpu_pct + "%", "Processador");
+      if (i.memoria_pct !== undefined) cartaoInfo(caixa, i.memoria_pct + "%", "Memória (de " + i.memoria_total_gb + " GB)");
+      const t = i.temperaturas || {};
+      if (t.cpu !== undefined) cartaoInfo(caixa, Math.round(t.cpu) + "°C", "Processador 🌡️");
+      if (t.gpu !== undefined) cartaoInfo(caixa, Math.round(t.gpu) + "°C", "Placa de vídeo 🌡️");
+      if (t.placa !== undefined) cartaoInfo(caixa, Math.round(t.placa) + "°C", "Temperatura 🌡️");
+    }
+
     // ---------- Aba Servidores ----------
     async function carregarServidores() {
       const grade = pegar("gradeServidores");
@@ -2200,6 +2211,7 @@
 
           const caixa = criar("div", "info-aparelho");
           cartaoInfo(caixa, sv.ip, i.sistema || "Endereço");
+          cartoesStatus(caixa, i);
           if (i.disco_livre_gb !== undefined) cartaoInfo(caixa, i.disco_livre_gb + " GB", "Livres de " + i.disco_total_gb + " GB");
           if (i.bateria !== null && i.bateria !== undefined) cartaoInfo(caixa, i.bateria + "%", i.carregando ? "Bateria ⚡" : "Bateria");
           if (i.ligado_ha_min !== null && i.ligado_ha_min !== undefined) {

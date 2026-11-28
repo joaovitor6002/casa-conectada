@@ -3391,6 +3391,95 @@ class _Energia(ctypes.Structure):
                 ("BatteryLifeTime", ctypes.c_ulong), ("BatteryFullLifeTime", ctypes.c_ulong)]
 
 
+# ---------- Status do computador: processador, memória e temperatura ----------
+class _Memoria(ctypes.Structure):
+    _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+
+class _Tempo(ctypes.Structure):
+    _fields_ = [("baixo", ctypes.c_ulong), ("alto", ctypes.c_ulong)]
+
+
+def _tempos_cpu():
+    ocioso, nucleo, usuario = _Tempo(), _Tempo(), _Tempo()
+    ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(ocioso), ctypes.byref(nucleo), ctypes.byref(usuario))
+    v = lambda t: (t.alto << 32) | t.baixo
+    return v(ocioso), v(nucleo) + v(usuario)
+
+
+_cache_temperatura = {"t": 0.0, "valor": None}
+
+
+def ler_temperaturas():
+    """Temperaturas em °C: do LibreHardwareMonitor (se aberto) ou da zona térmica do Windows. Guardado por 60 s."""
+    if time.time() - _cache_temperatura["t"] < 60:
+        return _cache_temperatura["valor"]
+    temps = {}
+    try:  # LibreHardwareMonitor com o "Remote Web Server" ligado (porta 8085)
+        with urllib.request.urlopen("http://127.0.0.1:8085/data.json", timeout=0.4) as r:
+            arvore = json.loads(r.read(4 * 1024 * 1024))
+        pilha = [arvore]
+        while pilha:
+            no = pilha.pop()
+            texto, valor = str(no.get("Text", "")), str(no.get("Value", ""))
+            if "°C" in valor:
+                numero = float(valor.replace("°C", "").replace(",", ".").strip() or 0)
+                if "cpu" not in temps and ("CPU Package" in texto or "Tctl" in texto or "Tdie" in texto):
+                    temps["cpu"] = numero
+                elif texto == "GPU Core" or (texto == "GPU Hot Spot" and "gpu" not in temps):
+                    temps["gpu"] = numero
+            pilha.extend(no.get("Children", []))
+    except (OSError, ValueError):
+        pass
+    if not temps and sys.platform == "win32":
+        try:  # zona térmica da placa (Windows 8 ou mais novo, não precisa de administrador)
+            r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                "(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation).HighPrecisionTemperature"],
+                               capture_output=True, text=True, timeout=6, creationflags=SEM_JANELA)
+            valores = [int(l) for l in r.stdout.split() if l.strip().isdigit()]
+            if valores:
+                temps["placa"] = round(max(valores) / 10 - 273.15, 1)
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            pass
+    _cache_temperatura.update(t=time.time(), valor=temps or None)
+    return temps or None
+
+
+def status_do_pc():
+    info = {}
+    if sys.platform != "win32":
+        return info
+    try:
+        m = _Memoria()
+        m.dwLength = ctypes.sizeof(_Memoria)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+            info["memoria_pct"] = int(m.dwMemoryLoad)
+            info["memoria_total_gb"] = round(m.ullTotalPhys / 1024 ** 3, 1)
+        o1, t1 = _tempos_cpu()
+        time.sleep(0.3)
+        o2, t2 = _tempos_cpu()
+        if t2 > t1:
+            info["cpu_pct"] = max(0, min(100, round(100 * (1 - (o2 - o1) / (t2 - t1)))))
+    except (AttributeError, OSError):
+        pass
+    # A leitura da temperatura pode demorar (PowerShell): usa o último valor e atualiza em segundo plano
+    if time.time() - _cache_temperatura["t"] >= 60 and not _cache_temperatura.get("lendo"):
+        _cache_temperatura["lendo"] = True
+
+        def atualizar():
+            try:
+                ler_temperaturas()
+            finally:
+                _cache_temperatura["lendo"] = False
+        threading.Thread(target=atualizar, daemon=True).start()
+    info["temperaturas"] = _cache_temperatura["valor"]
+    return info
+
+
 def info_deste_pc():
     info = {"nome": platform.node(), "sistema": f"{platform.system()} {platform.release()}",
             "versao": nome_versao(versao_local()), "modo": config_atualiza()["modo"],
@@ -3415,6 +3504,7 @@ def info_deste_pc():
             info["ligado_ha_min"] = int(ctypes.windll.kernel32.GetTickCount64() // 60000)
         except (AttributeError, OSError):
             pass
+    info.update(status_do_pc())
     return info
 
 
@@ -3709,4 +3799,5 @@ if __name__ == "__main__":
           + ("  · servidor principal da casa" if cfg_atualiza["hub"] else ""))
     threading.Thread(target=laco_atualizacoes, daemon=True).start()
     threading.Thread(target=laco_sync, daemon=True).start()
+    threading.Thread(target=ler_temperaturas, daemon=True).start()  # já deixa a temperatura pronta
     app.run(host="0.0.0.0", port=PORTA, threaded=True)

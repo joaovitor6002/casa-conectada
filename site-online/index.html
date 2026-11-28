@@ -267,6 +267,11 @@
     .etiqueta.principal { background: #FFD23F; color: #14213D; }
     .etiqueta.recebe { background: #2E8B6E; }
     .etiqueta.off { background: #8A3A3A; }
+    .papel { display: flex; gap: 12px; align-items: flex-start; background: #22325A; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; cursor: pointer; }
+    .papel input { width: 20px; height: 20px; margin: 2px 0 0; flex-shrink: 0; }
+    .papel strong { display: block; margin-bottom: 2px; }
+    .papel small { color: #AEB9D6; font-size: 13px; }
+    .etiqueta.fonte { background: #6B5BA8; }
   </style>
 </head>
 <body>
@@ -777,15 +782,19 @@
           <div class="painel">
             <h3 id="atuVersao">Versão: -</h3>
             <p class="detalhe" id="atuResumo" style="margin-bottom:12px"></p>
-            <select id="atuModo">
-              <option value="principal">Este é o PC principal (publica as versões novas)</option>
-              <option value="receber">Este recebe as atualizações do PC principal</option>
-            </select>
+            <label class="papel">
+              <input type="checkbox" id="atuHub">
+              <span><strong>🏠 Servidor principal da casa</strong><small>Fica sempre ligado, roda os horários e é o centro onde os outros sincronizam usuários, aparelhos e cenas. Só um na casa.</small></span>
+            </label>
+            <label class="papel">
+              <input type="checkbox" id="atuPublica">
+              <span><strong>🛠️ Fonte das atualizações</strong><small>O computador onde o código é mexido. As versões novas saem dele e os outros se atualizam sozinhos. Só um na casa.</small></span>
+            </label>
             <div id="atuOpcoesReceber">
               <label class="detalhe" style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
                 <input type="checkbox" id="atuAuto" style="width:auto;margin:0"> Atualizar sozinho (confere a cada 10 minutos)
               </label>
-              <input id="atuOrigem" placeholder="Endereço do PC principal (vazio = procurar sozinho)">
+              <input id="atuOrigem" placeholder="Endereço da fonte das atualizações (vazio = procurar sozinho)">
             </div>
             <div class="linha-botoes">
               <button id="btnAtuSalvar">Salvar</button>
@@ -794,7 +803,7 @@
             </div>
             <p id="avisoAtu" class="detalhe" style="min-height:20px;margin-top:10px"></p>
           </div>
-          <p class="detalhe">No PC principal, toda vez que o servidor liga com código novo, uma versão nova é publicada sozinha. Os outros servidores da casa baixam, conferem a assinatura e instalam sozinhos. Seus usuários, aparelhos e cenas não são mexidos, só o programa.</p>
+          <p class="detalhe">Na fonte das atualizações, toda vez que o servidor liga com código novo, uma versão nova é publicada sozinha. Os outros servidores da casa baixam, conferem a assinatura e instalam sozinhos. Seus usuários, aparelhos e cenas não são mexidos, só o programa.</p>
         </section>
       </main>
 
@@ -1421,8 +1430,9 @@
           const h = Math.floor(d.ligado_ha_min / 60), m = d.ligado_ha_min % 60;
           cartaoInfo(caixa, (h ? h + "h " : "") + m + "min", "Ligado há");
         }
-        cartaoInfo(caixa, d.versao || "?", d.modo === "receber" ? "Casa Conectada (recebe)" : "Casa Conectada (principal)");
-        pegar("pcAtualizar").classList.toggle("escondido", d.modo !== "receber");
+        const fonte = d.publica !== undefined ? d.publica : d.modo === "principal";
+        cartaoInfo(caixa, d.versao || "?", "Casa Conectada" + (d.hub ? " · principal da casa" : "") + (fonte ? " · fonte" : ""));
+        pegar("pcAtualizar").classList.toggle("escondido", fonte);
         document.querySelectorAll("[data-pc]").forEach(function (b) { b.disabled = false; });
       } catch (erro) {
         caixa.innerHTML = "";
@@ -2175,7 +2185,13 @@
           nomes.appendChild(criar("strong", "", (sv.nome || i.nome || sv.ip) + (sv.este ? " (este)" : "")));
           const etiquetas = criar("div");
           if (!sv.online) etiquetas.appendChild(criar("span", "etiqueta off", sv.problema === "versao_antiga" ? "Versão antiga" : sv.problema === "chave_diferente" ? "Chave diferente" : "Sem resposta"));
-          if (i.modo) etiquetas.appendChild(criar("span", "etiqueta " + (i.modo === "principal" ? "principal" : "recebe"), i.modo === "principal" ? "Principal" : "Recebe"));
+          const hub = i.hub !== undefined ? i.hub : i.modo === "principal";
+          const fonte = i.publica !== undefined ? i.publica : i.modo === "principal";
+          if (i.modo) {
+            if (hub) etiquetas.appendChild(criar("span", "etiqueta principal", "Principal da casa"));
+            if (fonte) etiquetas.appendChild(criar("span", "etiqueta fonte", "Fonte das atualizações"));
+            if (!hub && !fonte) etiquetas.appendChild(criar("span", "etiqueta recebe", "Servidor"));
+          }
           if (i.versao) etiquetas.appendChild(criar("span", "etiqueta", "v" + i.versao));
           etiquetas.firstChild && (etiquetas.firstChild.style.marginLeft = "0");
           nomes.appendChild(etiquetas);
@@ -2485,29 +2501,31 @@
 
     // ---------- Atualizações ----------
     function mostrarOpcoesAtu() {
-      pegar("atuOpcoesReceber").classList.toggle("escondido", pegar("atuModo").value !== "receber");
-      pegar("btnAtuAgora").classList.toggle("escondido", pegar("atuModo").value !== "receber");
-      pegar("btnAtuPublicar").classList.toggle("escondido", pegar("atuModo").value !== "principal");
+      const fonte = pegar("atuPublica").checked;
+      pegar("atuOpcoesReceber").classList.toggle("escondido", fonte);
+      pegar("btnAtuAgora").classList.toggle("escondido", fonte);
+      pegar("btnAtuPublicar").classList.toggle("escondido", !fonte);
     }
     async function carregarAtualizacoes() {
       try {
         const d = await api("/api/atualizacao/estado");
         pegar("atuVersao").textContent = "Versão deste servidor: " + d.versao;
-        pegar("atuModo").value = d.modo;
+        pegar("atuHub").checked = d.hub;
+        pegar("atuPublica").checked = d.publica;
         pegar("atuAuto").checked = d.auto;
         pegar("atuOrigem").value = d.origem || "";
         let resumo = "";
-        if (d.modo === "principal") {
+        if (d.publica) {
           resumo = d.publicada ? "Última versão publicada: " + d.publicada + " em " + d.quando + (d.notas ? " (" + d.notas + ")" : "")
                                : "Nenhuma versão publicada ainda.";
         } else {
           const e = d.estado;
           resumo = (e.ultima_checagem ? "Última conferida: " + e.ultima_checagem + ". " : "Ainda não conferiu. ")
-                 + (e.disponivel ? "Versão no PC principal: " + e.disponivel + ". " : "")
+                 + (e.disponivel ? "Versão na fonte das atualizações: " + e.disponivel + ". " : "")
                  + (e.mensagem || "");
         }
         const sync = d.sync || {};
-        if (d.modo === "principal") {
+        if (d.hub) {
           const contatos = Object.keys(sync.contatos || {});
           resumo += contatos.length
             ? " · Usuários sincronizados com: " + contatos.map(function (ip) { return ip + " (" + sync.contatos[ip] + ")"; }).join(", ")
@@ -2522,11 +2540,12 @@
         pegar("avisoAtu").textContent = erro.message;
       }
     }
-    pegar("atuModo").addEventListener("change", mostrarOpcoesAtu);
+    pegar("atuPublica").addEventListener("change", mostrarOpcoesAtu);
     pegar("btnAtuSalvar").addEventListener("click", async function () {
       try {
         await postar("/api/atualizacao/config", {
-          modo: pegar("atuModo").value, auto: pegar("atuAuto").checked, origem: pegar("atuOrigem").value
+          hub: pegar("atuHub").checked, publica: pegar("atuPublica").checked,
+          auto: pegar("atuAuto").checked, origem: pegar("atuOrigem").value
         });
         pegar("avisoAtu").textContent = "Salvo!";
         carregarAtualizacoes();
@@ -2535,7 +2554,7 @@
     pegar("btnAtuAgora").addEventListener("click", async function () {
       const b = pegar("btnAtuAgora");
       b.disabled = true;
-      pegar("avisoAtu").textContent = "Conferindo o PC principal...";
+      pegar("avisoAtu").textContent = "Conferindo a fonte das atualizações...";
       try {
         const r = await postar("/api/atualizacao/agora", {});
         pegar("avisoAtu").textContent = r.mensagem;

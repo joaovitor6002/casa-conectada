@@ -67,7 +67,7 @@ def main():
     for arquivo in ("INSTALAR.bat", "LEIA-ME.txt"):
         shutil.copy2(RAIZ / "win7" / arquivo, SAIDA / arquivo)
     (SAIDA / "dados-iniciais" / "atualizacao.json").write_text(
-        json.dumps({"modo": "receber", "origem": "", "auto": True}))
+        json.dumps({"publica": False, "hub": False, "origem": "", "hub_url": "", "auto": True}))
 
     zip_final = shutil.make_archive(str(SAIDA), "zip", SAIDA.parent, SAIDA.name)
     print("Pronto:", zip_final)

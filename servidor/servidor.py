@@ -2568,9 +2568,18 @@ def nome_versao(numero):
 
 
 def config_atualiza():
-    padrao = {"modo": "principal", "origem": "", "auto": True}
-    padrao.update(ler_json(ARQ_CONFIG_ATUALIZA, {}))
-    return padrao
+    """Dois papéis separados:
+    - publica: este computador é a FONTE das atualizações (onde o código é mexido);
+    - hub: este é o SERVIDOR PRINCIPAL da casa (horários e centro da sincronização).
+    O "modo" antigo (principal/receber) vira os dois juntos."""
+    cfg = {"modo": "principal", "origem": "", "hub_url": "", "auto": True}
+    cfg.update(ler_json(ARQ_CONFIG_ATUALIZA, {}))
+    if "publica" not in cfg:
+        cfg["publica"] = cfg["modo"] == "principal"
+    if "hub" not in cfg:
+        cfg["hub"] = cfg["modo"] == "principal"
+    cfg["modo"] = "principal" if cfg["publica"] else "receber"  # compatível com versões antigas
+    return cfg
 
 
 def arquivos_do_codigo():
@@ -2624,7 +2633,7 @@ def publicar_versao(notas="Atualização automática"):
 
 def publicar_se_mudou():
     """No PC principal: se o código mudou desde a última versão, publica uma nova."""
-    if config_atualiza()["modo"] != "principal":
+    if not config_atualiza()["publica"]:
         return None
     info = ler_json(ARQ_INFO_PACOTE, {})
     if info.get("impressao") == impressao_do_codigo() and ARQ_PACOTE.exists():
@@ -2636,15 +2645,16 @@ def publicar_se_mudou():
 def atualizacao_info():
     """Só o PC principal responde. Não precisa de login: o pacote é conferido pela assinatura."""
     info = ler_json(ARQ_INFO_PACOTE, {})
-    if config_atualiza()["modo"] != "principal" or not info or not ARQ_PACOTE.exists():
-        return jsonify({"principal": False})
+    cfg = config_atualiza()
+    if not cfg["publica"] or not info or not ARQ_PACOTE.exists():
+        return jsonify({"principal": False, "hub": cfg["hub"]})
     campos = ("numero", "versao", "sha256", "assinatura", "quando", "notas", "tamanho")
-    return jsonify(dict({c: info.get(c) for c in campos}, principal=True))
+    return jsonify(dict({c: info.get(c) for c in campos}, principal=True, hub=cfg["hub"]))
 
 
 @app.route("/api/atualizacao/pacote")
 def atualizacao_pacote():
-    if config_atualiza()["modo"] != "principal" or not ARQ_PACOTE.exists():
+    if not config_atualiza()["publica"] or not ARQ_PACOTE.exists():
         return jsonify({"erro": "sem pacote"}), 404
     return send_file(ARQ_PACOTE, mimetype="application/zip", as_attachment=True,
                      download_name="casa-conectada.zip")
@@ -2656,7 +2666,17 @@ def buscar_json(url, limite=4):
 
 
 def achar_principal():
-    """Procura na rede de casa o PC principal (quem responde em /api/atualizacao/info)."""
+    """Procura na rede a FONTE das atualizações."""
+    return achar_servidor("principal")
+
+
+def achar_hub():
+    """Procura na rede o SERVIDOR PRINCIPAL da casa (versões antigas: o principal era os dois)."""
+    return achar_servidor("hub")
+
+
+def achar_servidor(papel):
+    """Procura na rede de casa quem responde em /api/atualizacao/info com esse papel."""
     eu = ip_da_rede()
     base = eu.rsplit(".", 1)[0]
     ips = [f"{base}.{n}" for n in range(1, 255) if f"{base}.{n}" != eu]
@@ -2665,7 +2685,8 @@ def achar_principal():
     for ip in abertos:
         url = f"http://{ip}:{PORTA}"
         try:
-            if buscar_json(url + "/api/atualizacao/info").get("principal"):
+            info = buscar_json(url + "/api/atualizacao/info")
+            if (info.get("hub", info.get("principal")) if papel == "hub" else info.get("principal")):
                 return url
         except (OSError, ValueError):
             continue
@@ -2736,9 +2757,9 @@ def atualizar_agora(usuario="automático"):
         return False, "Já estou atualizando"
     try:
         estado_atualiza["ultima_checagem"] = datetime.now().strftime("%d/%m %H:%M")
-        if config_atualiza()["modo"] != "receber":
-            estado_atualiza["mensagem"] = ('Este servidor está como PC principal. Escolha "Este recebe as '
-                                           'atualizações do PC principal" e clique em Salvar.')
+        if config_atualiza()["publica"]:
+            estado_atualiza["mensagem"] = ("Este computador é a fonte das atualizações: as versões novas saem dele. "
+                                           "Desmarque \"fonte das atualizações\" pra ele receber de outro.")
             return False, estado_atualiza["mensagem"]
         info, origem = checar_atualizacao()
         if info is None:
@@ -2776,11 +2797,11 @@ def laco_atualizacoes():
     time.sleep(20)
     while True:
         cfg = config_atualiza()
-        if cfg["modo"] == "receber" and cfg["auto"]:
+        if not cfg["publica"] and cfg["auto"]:
             ok, msg = atualizar_agora()
             if not ok:
                 print("Atualização:", msg)
-        elif cfg["modo"] == "receber":
+        elif not cfg["publica"]:
             try:
                 info, _origem = checar_atualizacao()
                 if info and int(info.get("numero", 0)) > versao_local() and info.get("versao") != estado_atualiza.get("avisada"):
@@ -2796,9 +2817,10 @@ def laco_atualizacoes():
 @exige_admin
 def atualizacao_estado():
     cfg = config_atualiza()
-    pacote = ler_json(ARQ_INFO_PACOTE, {}) if cfg["modo"] == "principal" else {}
+    pacote = ler_json(ARQ_INFO_PACOTE, {}) if cfg["publica"] else {}
     return jsonify({
         "versao": nome_versao(versao_local()), "modo": cfg["modo"], "origem": cfg["origem"],
+        "publica": cfg["publica"], "hub": cfg["hub"], "hub_url": cfg["hub_url"],
         "auto": cfg["auto"], "publicada": pacote.get("versao"), "quando": pacote.get("quando"),
         "notas": pacote.get("notas"), "estado": estado_atualiza, "sync": estado_sync,
     })
@@ -2809,13 +2831,27 @@ def atualizacao_estado():
 def atualizacao_config():
     dados = request.get_json(silent=True) or {}
     cfg = config_atualiza()
-    if dados.get("modo") == "principal" and cfg["modo"] != "principal":
-        outro = achar_principal()  # só pode haver um PC principal na casa
-        if outro:
-            return jsonify({"erro": f"Já existe um PC principal na rede ({outro.replace('http://', '')}). "
-                                    "Deixe este como \"recebe\": ele pega as versões novas de lá."}), 409
-    if dados.get("modo") in ("principal", "receber"):
-        cfg["modo"] = dados["modo"]
+    if dados.get("modo") in ("principal", "receber"):  # site antigo
+        dados.setdefault("publica", dados["modo"] == "principal")
+        dados.setdefault("hub", dados["modo"] == "principal")
+    if "publica" in dados:
+        quer = bool(dados["publica"])
+        if quer and not cfg["publica"]:
+            outro = achar_principal()
+            if outro:
+                return jsonify({"erro": f"Já existe uma fonte das atualizações na rede ({outro.replace('http://', '')}). "
+                                        "Só pode haver uma."}), 409
+        cfg["publica"] = quer
+    if "hub" in dados:
+        quer = bool(dados["hub"])
+        if quer and not cfg["hub"]:
+            outro = achar_hub()
+            if outro:
+                return jsonify({"erro": f"Já existe um servidor principal da casa na rede ({outro.replace('http://', '')}). "
+                                        "Desmarque lá primeiro: só pode haver um."}), 409
+        if cfg["hub"] != quer:
+            cfg["hub_url"] = ""
+        cfg["hub"] = quer
     if "auto" in dados:
         cfg["auto"] = bool(dados["auto"])
     if "origem" in dados:
@@ -2825,8 +2861,9 @@ def atualizacao_config():
         if origem and ":" not in origem[7:]:
             origem += f":{PORTA}"
         cfg["origem"] = origem[:60]
+    cfg["modo"] = "principal" if cfg["publica"] else "receber"
     salvar_json(ARQ_CONFIG_ATUALIZA, cfg)
-    if cfg["modo"] == "principal":
+    if cfg["publica"]:
         publicar_se_mudou()
     return jsonify({"ok": True})
 
@@ -2834,8 +2871,8 @@ def atualizacao_config():
 @app.route("/api/atualizacao/publicar", methods=["POST"])
 @exige_admin
 def atualizacao_publicar():
-    if config_atualiza()["modo"] != "principal":
-        return jsonify({"erro": "Só o PC principal publica versões"}), 400
+    if not config_atualiza()["publica"]:
+        return jsonify({"erro": "Só a fonte das atualizações publica versões"}), 400
     notas = (request.get_json(silent=True) or {}).get("notas") or "Publicada pelo site"
     info = publicar_versao(notas)
     registrar("site", request.usuario, f"Versão {info['versao']} publicada", True)
@@ -2988,7 +3025,7 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 def principal_cuida_dos_horarios():
     """No servidor que recebe: se falou com o principal há pouco, deixa os horários com ele."""
     cfg = config_atualiza()
-    return cfg["modo"] == "receber" and time.time() - estado_sync.get("ok_em", 0) < 90
+    return not cfg["hub"] and time.time() - estado_sync.get("ok_em", 0) < 90
 
 
 def limpar_item(colecao, item):
@@ -3164,19 +3201,23 @@ def _postar_cifrado(url, dados, limite=20):
 def sincronizar_usuarios():
     """Só no servidor que recebe: manda o que tem e junta o que o principal tem."""
     cfg = config_atualiza()
-    if cfg["modo"] != "receber":
+    if cfg["hub"]:
         return
-    origem = cfg["origem"]
-    if not origem:
-        if time.time() - _ultima_busca_principal[0] < 300:
-            return
-        _ultima_busca_principal[0] = time.time()
-        origem = achar_principal()
-        if not origem:
-            estado_sync["mensagem"] = "Não achei o PC principal para sincronizar os usuários."
-            return
-        cfg["origem"] = origem
-        salvar_json(ARQ_CONFIG_ATUALIZA, cfg)
+    origem = cfg["hub_url"]
+    if not origem or falhas_sync["seguidas"] >= 3:  # sem endereço, ou o principal mudou de IP
+        if time.time() - _ultima_busca_principal[0] < (60 if origem else 300):
+            if not origem:
+                return
+        else:
+            _ultima_busca_principal[0] = time.time()
+            achado = achar_hub()
+            if achado:
+                origem = achado
+                cfg["hub_url"] = achado
+                salvar_json(ARQ_CONFIG_ATUALIZA, cfg)
+            elif not origem:
+                estado_sync["mensagem"] = "Não achei o servidor principal da casa para sincronizar."
+                return
     estado = estado_local()
     fotos = {}
     if ultimo_do_principal:
@@ -3213,7 +3254,7 @@ def sincronizar_usuarios():
                 pass
         estado_sync["ok_em"] = time.time()
         if falhas_sync["perdido"]:
-            notificar("Voltei a falar com o PC principal. Os horários voltaram para ele.", "servidor", "admin", "atualizacoes")
+            notificar("Voltei a falar com o servidor principal da casa. Os horários voltaram para ele.", "servidor", "admin", "atualizacoes")
         falhas_sync.update(seguidas=0, perdido=False, ja_falou=True)
         estado_sync["ultima"] = datetime.now().strftime("%d/%m %H:%M:%S")
         estado_sync["mensagem"] = ""
@@ -3230,7 +3271,7 @@ def perdeu_contato():
     falhas_sync["seguidas"] += 1
     if falhas_sync["seguidas"] == 3 and falhas_sync["ja_falou"] and not falhas_sync["perdido"]:
         falhas_sync["perdido"] = True
-        notificar(f"O servidor {ip_da_rede()} perdeu contato com o PC principal (desligado ou sem rede). "
+        notificar(f"O servidor {ip_da_rede()} perdeu contato com o servidor principal da casa (desligado ou sem rede). "
                   "Ele assume os horários até o principal voltar.", "servidor", "admin", "atualizacoes")
 
 
@@ -3353,6 +3394,7 @@ class _Energia(ctypes.Structure):
 def info_deste_pc():
     info = {"nome": platform.node(), "sistema": f"{platform.system()} {platform.release()}",
             "versao": nome_versao(versao_local()), "modo": config_atualiza()["modo"],
+            "publica": config_atualiza()["publica"], "hub": config_atualiza()["hub"],
             "bateria": None, "carregando": None, "ligado_ha_min": None}
     try:
         uso = shutil.disk_usage(str(Path.home().anchor or "/"))
@@ -3498,11 +3540,11 @@ def listar_servidores():
     aparelhos = {d.get("ip"): d for d in listar_dispositivos_salvos() if d.get("tipo") in ("servidor", "notebook")}
     ips = [eu] + [ip for ip, d in aparelhos.items() if d.get("tipo") == "servidor" and ip != eu]
     ips += [ip for ip in contatos_sync if ip not in ips]
-    origem = cfg.get("origem", "")
-    if origem:
-        ip_origem = origem.replace("http://", "").split(":")[0]
-        if ip_origem not in ips:
-            ips.append(ip_origem)
+    origem = cfg.get("hub_url", "") or cfg.get("origem", "")
+    for url in {cfg.get("hub_url", ""), cfg.get("origem", "")} - {""}:
+        ip_url = url.replace("http://", "").split(":")[0]
+        if ip_url not in ips:
+            ips.append(ip_url)
     with ThreadPoolExecutor(max_workers=8) as pool:
         infos = list(pool.map(info_de_servidor, ips))
     lista = []
@@ -3520,7 +3562,7 @@ def listar_servidores():
             item["ultima_sync"] = estado_sync.get("ultima", "")
             item["sem_contato"] = falhas_sync["perdido"]
         lista.append(item)
-    return jsonify({"servidores": lista, "eu": eu, "modo": cfg["modo"]})
+    return jsonify({"servidores": lista, "eu": eu, "modo": cfg["modo"], "hub": cfg["hub"], "publica": cfg["publica"]})
 
 
 def ip_da_rede():
@@ -3581,7 +3623,8 @@ if __name__ == "__main__":
         print("Não consegui publicar a versão:", erro)
     cfg_atualiza = config_atualiza()
     print(f"Versão deste servidor: {nome_versao(versao_local())}"
-          + ("  (recebe atualizações sozinho)" if cfg_atualiza["modo"] == "receber" else "  (PC principal)"))
+          + ("  (fonte das atualizações)" if cfg_atualiza["publica"] else "  (recebe atualizações)")
+          + ("  · servidor principal da casa" if cfg_atualiza["hub"] else ""))
     threading.Thread(target=laco_atualizacoes, daemon=True).start()
     threading.Thread(target=laco_sync, daemon=True).start()
     app.run(host="0.0.0.0", port=PORTA, threaded=True)

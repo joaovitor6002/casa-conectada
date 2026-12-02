@@ -317,7 +317,10 @@
     .endereco-fora { font-size: 18px; font-weight: 700; word-break: break-all; color: #7EE0A1; }
     #barraFotos { height: 100%; width: 0; background: #FFD23F; transition: width .2s; }
     .botao-link { background: #FFD23F; color: #0B1430; padding: 9px 16px; border-radius: 10px; font-weight: 700; text-decoration: none; }
-    .chave { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; margin: 6px 14px 6px 0; }
+    .chave { display: inline-flex; gap: 10px; align-items: center; cursor: pointer; margin: 6px 14px 6px 0; }
+    .chave input { width: 20px; height: 20px; margin: 0; flex-shrink: 0; }
+    .botao-voltar { background: transparent; color: #AEB9D6; border: 1px solid #3A4B73; padding: 7px 14px; margin-bottom: 12px; font-size: 14px; }
+    .botao-voltar:hover { color: #fff; border-color: #FFD23F; }
   </style>
 </head>
 <body>
@@ -1109,7 +1112,10 @@
     }
 
     // ---------- Abas ----------
-    function mostrarAba(nome) {
+    let abaAtual = "";
+    function mostrarAba(nome, semHistorico) {
+      if (!semHistorico && nome !== abaAtual) history.pushState({ aba: nome }, "", "#" + nome);
+      abaAtual = nome;
       Object.keys(SECOES).forEach(function (n) { pegar(SECOES[n]).classList.add("escondido"); });
       pegar("secControle").classList.add("escondido");
       pegar("secComputador").classList.add("escondido");
@@ -1140,6 +1146,26 @@
 
     document.querySelectorAll(".aba").forEach(function (b) {
       b.addEventListener("click", function () { mostrarAba(b.getAttribute("data-aba")); });
+    });
+    // Botão "voltar" do navegador/celular volta pra tela anterior do site (e fecha o visor de fotos)
+    window.addEventListener("popstate", function (e) {
+      if (!pegar("visor").classList.contains("escondido")) { fecharVisor(); return; }
+      if (pegar("telaApp").classList.contains("escondido")) return;
+      const aba = (e.state && e.state.aba) || "dispositivos";
+      abaAtual = "";
+      mostrarAba(SECOES[aba] ? aba : "dispositivos", true);
+      abaAtual = aba;
+    });
+    // "← Voltar" no topo das telas que ficam dentro do Mais
+    ["assistente", "historico", "usuarios", "atualizacoes", "conta", "servidores", "rede", "backup", "internet",
+     "bloqueador", "fora", "nuvem", "enviar"].forEach(function (nome) {
+      const secao = pegar(SECOES[nome]);
+      const b = criar("button", "botao-voltar", "← Voltar");
+      b.addEventListener("click", function () {
+        if (history.state && history.length > 1 && history.state.aba === nome) history.back();
+        else mostrarAba(nome === "enviar" ? "dispositivos" : "mais");
+      });
+      secao.insertBefore(b, secao.firstChild);
     });
 
     // ---------- Dispositivos ----------
@@ -1577,6 +1603,7 @@
       Object.keys(SECOES).forEach(function (n) { pegar(SECOES[n]).classList.add("escondido"); });
       pegar("secComputador").classList.add("escondido");
       pegar("secControle").classList.remove("escondido");
+      history.pushState({ aba: "dispositivos", painel: true }, "", "#controle");
       window.scrollTo(0, 0);
       postar("/api/comando/preparar", { id: a.id }).catch(function () {});
       if (celular) carregarInfoCelular();
@@ -1627,6 +1654,7 @@
       Object.keys(SECOES).forEach(function (n) { pegar(SECOES[n]).classList.add("escondido"); });
       pegar("secControle").classList.add("escondido");
       pegar("secComputador").classList.remove("escondido");
+      history.pushState({ aba: "dispositivos", painel: true }, "", "#computador");
       pegar("tituloComputador").textContent = ICONES[a.tipo] + " " + a.nome;
       pegar("pcLigar").classList.toggle("escondido", !a.mac);
       pegar("avisoPc").textContent = "";
@@ -2101,6 +2129,7 @@
     let posVisor = 0;
     function abrirVisor(n) {
       if (!midiasPasta.length) return;
+      if (pegar("visor").classList.contains("escondido")) history.pushState({ aba: abaAtual, visor: true }, "", "#foto");
       posVisor = (n + midiasPasta.length) % midiasPasta.length;
       const it = midiasPasta[posVisor];
       const caixa = pegar("visorConteudo");
@@ -2119,17 +2148,18 @@
       pegar("visorConteudo").innerHTML = "";  // para o vídeo
       pegar("visor").classList.add("escondido");
     }
-    pegar("visorFechar").addEventListener("click", fecharVisor);
+    function sairDoVisor() { if (history.state && history.state.visor) history.back(); else fecharVisor(); }
+    pegar("visorFechar").addEventListener("click", sairDoVisor);
     pegar("visorAnterior").addEventListener("click", function () { abrirVisor(posVisor - 1); });
     pegar("visorProximo").addEventListener("click", function () { abrirVisor(posVisor + 1); });
     pegar("visorBaixar").addEventListener("click", function () {
       const it = midiasPasta[posVisor];
       baixarArquivo(juntar(pastaAtual, it.nome), it.nome);
     });
-    pegar("visor").addEventListener("click", function (e) { if (e.target.id === "visor") fecharVisor(); });
+    pegar("visor").addEventListener("click", function (e) { if (e.target.id === "visor") sairDoVisor(); });
     document.addEventListener("keydown", function (e) {
       if (pegar("visor").classList.contains("escondido")) return;
-      if (e.key === "Escape") fecharVisor();
+      if (e.key === "Escape") sairDoVisor();
       if (e.key === "ArrowLeft") abrirVisor(posVisor - 1);
       if (e.key === "ArrowRight") abrirVisor(posVisor + 1);
       e.stopPropagation();

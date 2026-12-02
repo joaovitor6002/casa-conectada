@@ -1303,7 +1303,7 @@ def status_dispositivos():
 # ---------- ADB (teclas, apps, texto) ----------
 def conectar(alvo):
     resultado = subprocess.run(
-        [ADB, "connect", alvo], timeout=5, capture_output=True, text=True, creationflags=SEM_JANELA
+        [ADB, "connect", alvo], timeout=5, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=SEM_JANELA
     )
     mensagem = (resultado.stdout + resultado.stderr).strip()
     if resultado.returncode != 0 or "connected to" not in mensagem.lower():
@@ -1327,7 +1327,7 @@ def ler_identidade(alvo):
     try:
         r = subprocess.run(
             [ADB, "-s", alvo, "shell", COMANDO_IDENTIFICAR],
-            timeout=6, capture_output=True, text=True, creationflags=SEM_JANELA,
+            timeout=6, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=SEM_JANELA,
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -1551,7 +1551,7 @@ def adb_executar(aparelho, argumentos, limite=8):
 
             comando = [ADB, "-s", alvo] + argumentos
             resultado = subprocess.run(
-                comando, timeout=limite, capture_output=True, text=True, creationflags=SEM_JANELA
+                comando, timeout=limite, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=SEM_JANELA
             )
 
             # Se o aparelho perdeu a conexão, tenta recuperar uma vez
@@ -1561,7 +1561,7 @@ def adb_executar(aparelho, argumentos, limite=8):
                 if not ok:
                     return False, mensagem, 502
                 resultado = subprocess.run(
-                    comando, timeout=limite, capture_output=True, text=True, creationflags=SEM_JANELA
+                    comando, timeout=limite, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=SEM_JANELA
                 )
 
             if resultado.returncode != 0:

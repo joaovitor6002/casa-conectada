@@ -291,6 +291,19 @@
     .rede-item .ico { font-size: 26px; }
     .rede-item .texto { flex: 1; min-width: 180px; }
     .rede-item .texto strong { display: block; }
+    .rede-item .historico-rede { flex-basis: 100%; font-size: 13px; color: #AEB9D6; padding: 6px 0 0 40px; line-height: 1.7; }
+    .rede-item .editar-nome { display: flex; gap: 8px; margin-top: 4px; }
+    .rede-item .editar-nome input { margin: 0; padding: 7px 10px; }
+    .botao-mini { padding: 6px 10px; font-size: 13px; }
+    .tour { position: fixed; inset: 0; background: rgba(5, 10, 25, 0.85); z-index: 90; display: flex; align-items: center; justify-content: center; padding: 18px; }
+    .tour.escondido { display: none; }
+    .tour .cartao { background: #1D2D50; border: 1px solid #3A4B73; border-radius: 18px; padding: 26px; max-width: 460px; width: 100%; text-align: center; }
+    .tour .grande { font-size: 54px; margin-bottom: 8px; }
+    .tour h3 { color: var(--destaque); font-size: 22px; margin-bottom: 10px; }
+    .tour p { color: #D6DDF0; line-height: 1.55; margin-bottom: 18px; }
+    .tour .pontos { display: flex; gap: 6px; justify-content: center; margin-bottom: 16px; }
+    .tour .pontos span { width: 8px; height: 8px; border-radius: 50%; background: #3A4B73; }
+    .tour .pontos span.ativo { background: var(--destaque); }
     .rede-item select { width: auto; margin: 0; padding: 7px; font-size: 13px; }
     .rede-item button { padding: 7px 10px; font-size: 13px; }
     .resposta-casa { margin: -12px 0 20px; padding: 10px 14px; background: #1A2747; border-left: 3px solid var(--destaque); border-radius: 10px; color: white; }
@@ -397,6 +410,18 @@
   </div>
 
   <!-- TELA PRINCIPAL -->
+  <div id="tour" class="tour escondido">
+    <div class="cartao">
+      <div class="grande" id="tourIcone"></div>
+      <h3 id="tourTitulo"></h3>
+      <p id="tourTexto"></p>
+      <div class="pontos" id="tourPontos"></div>
+      <div class="linha-botoes" style="justify-content:center">
+        <button id="tourPular" class="cinza">Pular</button>
+        <button id="tourProximo">Próximo</button>
+      </div>
+    </div>
+  </div>
   <div id="visor" class="visor escondido">
     <div class="topo-visor">
       <span id="visorNome"></span>
@@ -1030,6 +1055,7 @@
             <button id="btnContaSenha">Trocar senha</button>
           </div>
           <p id="avisoConta" class="detalhe" style="min-height:20px"></p>
+          <div class="linha-botoes" style="margin-bottom:20px"><button id="btnVerTour" class="cinza">👋 Ver o tour de boas-vindas de novo</button></div>
           <div class="painel">
             <h3>📲 Avisos no celular</h3>
             <p class="detalhe" style="margin-bottom:10px">Recebe os avisos do 🔔 no celular mesmo com o site fechado, pelo app grátis <strong>ntfy</strong>.</p>
@@ -2620,6 +2646,35 @@
     }
 
 
+    // ---------- Tour de boas-vindas ----------
+    const PASSOS_TOUR = [
+      ["👋", "Bem-vindo à Casa Conectada!", "Daqui você controla as TVs, roda cenas, guarda arquivos e vê o que está acontecendo em casa."],
+      ["📺", "Controle as TVs", "No Início, toque em \"Controle\" num aparelho: tem setas, volume, apps e até mandar mensagem na tela."],
+      ["✨", "Cenas e voz", "Cenas fazem várias coisas de uma vez (ex: \"Boa noite\" desliga tudo). Na barra do Início dá pra escrever ou falar: \"desliga a TV da sala\"."],
+      ["📁", "Arquivos e fotos", "Mande fotos e vídeos pra alguém da casa ou guarde as fotos do celular em Mais → Nuvem da casa."],
+      ["🔔", "Avisos", "O sininho mostra quem chegou, alertas e recados. Em Minha conta dá pra receber esses avisos no celular."]
+    ];
+    let passoTour = 0;
+    function mostrarPassoTour() {
+      const p = PASSOS_TOUR[passoTour];
+      pegar("tourIcone").textContent = p[0];
+      pegar("tourTitulo").textContent = p[1];
+      pegar("tourTexto").textContent = p[2];
+      const pontos = pegar("tourPontos");
+      pontos.innerHTML = "";
+      PASSOS_TOUR.forEach(function (_x, n) { pontos.appendChild(criar("span", n === passoTour ? "ativo" : "")); });
+      pegar("tourProximo").textContent = passoTour === PASSOS_TOUR.length - 1 ? "Começar" : "Próximo";
+    }
+    function abrirTour() { passoTour = 0; mostrarPassoTour(); pegar("tour").classList.remove("escondido"); }
+    function fecharTour() { pegar("tour").classList.add("escondido"); guardar("tour_" + (meuUsuario || ""), "1"); }
+    pegar("tourPular").addEventListener("click", fecharTour);
+    pegar("tourProximo").addEventListener("click", function () {
+      if (passoTour >= PASSOS_TOUR.length - 1) { fecharTour(); return; }
+      passoTour++;
+      mostrarPassoTour();
+    });
+    pegar("btnVerTour").addEventListener("click", abrirTour);
+
     // ---------- Aparência ----------
     const CORES = [["#FFD23F", "Amarelo"], ["#7EE0A1", "Verde"], ["#6FB7FF", "Azul"], ["#FF8FC7", "Rosa"], ["#FFA24C", "Laranja"], ["#B79CFF", "Roxo"]];
     function guardar(chave, valor) { try { localStorage.setItem(chave, valor); } catch (e) { /* navegador sem espaço */ } }
@@ -3026,7 +3081,14 @@
         const d = await api("/api/nuvem");
         caixa.innerHTML = "";
         if (!d.jellyfin.length) {
-          caixa.appendChild(criar("p", "detalhe", "Nenhum Jellyfin encontrado. Ele é um programa grátis que transforma uma pasta de filmes num \"Netflix da casa\" (com app pra TV e celular). Instale no computador que guarda os filmes (jellyfin.org) e ele aparece aqui sozinho."));
+          caixa.appendChild(criar("p", "detalhe", "Nenhum Jellyfin encontrado. Ele é um programa grátis que transforma uma pasta de filmes num \"Netflix da casa\", com app pra TV e celular."));
+          const passos = criar("ol", "detalhe");
+          passos.style.cssText = "padding-left:18px;line-height:1.8;margin-top:10px";
+          ["No computador que guarda os filmes (Windows 10 ou 11), baixe o instalador em jellyfin.org → Downloads → Windows.",
+           "Instale e abra. Ele abre uma página no navegador: escolha o idioma e crie um usuário.",
+           "Em \"Adicionar biblioteca\", escolha Filmes e aponte pra pasta dos filmes (pode ser a pasta Filmes dentro dos Arquivos da casa). Faça o mesmo pra Séries.",
+           "Pronto: ele aparece aqui sozinho. Na TV, instale o app Jellyfin pela loja."].forEach(function (t) { passos.appendChild(criar("li", "", t)); });
+          caixa.appendChild(passos);
           return;
         }
         d.jellyfin.forEach(function (j) {
@@ -3074,7 +3136,7 @@
       try {
         if (!nomesUsuariosRede) nomesUsuariosRede = (await api("/api/usuarios/nomes")).usuarios;
         const d = varrer ? await postar("/api/rede/varrer", {}) : await api("/api/rede");
-        if (!d.itens.length && !varrer) { carregarRede(true); return; }
+        if (!varrer && (!d.itens.length || Date.now() / 1000 - d.quando > 180)) { carregarRede(true); return; }
         pegar("avisoRede").textContent = d.itens.length + " aparelhos conectados · visto " + tempoAtras(d.quando);
         lista.innerHTML = "";
         d.itens.forEach(function (i) {
@@ -3082,12 +3144,61 @@
           item.appendChild(criar("span", "ico", iconeRede(i)));
           const texto = criar("div", "texto");
           const titulo = criar("strong", "", i.este ? (i.nome || "Este servidor") + " (este servidor)"
-            : i.cadastrado || (i.roteador ? "Roteador" : "") || i.nome || i.fabricante || "Aparelho desconhecido");
+            : i.apelido || i.cadastrado || (i.roteador ? "Roteador" : "") || i.nome || i.fabricante || "Aparelho desconhecido");
           if (i.dono_nome) titulo.appendChild(criar("span", "etiqueta recebe", "👤 " + i.dono_nome));
           if (i.cadastrado) titulo.appendChild(criar("span", "etiqueta", "cadastrado"));
           texto.appendChild(titulo);
           texto.appendChild(criar("small", "detalhe", [i.ip, i.mac, i.fabricante, i.cadastrado && i.nome ? i.nome : ""].filter(Boolean).join(" · ")));
           item.appendChild(texto);
+          if (i.mac && !i.este) {
+            const editar = criar("button", "cinza botao-mini", "✏️ Nome");
+            editar.addEventListener("click", function () {
+              if (texto.querySelector(".editar-nome")) return;
+              const caixa = criar("div", "editar-nome");
+              const campo = criar("input");
+              campo.value = i.apelido || "";
+              campo.placeholder = "Ex: Celular da mãe, Alexa, Videogame";
+              campo.maxLength = 40;
+              const salvar = criar("button", "botao-mini", "Salvar");
+              const gravar = async function () {
+                try {
+                  await postar("/api/rede/apelido", { mac: i.mac, apelido: campo.value });
+                  i.apelido = campo.value.trim();
+                  titulo.firstChild.textContent = i.apelido || i.cadastrado || i.nome || i.fabricante || "Aparelho desconhecido";
+                  caixa.remove();
+                } catch (erro) { pegar("avisoRede").textContent = erro.message; }
+              };
+              salvar.addEventListener("click", gravar);
+              campo.addEventListener("keydown", function (e) { if (e.key === "Enter") gravar(); });
+              caixa.appendChild(campo);
+              caixa.appendChild(salvar);
+              texto.appendChild(caixa);
+              campo.focus();
+            });
+            item.appendChild(editar);
+            const verHist = criar("button", "cinza botao-mini", "🕘");
+            verHist.title = "Quando esteve conectado";
+            verHist.addEventListener("click", async function () {
+              const aberto = item.querySelector(".historico-rede");
+              if (aberto) { aberto.remove(); return; }
+              const caixa = criar("div", "historico-rede", "Carregando...");
+              item.appendChild(caixa);
+              try {
+                const h = await api("/api/rede/historico?mac=" + encodeURIComponent(i.mac));
+                caixa.innerHTML = "";
+                if (h.primeiro) caixa.appendChild(criar("div", "", "Visto pela primeira vez: " + new Date(h.primeiro * 1000).toLocaleString("pt-BR")));
+                if (!h.sessoes.length) caixa.appendChild(criar("div", "", "Sem histórico ainda."));
+                h.sessoes.slice(0, 12).forEach(function (sx) {
+                  const de = new Date(sx.de * 1000), ate = new Date(sx.ate * 1000);
+                  const dia = de.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" });
+                  const hora = function (d) { return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); };
+                  const agoraConectado = Date.now() / 1000 - sx.ate < 400;
+                  caixa.appendChild(criar("div", "", "📶 " + dia + " · " + hora(de) + " até " + (agoraConectado ? "agora" : hora(ate))));
+                });
+              } catch (erro) { caixa.textContent = erro.message; }
+            });
+            item.appendChild(verHist);
+          }
           if (i.mac && !i.roteador && !i.cadastrado) {
             const dono = criar("select");
             dono.appendChild(new Option(i.dono ? "De quem é?" : "De quem é este celular?", ""));
@@ -3853,6 +3964,7 @@
       telaDeEntrada(null);
       pegar("telaApp").classList.remove("escondido");
       mostrarAba("dispositivos");
+      if (!lerGuardado("tour_" + usuario)) abrirTour();
       if (meuPapel === "admin") await migrarAntigos();
       await carregarDispositivos();
     }

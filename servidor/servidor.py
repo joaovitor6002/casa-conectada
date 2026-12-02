@@ -74,7 +74,9 @@ ARQ_NOTIFICACOES = PASTA_DADOS / "notificacoes.json"
 ARQ_PRESENCA_SYNC = PASTA_DADOS / "presenca.json"
 ARQ_ROTINAS = PASTA_DADOS / "rotinas.json"  # o que fazer quando alguém chega ou sai
 ARQ_INTERNET = PASTA_DADOS / "internet.json"  # testes de velocidade
-LISTAS_SYNC = (ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES, ARQ_PRESENCA_SYNC, ARQ_ROTINAS, ARQ_INTERNET)
+ARQ_REDE_CONHECIDOS = PASTA_DADOS / "rede_conhecidos.json"  # aparelhos já vistos no Wi-Fi e os nomes dados
+LISTAS_SYNC = (ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES, ARQ_PRESENCA_SYNC, ARQ_ROTINAS, ARQ_INTERNET,
+               ARQ_REDE_CONHECIDOS)
 ARQUIVOS_SINCRONIZADOS = set(LISTAS_SYNC)
 ARQ_HISTORICO = PASTA_DADOS / "historico.jsonl"
 ARQ_SEGREDO = PASTA_DADOS / "segredo.key"
@@ -3865,12 +3867,14 @@ def varrer_rede():
         nomes = dict(zip(pares, pool.map(nome_na_rede, pares)))
     aparelhos = {d.get("ip"): d for d in listar_dispositivos_salvos()}
     donos = {p.get("mac"): p for p in ler_json(ARQ_PRESENCA, []) if isinstance(p, dict)}
+    apelidos = {c.get("mac"): c.get("apelido", "") for c in ler_json(ARQ_REDE_CONHECIDOS, []) if isinstance(c, dict)}
     usuarios = ler_usuarios()
     agora = time.time()
     itens = []
     for ip, mac in sorted(pares.items(), key=lambda par: int(par[0].rsplit(".", 1)[1])):
         dono = donos.get(mac)
-        item = {"ip": ip, "mac": mac, "fabricante": fabricante_do_mac(mac), "nome": nomes.get(ip, ""),
+        item = {"ip": ip, "mac": mac, "fabricante": fabricante_completo(mac), "nome": nomes.get(ip, ""),
+                "apelido": apelidos.get(mac, ""),
                 "roteador": ip == f"{base}.1", "cadastrado": (aparelhos.get(ip) or {}).get("nome", ""),
                 "dono": (dono or {}).get("usuario", ""), "dono_nome": ""}
         if item["dono"]:
@@ -3884,17 +3888,20 @@ def varrer_rede():
         for item in itens:
             if item["mac"]:
                 estado_rede["vistos"][item["mac"]] = agora
+    try:
+        anotar_rede(itens, agora)
+    except Exception as erro:
+        print("Histórico da rede:", erro)
     return itens
 
 
 def laco_presenca():
-    """Varre a rede a cada 3 minutos para saber quem está em casa (só se alguém tem celular marcado)."""
+    """Varre a rede a cada 3 minutos: quem está em casa, IPs que mudaram e aparelhos novos."""
     time.sleep(30)
     while True:
         try:
-            if ler_json(ARQ_PRESENCA, []) or any(d.get("mac") for d in listar_dispositivos_salvos()):
-                varrer_rede()
-                checar_rotinas()
+            varrer_rede()
+            checar_rotinas()
         except Exception as erro:  # nunca derruba o servidor
             print("Rede:", erro)
         time.sleep(180)
@@ -5175,6 +5182,129 @@ def corrigir_ips(pares):
         registrar("rede", "automático", f"{d.get('nome')} mudou de IP: {velho} → {novo}", True)
         notificar(f"📍 {d.get('nome')} mudou de IP ({velho} → {novo}). Já atualizei sozinho.", "servidor", "admin", "dispositivos")
     return mudancas
+
+
+# ---------- Rede: nomes, fabricantes completos, aparelho novo e histórico ----------
+ARQ_FABRICANTES = PASTA_DADOS / "fabricantes.txt"
+URL_FABRICANTES = "https://www.wireshark.org/download/automated/data/manuf"
+ARQ_REDE_HIST = PASTA_DADOS / "rede_historico.json"  # só deste servidor: quando cada aparelho esteve conectado
+_fabricantes = {"tabela": None, "baixando": False}
+SUFIXOS_EMPRESA = re.compile(r"[,.]?\s+(co\.?,?\s*ltd\.?|ltd\.?|inc\.?|corp(oration)?\.?|llc|gmbh|limited|s\.?a\.?|"
+                             r"technologies|technology|electronics|communications?|international|holding(s)?|"
+                             r"mobile|telecom|digital|network(s)?|systems?|company|\(.*?\))\b.*$", re.I)
+
+
+def _carregar_fabricantes():
+    tabela = {}
+    try:
+        for linha in ARQ_FABRICANTES.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if not linha or linha[0] == "#":
+                continue
+            partes = linha.split("\t")
+            prefixo = partes[0].strip().upper()
+            if len(prefixo) != 8 or len(partes) < 2:
+                continue
+            nome = (partes[2] if len(partes) > 2 and partes[2].strip() else partes[1]).strip()
+            curto = SUFIXOS_EMPRESA.sub("", nome).strip(" ,.") or nome
+            tabela[prefixo] = curto[:40]
+    except OSError:
+        pass
+    _fabricantes["tabela"] = tabela
+
+
+def _baixar_fabricantes():
+    if _fabricantes["baixando"]:
+        return
+    _fabricantes["baixando"] = True
+    try:
+        pedido = urllib.request.Request(URL_FABRICANTES, headers={"User-Agent": "CasaConectada"})
+        with urllib.request.urlopen(pedido, timeout=60) as r:
+            dados = r.read(12 * 1024 * 1024)
+        temp = ARQ_FABRICANTES.with_suffix(".tmp")
+        temp.write_bytes(dados)
+        os.replace(temp, ARQ_FABRICANTES)
+        _carregar_fabricantes()
+    except OSError as erro:
+        print("Lista de fabricantes:", erro)
+    finally:
+        _fabricantes["baixando"] = False
+
+
+def fabricante_completo(mac):
+    """Primeiro a tabela curta (nomes bonitos); depois a lista oficial completa (baixada uma vez por mês)."""
+    curto = fabricante_do_mac(mac)
+    if curto:
+        return curto
+    if _fabricantes["tabela"] is None:
+        _carregar_fabricantes()
+    velho = not ARQ_FABRICANTES.exists() or time.time() - ARQ_FABRICANTES.stat().st_mtime > 30 * 86400
+    if velho and not _fabricantes["baixando"]:
+        threading.Thread(target=_baixar_fabricantes, daemon=True).start()
+    return _fabricantes["tabela"].get(mac[:8].upper(), "")
+
+
+def anotar_rede(itens, agora):
+    """Guarda o histórico de conexões e avisa quando um aparelho nunca visto entra no Wi-Fi."""
+    macs = [i["mac"] for i in itens if i.get("mac")]
+    hist = ler_json(ARQ_REDE_HIST, {})
+    for mac in macs:
+        sessoes = hist.setdefault(mac, [])
+        if sessoes and agora - sessoes[-1][1] < 12 * 60:
+            sessoes[-1][1] = agora
+        else:
+            sessoes.append([agora, agora])
+        hist[mac] = [s for s in sessoes if agora - s[1] < 14 * 86400][-40:]
+    salvar_json(ARQ_REDE_HIST, hist)
+    novos = []
+    with trava_arquivos:
+        conhecidos = [c for c in ler_json(ARQ_REDE_CONHECIDOS, []) if isinstance(c, dict)]
+        ja = {c.get("mac") for c in conhecidos}
+        primeira_vez = not conhecidos
+        for i in itens:
+            if i.get("mac") and i["mac"] not in ja:
+                conhecidos.append({"id": i["mac"].replace(":", ""), "mac": i["mac"], "apelido": "", "primeiro": agora})
+                ja.add(i["mac"])
+                if not primeira_vez and not i.get("roteador"):
+                    novos.append(i)
+        if novos or primeira_vez:
+            salvar_json(ARQ_REDE_CONHECIDOS, conhecidos)
+    if novos and not principal_cuida_dos_horarios():
+        for i in novos:
+            nome = i.get("nome") or i.get("fabricante") or "aparelho desconhecido"
+            notificar(f"📶 Aparelho novo conectou no Wi-Fi: {nome} ({i['ip']}). Se não for de casa, troque a senha do Wi-Fi.",
+                      "alerta", "admin", "rede")
+
+
+@app.route("/api/rede/apelido", methods=["POST"])
+@exige_admin
+def dar_apelido():
+    d = request.get_json(silent=True) or {}
+    mac = str(d.get("mac", "")).upper().replace("-", ":")
+    apelido = re.sub(r"\s+", " ", str(d.get("apelido", ""))).strip()[:40]
+    if not MAC_RE.match(mac):
+        return jsonify({"erro": "MAC inválido"}), 400
+    with trava_arquivos:
+        lista = [c for c in ler_json(ARQ_REDE_CONHECIDOS, []) if isinstance(c, dict)]
+        alvo = next((c for c in lista if c.get("mac") == mac), None)
+        if alvo is None:
+            alvo = {"id": mac.replace(":", ""), "mac": mac, "primeiro": time.time()}
+            lista.append(alvo)
+        alvo["apelido"] = apelido
+        salvar_json(ARQ_REDE_CONHECIDOS, lista)
+    with trava_rede:
+        for item in estado_rede["itens"]:
+            if item.get("mac") == mac:
+                item["apelido"] = apelido
+    return jsonify({"ok": True})
+
+
+@app.route("/api/rede/historico")
+@exige_admin
+def historico_aparelho():
+    mac = str(request.args.get("mac", "")).upper()
+    sessoes = ler_json(ARQ_REDE_HIST, {}).get(mac, [])
+    conhecido = next((c for c in ler_json(ARQ_REDE_CONHECIDOS, []) if isinstance(c, dict) and c.get("mac") == mac), {})
+    return jsonify({"sessoes": [{"de": s[0], "ate": s[1]} for s in reversed(sessoes)], "primeiro": conhecido.get("primeiro", 0)})
 
 
 def ip_da_rede():

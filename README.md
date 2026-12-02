@@ -23,7 +23,9 @@
 **Automação**
 - **Cenas**: vários passos num clique ("Boa noite", "Modo cinema").
 - **Horários**: cenas que rodam sozinhas em dias e horas marcados.
-- **Histórico** de tudo o que foi feito, por quem.
+- **Rotinas por presença**: quando alguém chega ou sai de casa (pelo celular no Wi-Fi), quando o primeiro chega ou o último sai, roda uma cena e/ou avisa.
+- **Comandos de voz e texto sem IA**: "desliga a TV da sala", "abre a Netflix no quarto", "volume 10".
+- **Histórico** de tudo o que foi feito, por quem, com busca, filtros e gráfico do que mais acontece.
 
 **Contas**
 - Administrador e usuário comum.
@@ -37,26 +39,46 @@
 - **Aba Servidores**: cada computador da casa com o Casa Conectada, se está ligado, se é o principal ou recebe, versão, última sincronização, disco, bateria e há quanto tempo está ligado.
 - **Sincronização** de usuários, aparelhos, cenas, horários e notificações entre os servidores, cifrada com uma chave que só os servidores da casa têm. Se o principal cair, o outro assume os horários.
 
+**Rede de casa**
+- 📶 Quem está conectado no Wi-Fi: fabricante (lista oficial com mais de 40 mil prefixos de MAC), nome que você escolhe e histórico de quando cada aparelho esteve conectado.
+- Aviso quando um aparelho **nunca visto** entra no Wi-Fi.
+- "Em casa" no Início, marcando de quem é cada celular.
+- Aparelho que muda de IP é achado de novo pelo MAC e corrigido sozinho.
+- 🌐 Velocidade da internet medida a cada 6 horas, com gráfico.
+- 🛡️ **Bloqueador de anúncios** para a casa toda: o servidor vira o DNS da rede (escrito em Python, UDP e TCP).
+
+**Cuidando dos servidores**
+- 💾 Backup diário dos dados (14 dias), para baixar ou restaurar com um clique.
+- Alertas: temperatura alta, disco cheio, notebook na bateria (falta de energia) e servidor principal fora do ar.
+- Status de cada servidor: CPU, memória e temperaturas.
+- Adicionar um computador novo à casa com um **código de 6 números**.
+
 **Outros**
-- 🔔 Notificações: conta para aprovar, servidor que caiu ou voltou, atualização, tentativas erradas de login.
+- 🔔 Notificações no site e **no celular com o site fechado** (pelo app ntfy).
+- 📱 Instala como app e funciona **fora de casa** por um túnel seguro do Cloudflare (opcional).
 - 📤 **Enviar arquivos** do celular pra alguém da casa (tipo LocalSend): escolhe a pessoa, manda várias fotos e vídeos com barra de progresso, e ela recebe um aviso no 🔔.
-- 📁 Arquivos compartilhados da casa (enviar, baixar, criar pastas).
+- 📁 Arquivos compartilhados da casa, com **galeria** de fotos, vídeos e músicas, e backup das fotos do celular sem repetir.
+- 🎬 Atalho para o Jellyfin (filmes e séries da casa), achado sozinho na rede.
+- Modo claro, cor de destaque, botão voltar (também o do celular), controle da TV pelo teclado e tour de boas-vindas.
 - 🤖 Assistente de IA (Claude, da Anthropic) que controla os aparelhos por conversa e voz. Já está pronto no código e só precisa de uma chave da API.
-- Funciona como app no celular (dá pra "Adicionar à tela de início").
 
 | Celular | Notificações |
 |---|---|
 | <img src="docs/img/inicio-celular.png" width="300" alt="Tela inicial no celular"> | <img src="docs/img/notificacoes.png" width="480" alt="Sininho de notificações aberto"> |
 
+| Rede de casa | Internet |
+|---|---|
+| ![Aparelhos conectados no Wi-Fi](docs/img/rede.png) | ![Gráfico da velocidade da internet](docs/img/internet.png) |
+
 ## Antes e depois
 
-O projeto começou em **14/11/2026** como uma página simples com a lista de aparelhos, guardada no próprio navegador. Doze dias depois:
+O projeto começou em **14/11/2026** como uma página simples com a lista de aparelhos, guardada no próprio navegador:
 
-| | 14/11/2026 | 26/11/2026 |
-|---|---|---|
-| Servidor (`servidor.py`) | 3,4 KB | 125 KB · 3.203 linhas |
-| Site (`index.html`) | 14,5 KB | 109 KB · 2.276 linhas |
-| Endereços da API | 2 | 65 |
+| | 14/11/2026 | 26/11/2026 | 01/12/2026 |
+|---|---|---|---|
+| Servidor (`servidor.py`) | 3,4 KB | 125 KB · 3.203 linhas | 226 KB · 5.382 linhas |
+| Site (`index.html`) | 14,5 KB | 109 KB · 2.276 linhas | 217 KB · 4.020 linhas |
+| Endereços da API | 2 | 65 | 108 |
 
 | Antes | Depois |
 |---|---|
@@ -79,7 +101,7 @@ Notebook antigo (Windows 7) ── mesmo servidor, recebe as versões novas sozi
 - **Servidor:** Python + Flask, num arquivo só (`servidor/servidor.py`).
 - **Site:** HTML, CSS e JavaScript puros, sem framework (`site-online/index.html`).
 - **Dados:** arquivos JSON numa pasta fora do projeto (`C:\Users\<você>\CasaConectada`), então senhas e chaves nunca entram no Git.
-- **Segurança:** o servidor só aceita a rede de casa; senhas guardadas com hash; login por token assinado; bloqueio depois de 5 tentativas erradas; pacotes de atualização e sincronização assinados (HMAC-SHA256) com a chave de cada casa.
+- **Segurança:** o servidor só aceita a rede de casa (ou o túnel do Cloudflare, quando ligado, sem sincronização nem cadastro por ele); senhas guardadas com hash; login por token assinado; bloqueio depois de 5 tentativas erradas; pacotes de atualização e sincronização assinados (HMAC-SHA256) com a chave de cada casa.
 
 ## Como rodar
 
@@ -92,7 +114,7 @@ Notebook antigo (Windows 7) ── mesmo servidor, recebe as versões novas sozi
 
 **Windows 7:** `python win7/montar_pacote.py` gera um `.zip` com Python 3.8 portátil, Flask e ADB. No notebook, é só extrair e rodar o `INSTALAR.bat`.
 
-**Também tem:** rotinas quando alguém chega ou sai de casa (pelo celular no Wi-Fi), backup diário dos dados com restauração, alertas no sininho (temperatura, disco, falta de energia, servidor principal fora do ar), gráfico da velocidade da internet, bloqueador de anúncios para a casa toda (o servidor vira o DNS da rede), backup das fotos do celular, atalho para o Jellyfin, instalação como app e acesso de fora de casa por um túnel do Cloudflare (opcional, precisa do `cloudflared.exe` na pasta de dados).
+**Acesso de fora (opcional):** coloque o `cloudflared.exe` (do [GitHub do Cloudflare](https://github.com/cloudflare/cloudflared/releases)) na pasta de dados e ligue em *Mais → App e acesso de fora*.
 
 **Adicionar outro servidor à casa:** no servidor que já existe, vá em *Mais → Servidores → + Adicionar servidor* e anote o código de 6 números. No computador novo, abra o site dele em *Mais → Atualizações → Entrar numa casa* e digite o código. Ele recebe a chave da casa (cifrada com o próprio código), religa e começa a sincronizar.
 
@@ -105,7 +127,9 @@ Notebook antigo (Windows 7) ── mesmo servidor, recebe as versões novas sozi
 - [x] Enviar arquivos do celular para os notebooks pelo site (tipo LocalSend)
 - [x] Controles próprios para cada tipo de aparelho: TV, celular, notebook e servidor
 - [x] Aba "Servidores" com o estado de cada computador da casa
-- [ ] Nuvem da casa: fotos, filmes (Jellyfin) e bloqueador de anúncios
+- [x] Nuvem da casa: backup de fotos, Jellyfin e bloqueador de anúncios
+- [x] Rotinas por presença, backup, alertas e gráfico da internet
+- [x] Avisos no celular e acesso de fora de casa
 - [ ] Ativar o assistente de IA
 
 ---

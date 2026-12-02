@@ -2916,12 +2916,15 @@
       enviar: "📤 Enviar arquivos", servidores: "🖥️ Servidores", rede: "📶 Rede de casa", backup: "💾 Backup", internet: "🌐 Internet",
       bloqueador: "🛡️ Bloqueador", fora: "📱 App e acesso de fora", nuvem: "☁️ Nuvem da casa" };
     let opcoesPaleta = [], posPaleta = 0, cenasPaleta = [];
-    async function abrirPaleta() {
+    function abrirPaleta() {
       pegar("paleta").classList.remove("escondido");
       pegar("campoPaleta").value = "";
-      try { cenasPaleta = (await api("/api/cenas")).cenas; } catch (erro) { cenasPaleta = []; }
+      pegar("campoPaleta").focus();  // foca na hora: o que a pessoa digitar já cai aqui
       filtrarPaleta();
-      pegar("campoPaleta").focus();
+      api("/api/cenas").then(function (d) {  // as cenas chegam depois, sem apagar o que já foi digitado
+        cenasPaleta = d.cenas;
+        if (!pegar("paleta").classList.contains("escondido")) filtrarPaleta();
+      }).catch(function () { /* sem cenas na busca */ });
     }
     function fecharPaleta() { pegar("paleta").classList.add("escondido"); }
     function filtrarPaleta() {

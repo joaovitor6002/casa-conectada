@@ -271,7 +271,7 @@ def ler_usuarios():
         elif isinstance(valor, dict) and valor.get("hash"):
             papel = valor.get("papel") if valor.get("papel") in PAPEIS else "usuario"
             usuarios[nome] = {"hash": valor["hash"], "papel": papel}
-            for extra in ("email", "telefone", "nome", "foto", "foto_v", "pendente", "atualizado"):
+            for extra in ("email", "telefone", "nome", "foto", "foto_v", "pendente", "atualizado", "ntfy"):
                 if valor.get(extra):
                     usuarios[nome][extra] = valor[extra]
     return usuarios
@@ -1000,6 +1000,7 @@ def notificar(texto, tipo="info", para="admin", link=""):
             lista.append({"id": secrets.token_hex(5), "t": time.time(), "tipo": tipo, "texto": str(texto)[:220],
                           "para": para, "link": link, "lidos": []})
             salvar_json(ARQ_NOTIFICACOES, lista[-MAX_NOTIFICACOES:])
+        threading.Thread(target=avisar_celulares, args=(str(texto)[:220], para, link), daemon=True).start()
     except Exception as erro:  # aviso nunca derruba nada
         print("Não consegui criar a notificação:", erro)
 
@@ -2975,7 +2976,7 @@ def decifrar(pacote):
     return _xor(cifrado, _fluxo(nonce, len(cifrado)))
 
 
-CAMPOS_SYNC = ("hash", "papel", "email", "telefone", "nome", "foto", "foto_v", "pendente", "atualizado")
+CAMPOS_SYNC = ("hash", "papel", "email", "telefone", "nome", "foto", "foto_v", "pendente", "atualizado", "ntfy")
 
 
 def limpar_registro(nome, info):
@@ -3856,6 +3857,10 @@ def varrer_rede():
                 pass
     time.sleep(2.5)
     pares = {ip: mac for ip, mac in tabela_arp().items() if ip.startswith(base + ".") and ip != f"{base}.255"}
+    try:
+        corrigir_ips(pares)
+    except Exception as erro:
+        print("Corrigir IPs:", erro)
     with ThreadPoolExecutor(max_workers=32) as pool:
         nomes = dict(zip(pares, pool.map(nome_na_rede, pares)))
     aparelhos = {d.get("ip"): d for d in listar_dispositivos_salvos()}
@@ -3887,7 +3892,7 @@ def laco_presenca():
     time.sleep(30)
     while True:
         try:
-            if ler_json(ARQ_PRESENCA, []):
+            if ler_json(ARQ_PRESENCA, []) or any(d.get("mac") for d in listar_dispositivos_salvos()):
                 varrer_rede()
                 checar_rotinas()
         except Exception as erro:  # nunca derruba o servidor
@@ -4652,13 +4657,18 @@ def ligar_tunel():
         if not exe:
             estado_tunel["erro"] = "cloudflared.exe não encontrado."
             return False
+        cfg_tunel = ler_json(ARQ_TUNEL, {})
+        if cfg_tunel.get("token"):  # túnel com nome (endereço fixo, configurado no painel do Cloudflare)
+            comando = [exe, "tunnel", "--no-autoupdate", "run", "--token", cfg_tunel["token"]]
+        else:
+            comando = [exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{PORTA}"]
         try:
-            proc = subprocess.Popen([exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{PORTA}"],
+            proc = subprocess.Popen(comando,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=SEM_JANELA)
         except OSError as erro:
             estado_tunel["erro"] = f"Não consegui abrir o cloudflared: {erro}"
             return False
-        estado_tunel.update(proc=proc, url="", erro="")
+        estado_tunel.update(proc=proc, url=cfg_tunel.get("endereco_fixo", "") if cfg_tunel.get("token") else "", erro="")
 
     def ler_saida():
         for linha in proc.stdout:
@@ -4690,7 +4700,9 @@ def desligar_tunel():
 @exige_admin
 def rota_fora():
     ligado = bool(estado_tunel["proc"] and estado_tunel["proc"].poll() is None)
+    cfg_tunel = ler_json(ARQ_TUNEL, {})
     return jsonify({"tem_programa": bool(achar_cloudflared()), "ligado": ligado, "url": estado_tunel["url"],
+                    "fixo": bool(cfg_tunel.get("token")), "endereco_fixo": cfg_tunel.get("endereco_fixo", ""),
                     "erro": estado_tunel["erro"], "pasta": str(PASTA_DADOS),
                     "por_fora": "Cf-Connecting-Ip" in request.headers})
 
@@ -4701,13 +4713,42 @@ def rota_fora_ligar():
     ligar = bool((request.get_json(silent=True) or {}).get("ligar"))
     if not ligar and "Cf-Connecting-Ip" in request.headers:
         return jsonify({"erro": "Desligue o acesso de fora estando em casa (senão você se tranca pra fora)."}), 400
-    salvar_json(ARQ_TUNEL, {"ligado": ligar})
+    cfg_tunel = ler_json(ARQ_TUNEL, {})
+    cfg_tunel["ligado"] = ligar
+    salvar_json(ARQ_TUNEL, cfg_tunel)
     if ligar:
         if not ligar_tunel():
             return jsonify({"erro": estado_tunel["erro"]}), 400
     else:
         desligar_tunel()
     registrar("site", request.usuario, "Ligou o acesso de fora" if ligar else "Desligou o acesso de fora", True)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/fora/fixo", methods=["POST"])
+@exige_admin
+def rota_fora_fixo():
+    """Endereço fixo: token de um túnel com nome criado no painel do Cloudflare (precisa de um domínio)."""
+    if "Cf-Connecting-Ip" in request.headers:
+        return jsonify({"erro": "Mude isso estando em casa."}), 400
+    d = request.get_json(silent=True) or {}
+    pedacos = str(d.get("token", "")).replace("--token", " ").split()
+    token = max(pedacos, key=len) if pedacos else ""  # aceita o comando inteiro que o Cloudflare mostra
+    endereco = str(d.get("endereco", "")).strip().rstrip("/")
+    cfg_tunel = ler_json(ARQ_TUNEL, {})
+    if token:
+        if not re.match(r"^[A-Za-z0-9=_+/-]{60,600}$", token):
+            return jsonify({"erro": "Esse token não parece certo. Copie só o texto grande depois de --token."}), 400
+        if endereco and not endereco.startswith("https://"):
+            endereco = "https://" + endereco
+        cfg_tunel.update(token=token, endereco_fixo=endereco)
+    else:
+        cfg_tunel.pop("token", None)
+        cfg_tunel.pop("endereco_fixo", None)
+    salvar_json(ARQ_TUNEL, cfg_tunel)
+    desligar_tunel()
+    if cfg_tunel.get("ligado"):
+        ligar_tunel()
     return jsonify({"ok": True})
 
 
@@ -5032,6 +5073,108 @@ def fotos_faltando():
         if nome and (nome, tamanho) not in existentes:
             faltando.append(n)
     return jsonify({"caminho": relativo_a_base(pasta.resolve()), "faltando": faltando})
+
+
+# ---------- Avisos no celular (ntfy) ----------
+SERVIDOR_NTFY = "https://ntfy.sh"
+TOPICO_RE = re.compile(r"^casa-[a-z0-9]{20}$")
+
+
+def _mandar_ntfy(topico, texto, link=""):
+    try:
+        cabecalhos = {"Title": "Casa Conectada", "Tags": "house", "User-Agent": "CasaConectada"}
+        url_fora = estado_tunel.get("url") or ler_json(ARQ_TUNEL, {}).get("endereco_fixo", "")
+        if url_fora:
+            cabecalhos["Click"] = url_fora
+        pedido = urllib.request.Request(f"{SERVIDOR_NTFY}/{topico}", data=str(texto).encode("utf-8"),
+                                        method="POST", headers=cabecalhos)
+        with urllib.request.urlopen(pedido, timeout=10) as r:
+            r.read()
+        return True
+    except (OSError, ValueError) as erro:
+        print("Aviso no celular falhou:", erro)
+        return False
+
+
+def avisar_celulares(texto, para, link=""):
+    """Manda o aviso pro app ntfy de cada pessoa que ligou os avisos no celular."""
+    alvos = []
+    for u, info in ler_usuarios().items():
+        topico = info.get("ntfy", "")
+        if not TOPICO_RE.match(str(topico)) or info.get("pendente"):
+            continue
+        if para == "todos" or para == u or (para == "admin" and info.get("papel") == "admin"):
+            alvos.append(topico)
+    for topico in alvos:
+        _mandar_ntfy(topico, texto, link)
+
+
+@app.route("/api/eu/avisos")
+@exige_login
+def meus_avisos():
+    topico = ler_usuarios().get(request.usuario, {}).get("ntfy", "")
+    return jsonify({"topico": topico, "servidor": SERVIDOR_NTFY,
+                    "link": f"{SERVIDOR_NTFY}/{topico}" if topico else ""})
+
+
+@app.route("/api/eu/avisos", methods=["POST"])
+@exige_login
+def ligar_meus_avisos():
+    ligar = bool((request.get_json(silent=True) or {}).get("ligar"))
+    with trava_arquivos:
+        usuarios = ler_usuarios()
+        if ligar:
+            usuarios[request.usuario]["ntfy"] = "casa-" + "".join(secrets.choice("abcdefghijkmnpqrstuvwxyz23456789") for _ in range(20))
+        else:
+            usuarios[request.usuario].pop("ntfy", None)
+        salvar_usuarios(usuarios)
+        topico = usuarios[request.usuario].get("ntfy", "")
+    return jsonify({"ok": True, "topico": topico})
+
+
+@app.route("/api/eu/avisos/testar", methods=["POST"])
+@exige_login
+def testar_meus_avisos():
+    topico = ler_usuarios().get(request.usuario, {}).get("ntfy", "")
+    if not topico:
+        return jsonify({"erro": "Ligue os avisos primeiro."}), 400
+    if not _mandar_ntfy(topico, "🔔 Teste: os avisos da casa estão chegando no seu celular!"):
+        return jsonify({"erro": "Não consegui mandar. O servidor está com internet?"}), 502
+    return jsonify({"ok": True})
+
+
+# ---------- IP que muda: acha o aparelho pelo MAC ----------
+def corrigir_ips(pares):
+    """pares: ip -> mac (da varredura). Se um aparelho cadastrado aparece com outro IP, atualiza sozinho."""
+    por_mac = {}
+    for ip, mac in pares.items():
+        por_mac.setdefault(mac.upper(), []).append(ip)
+    mudancas = []
+    with trava_arquivos:
+        lista = [d for d in ler_json(ARQ_DISPOSITIVOS, []) if isinstance(d, dict)]
+        usados = {d.get("ip") for d in lista}
+        for d in lista:
+            mac = str(d.get("mac", "")).upper()
+            ips = por_mac.get(mac, [])
+            if not mac or len(ips) != 1 or ips[0] == d.get("ip") or ips[0] in usados:
+                continue
+            if pares.get(d.get("ip"), "").upper() == mac:
+                continue  # ainda responde no IP antigo também
+            mudancas.append((d, d.get("ip"), ips[0]))
+            usados.discard(d.get("ip"))
+            usados.add(ips[0])
+            d["ip"] = ips[0]
+        if mudancas:
+            salvar_json(ARQ_DISPOSITIVOS, lista)
+    for d, velho, novo in mudancas:
+        try:
+            fechar_shell(f"{velho}:5555")
+        except Exception:
+            pass
+        cache_apps.pop(d.get("id"), None)
+        registrar("rede", "automático", f"{d.get('nome')} mudou de IP: {velho} → {novo}", True)
+        notificar(f"📍 {d.get('nome')} mudou de IP ({velho} → {novo}). Já atualizei sozinho.", "servidor", "admin", "dispositivos")
+    return mudancas
 
 
 def ip_da_rede():

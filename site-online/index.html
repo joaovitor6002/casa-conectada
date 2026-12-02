@@ -2735,7 +2735,7 @@
           caixa.appendChild(criar("span", "ico", "🌤️"));
           const t = criar("div");
           t.appendChild(criar("strong", "", "Clima"));
-          t.appendChild(criar("small", "", "Toque pra escolher a cidade"));
+          t.appendChild(criar("small", "", "Toque pra escolher a cidade ou 📍"));
           caixa.appendChild(t);
         } else if (d.erro) {
           caixa.appendChild(criar("span", "ico", "🌡️"));
@@ -2748,7 +2748,7 @@
           const t = criar("div");
           t.appendChild(criar("strong", "", d.temp + "°C"));
           t.appendChild(criar("small", "", d.texto + " · " + d.min + "° / " + d.max + "°" + (d.chuva !== null && d.chuva !== undefined ? " · 💧" + d.chuva + "%" : "")));
-          t.appendChild(criar("small", "", d.cidade + " · sensação " + d.sensacao + "°"));
+          t.appendChild(criar("small", "", (d.auto ? "📍 " : "") + d.cidade + " · sensação " + d.sensacao + "°"));
           t.lastChild.style.display = "block";
           caixa.appendChild(t);
         }
@@ -2764,14 +2764,31 @@
       campo.placeholder = "Cidade, UF (ex: Recife, PE)";
       campo.style.margin = "0";
       const ok = criar("button", "botao-mini", "OK");
+      const aqui = criar("button", "botao-mini cinza", "📍");
+      aqui.title = "Usar a localização atual";
       const salvar = async function () {
         try { await postar("/api/clima", { cidade: campo.value }); } catch (erro) { alertaRapido(erro.message); }
         carregarClima();
       };
+      const pelaInternet = async function () {
+        try { await postar("/api/clima", { auto: true }); } catch (erro) { alertaRapido(erro.message); }
+        carregarClima();
+      };
+      aqui.addEventListener("click", function (e) {
+        e.stopPropagation();
+        aqui.disabled = true;
+        if (window.isSecureContext && navigator.geolocation) {  // GPS do celular (só funciona em https ou localhost)
+          navigator.geolocation.getCurrentPosition(async function (pos) {
+            try { await postar("/api/clima", { lat: pos.coords.latitude, lon: pos.coords.longitude }); } catch (erro) { alertaRapido(erro.message); }
+            carregarClima();
+          }, pelaInternet, { timeout: 8000, maximumAge: 3600000 });
+        } else pelaInternet();
+      });
       ok.addEventListener("click", function (e) { e.stopPropagation(); salvar(); });
       campo.addEventListener("keydown", function (e) { if (e.key === "Enter") salvar(); if (e.key === "Escape") carregarClima(); });
       campo.addEventListener("click", function (e) { e.stopPropagation(); });
       caixa.appendChild(campo);
+      caixa.appendChild(aqui);
       caixa.appendChild(ok);
       campo.focus();
     });

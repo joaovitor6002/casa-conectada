@@ -5457,10 +5457,43 @@ def _buscar_json_fora(url, limite=10):
         return json.loads(r.read(512 * 1024).decode("utf-8"))
 
 
+def localizar_pela_internet():
+    """Descobre a cidade da casa pelo endereço da internet (sem GPS). Devolve a config ou None."""
+    for url in ("https://ipwho.is/", "https://ipapi.co/json/"):
+        try:
+            d = _buscar_json_fora(url, 8)
+        except (OSError, ValueError):
+            continue
+        lat, lon = d.get("latitude"), d.get("longitude")
+        cidade = d.get("city") or ""
+        uf = d.get("region_code") or ""
+        if lat is not None and lon is not None and cidade:
+            return {"nome": cidade + (f", {uf}" if uf and d.get("country_code") == "BR" else ""), "lat": lat, "lon": lon, "auto": True}
+    return None
+
+
+def nome_do_lugar(lat, lon):
+    try:
+        d = _buscar_json_fora("https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=pt"
+                              f"&latitude={lat}&longitude={lon}", 8)
+    except (OSError, ValueError):
+        return ""
+    cidade = d.get("city") or d.get("locality") or ""
+    uf = str(d.get("principalSubdivisionCode") or "").replace("BR-", "")
+    return cidade + (f", {uf}" if cidade and uf and d.get("countryCode") == "BR" else "")
+
+
 @app.route("/api/clima")
 @exige_login
 def rota_clima():
     cfg = ler_json(ARQ_CLIMA, {})
+    if not cfg.get("lat") and not cfg.get("manual_vazio"):
+        if time.time() - cache_clima.get("tentou_auto", 0) > 3600:  # descobre sozinho pela internet da casa
+            cache_clima["tentou_auto"] = time.time()
+            achado = localizar_pela_internet()
+            if achado:
+                salvar_json(ARQ_CLIMA, achado)
+                cfg = achado
     if not cfg.get("lat"):
         return jsonify({"configurado": False})
     if cache_clima["dados"] and time.time() - cache_clima["t"] < 20 * 60 and cache_clima.get("cidade") == cfg.get("nome"):
@@ -5472,7 +5505,7 @@ def rota_clima():
         d = _buscar_json_fora(url)
         atual, dia = d["current"], d["daily"]
         icone, texto = CODIGOS_CLIMA.get(int(atual.get("weather_code", 0)), ("🌡️", ""))
-        dados = {"configurado": True, "cidade": cfg.get("nome", ""), "temp": round(atual["temperature_2m"]),
+        dados = {"configurado": True, "auto": bool(cfg.get("auto")), "cidade": cfg.get("nome", ""), "temp": round(atual["temperature_2m"]),
                  "sensacao": round(atual["apparent_temperature"]), "umidade": atual.get("relative_humidity_2m"),
                  "icone": icone, "texto": texto, "max": round(dia["temperature_2m_max"][0]),
                  "min": round(dia["temperature_2m_min"][0]), "chuva": dia.get("precipitation_probability_max", [None])[0]}
@@ -5485,7 +5518,26 @@ def rota_clima():
 @app.route("/api/clima", methods=["POST"])
 @exige_admin
 def configurar_clima():
-    cidade = str((request.get_json(silent=True) or {}).get("cidade", "")).strip()[:80]
+    dados = request.get_json(silent=True) or {}
+    cidade = str(dados.get("cidade", "")).strip()[:80]
+    if dados.get("lat") is not None and dados.get("lon") is not None:  # localização do navegador (GPS do celular)
+        try:
+            lat, lon = round(float(dados["lat"]), 3), round(float(dados["lon"]), 3)
+        except (TypeError, ValueError):
+            return jsonify({"erro": "Localização inválida."}), 400
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            return jsonify({"erro": "Localização inválida."}), 400
+        nome = nome_do_lugar(lat, lon) or "Minha localização"
+        salvar_json(ARQ_CLIMA, {"nome": nome, "lat": lat, "lon": lon, "auto": True})
+        cache_clima.update(t=0, dados=None)
+        return jsonify({"ok": True, "nome": nome})
+    if dados.get("auto"):
+        achado = localizar_pela_internet()
+        if not achado:
+            return jsonify({"erro": "Não consegui descobrir a cidade pela internet agora."}), 502
+        salvar_json(ARQ_CLIMA, achado)
+        cache_clima.update(t=0, dados=None)
+        return jsonify({"ok": True, "nome": achado["nome"]})
     if not cidade:
         salvar_json(ARQ_CLIMA, {})
         return jsonify({"ok": True})

@@ -32,6 +32,7 @@ import threading
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 
 # No Python portátil do Windows 7 o codec "idna" (usado para abrir a porta e
@@ -76,7 +77,7 @@ ARQ_ROTINAS = PASTA_DADOS / "rotinas.json"  # o que fazer quando alguém chega o
 ARQ_INTERNET = PASTA_DADOS / "internet.json"  # testes de velocidade
 ARQ_REDE_CONHECIDOS = PASTA_DADOS / "rede_conhecidos.json"  # aparelhos já vistos no Wi-Fi e os nomes dados
 LISTAS_SYNC = (ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES, ARQ_PRESENCA_SYNC, ARQ_ROTINAS, ARQ_INTERNET,
-               ARQ_REDE_CONHECIDOS)
+               ARQ_REDE_CONHECIDOS, PASTA_DADOS / "quedas.json", PASTA_DADOS / "mural.json")
 ARQUIVOS_SINCRONIZADOS = set(LISTAS_SYNC)
 ARQ_HISTORICO = PASTA_DADOS / "historico.jsonl"
 ARQ_SEGREDO = PASTA_DADOS / "segredo.key"
@@ -93,6 +94,8 @@ ADB = os.environ.get(
         / "tvdetox" / "platform-tools-latest-windows" / "platform-tools" / "adb.exe"
     ),
 )
+if not Path(ADB).exists() and shutil.which("adb"):
+    ADB = shutil.which("adb")
 PORTA = int(os.environ.get("PORTA", "5000"))
 VALIDADE_TOKEN = 12 * 3600  # o login vale 12 horas
 LIMITE_UPLOAD = 2 * 1024 * 1024 * 1024  # 2 GB por arquivo enviado
@@ -273,7 +276,7 @@ def ler_usuarios():
         elif isinstance(valor, dict) and valor.get("hash"):
             papel = valor.get("papel") if valor.get("papel") in PAPEIS else "usuario"
             usuarios[nome] = {"hash": valor["hash"], "papel": papel}
-            for extra in ("email", "telefone", "nome", "foto", "foto_v", "pendente", "atualizado", "ntfy"):
+            for extra in ("email", "telefone", "nome", "foto", "foto_v", "pendente", "atualizado", "ntfy", "silencio"):
                 if valor.get(extra):
                     usuarios[nome][extra] = valor[extra]
     return usuarios
@@ -331,7 +334,12 @@ def primeiro_acesso():
 
 
 preparar_pastas()
+if not ARQ_USUARIOS.exists() and not sys.stdin.isatty():
+    print("Ainda não tem login. Rode uma vez no terminal: python servidor.py --criar-login")
+    sys.exit(1)
 primeiro_acesso()
+if "--criar-login" in sys.argv:
+    sys.exit(0)
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 128 * 1024  # envio de arquivos tem limite próprio
@@ -1002,7 +1010,7 @@ def notificar(texto, tipo="info", para="admin", link=""):
             lista.append({"id": secrets.token_hex(5), "t": time.time(), "tipo": tipo, "texto": str(texto)[:220],
                           "para": para, "link": link, "lidos": []})
             salvar_json(ARQ_NOTIFICACOES, lista[-MAX_NOTIFICACOES:])
-        threading.Thread(target=avisar_celulares, args=(str(texto)[:220], para, link), daemon=True).start()
+        threading.Thread(target=avisar_celulares, args=(str(texto)[:220], para, link, tipo), daemon=True).start()
     except Exception as erro:  # aviso nunca derruba nada
         print("Não consegui criar a notificação:", erro)
 
@@ -1125,7 +1133,8 @@ def achar_dispositivo(id_disp):
 @app.route("/api/dispositivos", methods=["GET"])
 @exige_login
 def listar_dispositivos():
-    return jsonify({"dispositivos": listar_dispositivos_salvos()})
+    lista = listar_dispositivos_salvos()
+    return jsonify({"dispositivos": lista, "conflitos": conflitos_de_ip(lista)})
 
 
 def validar_dados_aparelho(dados):
@@ -2978,7 +2987,7 @@ def decifrar(pacote):
     return _xor(cifrado, _fluxo(nonce, len(cifrado)))
 
 
-CAMPOS_SYNC = ("hash", "papel", "email", "telefone", "nome", "foto", "foto_v", "pendente", "atualizado", "ntfy")
+CAMPOS_SYNC = ("hash", "papel", "email", "telefone", "nome", "foto", "foto_v", "pendente", "atualizado", "ntfy", "silencio")
 
 
 def limpar_registro(nome, info):
@@ -3496,6 +3505,8 @@ def ler_temperaturas():
 
 def status_do_pc():
     info = {}
+    if sys.platform.startswith("linux"):
+        return status_linux()
     if sys.platform != "win32":
         return info
     try:
@@ -3561,6 +3572,8 @@ def executar_no_pc(acao, texto=""):
     """Roda uma ação NESTE computador. Devolve (ok, resultado)."""
     if acao == "info":
         return True, info_deste_pc()
+    if sys.platform.startswith("linux"):
+        return executar_no_linux(acao)
     if sys.platform != "win32":
         return False, "Esse comando só funciona em computador com Windows."
     aviso = "Casa Conectada: o computador vai {} em 1 minuto. Salve o que estiver fazendo."
@@ -4605,6 +4618,7 @@ def testar_internet(quem="automático"):
             lista.append(item)
             lista.sort(key=lambda i: i.get("t", 0))
             salvar_json(ARQ_INTERNET, lista[-200:])
+        checar_internet_lenta(item)
         return item
     except (OSError, ValueError, http.client.HTTPException) as erro:
         estado_internet["erro"] = ("O servidor não conseguiu um certificado seguro (Windows antigo?)"
@@ -5103,12 +5117,14 @@ def _mandar_ntfy(topico, texto, link=""):
         return False
 
 
-def avisar_celulares(texto, para, link=""):
+def avisar_celulares(texto, para, link="", tipo="info"):
     """Manda o aviso pro app ntfy de cada pessoa que ligou os avisos no celular."""
     alvos = []
     for u, info in ler_usuarios().items():
         topico = info.get("ntfy", "")
         if not TOPICO_RE.match(str(topico)) or info.get("pendente"):
+            continue
+        if tipo != "alerta" and em_silencio(info):
             continue
         if para == "todos" or para == u or (para == "admin" and info.get("papel") == "admin"):
             alvos.append(topico)
@@ -5119,8 +5135,9 @@ def avisar_celulares(texto, para, link=""):
 @app.route("/api/eu/avisos")
 @exige_login
 def meus_avisos():
-    topico = ler_usuarios().get(request.usuario, {}).get("ntfy", "")
-    return jsonify({"topico": topico, "servidor": SERVIDOR_NTFY,
+    info = ler_usuarios().get(request.usuario, {})
+    topico = info.get("ntfy", "")
+    return jsonify({"topico": topico, "servidor": SERVIDOR_NTFY, "silencio": info.get("silencio") or None,
                     "link": f"{SERVIDOR_NTFY}/{topico}" if topico else ""})
 
 
@@ -5307,6 +5324,385 @@ def historico_aparelho():
     return jsonify({"sessoes": [{"de": s[0], "ate": s[1]} for s in reversed(sessoes)], "primeiro": conhecido.get("primeiro", 0)})
 
 
+# ---------- Linux (Orange Pi / Raspberry Pi / mini PC) ----------
+def status_linux():
+    info = {}
+    try:
+        mem = {}
+        for linha in Path("/proc/meminfo").read_text().splitlines():
+            chave, _, resto = linha.partition(":")
+            mem[chave] = int(resto.split()[0])
+        total, livre = mem.get("MemTotal", 0), mem.get("MemAvailable", 0)
+        if total:
+            info["memoria_pct"] = round(100 * (total - livre) / total)
+            info["memoria_total_gb"] = round(total / 1024 ** 2, 1)
+
+        def tempos():
+            v = [int(x) for x in Path("/proc/stat").read_text().splitlines()[0].split()[1:]]
+            return v[3] + (v[4] if len(v) > 4 else 0), sum(v)
+        o1, t1 = tempos()
+        time.sleep(0.3)
+        o2, t2 = tempos()
+        if t2 > t1:
+            info["cpu_pct"] = max(0, min(100, round(100 * (1 - (o2 - o1) / (t2 - t1)))))
+        info["ligado_ha_min"] = int(float(Path("/proc/uptime").read_text().split()[0]) // 60)
+    except (OSError, ValueError, IndexError):
+        pass
+    temps = []
+    for zona in Path("/sys/class/thermal").glob("thermal_zone*/temp"):
+        try:
+            temps.append(int(zona.read_text().strip()) / 1000)
+        except (OSError, ValueError):
+            pass
+    if temps:
+        info["temperaturas"] = {"cpu": round(max(temps), 1)}
+    return info
+
+
+def executar_no_linux(acao):
+    comandos = {"desligar": ["sudo", "-n", "shutdown", "-h", "+1"], "reiniciar": ["sudo", "-n", "shutdown", "-r", "+1"],
+                "cancelar": ["sudo", "-n", "shutdown", "-c"]}
+    if acao not in comandos:
+        return False, "Isso não existe na placa (só desligar, reiniciar e cancelar)."
+    try:
+        r = subprocess.run(comandos[acao], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as erro:
+        return False, str(erro)[:200]
+    if r.returncode != 0 and acao != "cancelar":
+        return False, (r.stderr or "sem permissão (rode o instalador de novo)").strip()[:200]
+    return True, "ok"
+
+
+# ---------- Aparelhos com IP repetido ----------
+def conflitos_de_ip(lista):
+    eu = ip_da_rede()
+    contagem = {}
+    for d in lista:
+        contagem[d.get("ip")] = contagem.get(d.get("ip"), 0) + 1
+    avisos = {}
+    for d in lista:
+        if d.get("tipo") in ("servidor", "notebook"):
+            continue
+        if contagem.get(d.get("ip"), 0) > 1:
+            avisos[d["id"]] = "Outro aparelho está salvo com o mesmo IP."
+        elif d.get("ip") == eu:
+            avisos[d["id"]] = "Esse IP agora é do próprio servidor: o aparelho mudou de endereço."
+    return avisos
+
+
+# ---------- Timer: desligar a TV daqui a X minutos ----------
+ARQ_TIMERS = PASTA_DADOS / "timers.json"  # só deste servidor
+trava_timers = threading.Lock()
+
+
+def laco_timers():
+    while True:
+        time.sleep(15)
+        try:
+            with trava_timers:
+                timers = ler_json(ARQ_TIMERS, {})
+                vencidos = {i: t for i, t in timers.items() if t.get("quando", 0) <= time.time()}
+                if vencidos:
+                    salvar_json(ARQ_TIMERS, {i: t for i, t in timers.items() if i not in vencidos})
+            for id_disp, t in vencidos.items():
+                aparelhos = listar_dispositivos_salvos()
+                tecla = "SLEEP"
+                executar_passo({"tipo": "comando", "dispositivo_id": id_disp, "comando": tecla, "repetir": 1},
+                               aparelhos, "timer", t.get("por", "timer"))
+                nome = next((d.get("nome") for d in aparelhos if d.get("id") == id_disp), "A TV")
+                notificar(f"⏲️ {nome} foi desligada pelo timer.", "info", t.get("por") or "admin", "dispositivos")
+        except Exception as erro:
+            print("Timer:", erro)
+
+
+@app.route("/api/timers")
+@exige_login
+def listar_timers():
+    return jsonify({"timers": ler_json(ARQ_TIMERS, {}), "agora": time.time()})
+
+
+@app.route("/api/dispositivos/<id_disp>/timer", methods=["POST"])
+@exige_login
+def rota_timer(id_disp):
+    if not any(d.get("id") == id_disp for d in listar_dispositivos_salvos()):
+        return jsonify({"erro": "aparelho não encontrado"}), 404
+    try:
+        minutos = int((request.get_json(silent=True) or {}).get("minutos", 0))
+    except (TypeError, ValueError):
+        return jsonify({"erro": "minutos inválidos"}), 400
+    with trava_timers:
+        timers = ler_json(ARQ_TIMERS, {})
+        if minutos <= 0:
+            timers.pop(id_disp, None)
+        else:
+            timers[id_disp] = {"quando": time.time() + min(minutos, 600) * 60, "por": request.usuario}
+        salvar_json(ARQ_TIMERS, timers)
+    registrar("site", request.usuario, f"Timer de {minutos} min" if minutos > 0 else "Timer cancelado", True)
+    return jsonify({"ok": True, "timer": timers.get(id_disp)})
+
+
+# ---------- Clima (Open-Meteo, grátis e sem chave) ----------
+ARQ_CLIMA = PASTA_DADOS / "clima.json"
+cache_clima = {"t": 0, "dados": None}
+CODIGOS_CLIMA = {0: ("☀️", "Céu limpo"), 1: ("🌤️", "Quase limpo"), 2: ("⛅", "Parcialmente nublado"), 3: ("☁️", "Nublado"),
+                 45: ("🌫️", "Neblina"), 48: ("🌫️", "Neblina"), 51: ("🌦️", "Garoa"), 53: ("🌦️", "Garoa"), 55: ("🌧️", "Garoa forte"),
+                 61: ("🌧️", "Chuva fraca"), 63: ("🌧️", "Chuva"), 65: ("🌧️", "Chuva forte"), 80: ("🌦️", "Pancadas de chuva"),
+                 81: ("🌧️", "Pancadas de chuva"), 82: ("⛈️", "Chuva muito forte"), 95: ("⛈️", "Trovoada"), 96: ("⛈️", "Trovoada"),
+                 99: ("⛈️", "Trovoada com granizo")}
+
+
+def _buscar_json_fora(url, limite=10):
+    pedido = urllib.request.Request(url, headers={"User-Agent": "CasaConectada"})
+    with urllib.request.urlopen(pedido, timeout=limite) as r:
+        return json.loads(r.read(512 * 1024).decode("utf-8"))
+
+
+@app.route("/api/clima")
+@exige_login
+def rota_clima():
+    cfg = ler_json(ARQ_CLIMA, {})
+    if not cfg.get("lat"):
+        return jsonify({"configurado": False})
+    if cache_clima["dados"] and time.time() - cache_clima["t"] < 20 * 60 and cache_clima.get("cidade") == cfg.get("nome"):
+        return jsonify(cache_clima["dados"])
+    url = ("https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&timezone=auto"
+           "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code"
+           "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1").format(**cfg)
+    try:
+        d = _buscar_json_fora(url)
+        atual, dia = d["current"], d["daily"]
+        icone, texto = CODIGOS_CLIMA.get(int(atual.get("weather_code", 0)), ("🌡️", ""))
+        dados = {"configurado": True, "cidade": cfg.get("nome", ""), "temp": round(atual["temperature_2m"]),
+                 "sensacao": round(atual["apparent_temperature"]), "umidade": atual.get("relative_humidity_2m"),
+                 "icone": icone, "texto": texto, "max": round(dia["temperature_2m_max"][0]),
+                 "min": round(dia["temperature_2m_min"][0]), "chuva": dia.get("precipitation_probability_max", [None])[0]}
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return jsonify({"configurado": True, "erro": "Sem previsão agora", "cidade": cfg.get("nome", "")})
+    cache_clima.update(t=time.time(), dados=dados, cidade=cfg.get("nome"))
+    return jsonify(dados)
+
+
+@app.route("/api/clima", methods=["POST"])
+@exige_admin
+def configurar_clima():
+    cidade = str((request.get_json(silent=True) or {}).get("cidade", "")).strip()[:80]
+    if not cidade:
+        salvar_json(ARQ_CLIMA, {})
+        return jsonify({"ok": True})
+    nome_busca = cidade.split(",")[0].strip()
+    try:
+        r = _buscar_json_fora("https://geocoding-api.open-meteo.com/v1/search?count=10&language=pt&name="
+                              + urllib.parse.quote(nome_busca))
+    except (OSError, ValueError):
+        return jsonify({"erro": "Não consegui procurar a cidade agora."}), 502
+    achados = r.get("results") or []
+    if "," in cidade:  # "Sousa, PB": prefere o estado/país que bate
+        resto = sem_acento(cidade.split(",", 1)[1])
+        melhores = [a for a in achados if resto and (resto in sem_acento(a.get("admin1", "")) or resto in sem_acento(a.get("country", ""))
+                                                    or resto == sem_acento(SIGLAS_UF.get(a.get("admin1", ""), "")))]
+        achados = melhores or achados
+    br = [a for a in achados if a.get("country_code") == "BR"]
+    escolhido = (br or achados or [None])[0]
+    if not escolhido:
+        return jsonify({"erro": "Não achei essa cidade. Tente \"Cidade, UF\"."}), 404
+    nome = f"{escolhido['name']}" + (f", {SIGLAS_UF.get(escolhido.get('admin1', ''), escolhido.get('admin1', ''))}" if escolhido.get("admin1") else "")
+    salvar_json(ARQ_CLIMA, {"nome": nome, "lat": escolhido["latitude"], "lon": escolhido["longitude"]})
+    cache_clima.update(t=0, dados=None)
+    return jsonify({"ok": True, "nome": nome})
+
+
+SIGLAS_UF = {"Acre": "AC", "Alagoas": "AL", "Amapá": "AP", "Amazonas": "AM", "Bahia": "BA", "Ceará": "CE", "Distrito Federal": "DF",
+             "Espírito Santo": "ES", "Goiás": "GO", "Maranhão": "MA", "Mato Grosso": "MT", "Mato Grosso do Sul": "MS",
+             "Minas Gerais": "MG", "Pará": "PA", "Paraíba": "PB", "Paraná": "PR", "Pernambuco": "PE", "Piauí": "PI",
+             "Rio de Janeiro": "RJ", "Rio Grande do Norte": "RN", "Rio Grande do Sul": "RS", "Rondônia": "RO", "Roraima": "RR",
+             "Santa Catarina": "SC", "São Paulo": "SP", "Sergipe": "SE", "Tocantins": "TO"}
+
+
+# ---------- Quedas da internet ----------
+ARQ_QUEDAS = PASTA_DADOS / "quedas.json"  # sincronizado
+estado_conexao = {"offline_desde": 0.0, "ultimo_ok": 0.0}
+
+
+def internet_ok():
+    for destino in (("1.1.1.1", 443), ("8.8.8.8", 53), ("208.67.222.222", 443)):
+        try:
+            with socket.create_connection(destino, timeout=3):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def laco_conexao():
+    time.sleep(60)
+    while True:
+        try:
+            if principal_cuida_dos_horarios():
+                estado_conexao["offline_desde"] = 0.0
+            elif internet_ok():
+                agora = time.time()
+                caiu = estado_conexao["offline_desde"]
+                if caiu and agora - caiu >= 60:
+                    with trava_arquivos:
+                        lista = [q for q in ler_json(ARQ_QUEDAS, []) if isinstance(q, dict)]
+                        lista.append({"id": secrets.token_hex(5), "de": caiu, "ate": agora, "servidor": platform.node()})
+                        salvar_json(ARQ_QUEDAS, [q for q in lista if agora - q.get("ate", 0) < 60 * 86400][-300:])
+                    minutos = max(1, round((agora - caiu) / 60))
+                    notificar(f"🌐 A internet caiu às {datetime.fromtimestamp(caiu).strftime('%H:%M')} e voltou às "
+                              f"{datetime.fromtimestamp(agora).strftime('%H:%M')} ({minutos} min fora).", "alerta", "admin", "internet")
+                estado_conexao.update(offline_desde=0.0, ultimo_ok=agora)
+            elif not estado_conexao["offline_desde"]:
+                estado_conexao["offline_desde"] = time.time()
+        except Exception as erro:
+            print("Conexão:", erro)
+        time.sleep(30)
+
+
+@app.route("/api/internet/quedas")
+@exige_login
+def rota_quedas():
+    agora = time.time()
+    quedas = sorted([q for q in ler_json(ARQ_QUEDAS, []) if isinstance(q, dict)], key=lambda q: -q.get("de", 0))
+    ultimos30 = [q for q in quedas if agora - q.get("de", 0) < 30 * 86400]
+    return jsonify({"quedas": quedas[:30], "total_30d": len(ultimos30),
+                    "minutos_30d": round(sum(q["ate"] - q["de"] for q in ultimos30) / 60),
+                    "fora_agora": bool(estado_conexao["offline_desde"])})
+
+
+def checar_internet_lenta(item):
+    anteriores = [i for i in ler_json(ARQ_INTERNET, []) if isinstance(i, dict) and i.get("id") != item.get("id")][-10:]
+    if len(anteriores) < 4:
+        return
+    media = sum(i.get("baixa", 0) for i in anteriores) / len(anteriores)
+    if media and item.get("baixa", 0) < media * 0.4:
+        alertar("internet-lenta", f"🐢 Internet lenta: {item['baixa']} Mbps agora (o normal aqui é uns {round(media)} Mbps).", 12 * 3600)
+
+
+# ---------- Mural de recados da família ----------
+ARQ_MURAL = PASTA_DADOS / "mural.json"  # sincronizado
+
+
+@app.route("/api/mural")
+@exige_login
+def ver_mural():
+    usuarios = ler_usuarios()
+    itens = sorted([m for m in ler_json(ARQ_MURAL, []) if isinstance(m, dict)], key=lambda m: (not m.get("fixado"), -m.get("t", 0)))
+    for m in itens:
+        m["autor_nome"] = (usuarios.get(m.get("autor")) or {}).get("nome") or m.get("autor", "")
+        m["foto_v"] = (usuarios.get(m.get("autor")) or {}).get("foto_v", 0)
+        m["pode_apagar"] = m.get("autor") == request.usuario or request.papel == "admin"
+    return jsonify({"itens": itens[:30]})
+
+
+@app.route("/api/mural", methods=["POST"])
+@exige_login
+def escrever_mural():
+    texto = re.sub(r"[ \t]+", " ", str((request.get_json(silent=True) or {}).get("texto", ""))).strip()[:300]
+    if not texto:
+        return jsonify({"erro": "Escreva o recado."}), 400
+    item = {"id": secrets.token_hex(5), "texto": texto, "autor": request.usuario, "t": time.time(), "fixado": False}
+    with trava_arquivos:
+        lista = [m for m in ler_json(ARQ_MURAL, []) if isinstance(m, dict)]
+        lista.append(item)
+        salvar_json(ARQ_MURAL, lista[-100:])
+    nome = (ler_usuarios().get(request.usuario) or {}).get("nome") or request.usuario
+    notificar(f"📝 {nome} deixou um recado: {texto[:120]}", "recado", "todos", "dispositivos")
+    return jsonify({"ok": True, "id": item["id"]})
+
+
+@app.route("/api/mural/<id_m>", methods=["DELETE"])
+@exige_login
+def apagar_recado(id_m):
+    with trava_arquivos:
+        lista = [m for m in ler_json(ARQ_MURAL, []) if isinstance(m, dict)]
+        alvo = next((m for m in lista if m.get("id") == id_m), None)
+        if not alvo:
+            return jsonify({"erro": "recado não encontrado"}), 404
+        if alvo.get("autor") != request.usuario and request.papel != "admin":
+            return jsonify({"erro": "Só quem escreveu (ou o administrador) apaga."}), 403
+        salvar_json(ARQ_MURAL, [m for m in lista if m.get("id") != id_m])
+    return jsonify({"ok": True})
+
+
+@app.route("/api/mural/<id_m>/fixar", methods=["POST"])
+@exige_login
+def fixar_recado(id_m):
+    with trava_arquivos:
+        lista = [m for m in ler_json(ARQ_MURAL, []) if isinstance(m, dict)]
+        alvo = next((m for m in lista if m.get("id") == id_m), None)
+        if not alvo:
+            return jsonify({"erro": "recado não encontrado"}), 404
+        alvo["fixado"] = not alvo.get("fixado")
+        salvar_json(ARQ_MURAL, lista)
+    return jsonify({"ok": True, "fixado": alvo["fixado"]})
+
+
+@app.route("/api/mural/<id_m>/tv", methods=["POST"])
+@exige_login
+def recado_na_tv(id_m):
+    recado = next((m for m in ler_json(ARQ_MURAL, []) if isinstance(m, dict) and m.get("id") == id_m), None)
+    id_disp = str((request.get_json(silent=True) or {}).get("dispositivo_id", ""))
+    if not recado:
+        return jsonify({"erro": "recado não encontrado"}), 404
+    nome = (ler_usuarios().get(recado.get("autor")) or {}).get("nome") or recado.get("autor", "")
+    ok, desc, erro, codigo = executar_passo({"tipo": "mensagem", "dispositivo_id": id_disp, "texto": f"{nome}: {recado['texto']}"},
+                                            listar_dispositivos_salvos(), "site", request.usuario)
+    if not ok:
+        return jsonify({"erro": erro or "Não consegui mostrar na TV."}), codigo if codigo >= 400 else 502
+    return jsonify({"ok": True})
+
+
+# ---------- Resumo da casa (Início) ----------
+@app.route("/api/resumo")
+@exige_login
+def resumo_da_casa():
+    agora = time.time()
+    testes = [i for i in ler_json(ARQ_INTERNET, []) if isinstance(i, dict)]
+    ultimo = max(testes, key=lambda i: i.get("t", 0)) if testes else None
+    quedas_hoje = [q for q in ler_json(ARQ_QUEDAS, []) if isinstance(q, dict)
+                   and datetime.fromtimestamp(q.get("de", 0)).date() == datetime.now().date()]
+    pessoas = pessoas_em_casa() if ler_json(ARQ_PRESENCA, []) else {}
+    cfg = config_atualiza()
+    servidores = 1 + (1 if (not cfg["hub"] and agora - estado_sync.get("ok_em", 0) < 120) else 0) \
+        + sum(1 for c in contatos_sync.values() if agora - c.get("t", 0) < 120)
+    return jsonify({
+        "internet": {"baixa": ultimo.get("baixa"), "quando": ultimo.get("t")} if ultimo else None,
+        "fora_agora": bool(estado_conexao["offline_desde"]), "quedas_hoje": len(quedas_hoje),
+        "bloqueados": estado_dns["bloqueadas"] if estado_dns["rodando"] else None,
+        "em_casa": sum(1 for p in pessoas.values() if p["em_casa"]) if pessoas else None,
+        "servidores": servidores,
+        "timers": len(ler_json(ARQ_TIMERS, {})),
+    })
+
+
+# ---------- Avisos no celular: horário de silêncio ----------
+def em_silencio(info):
+    s = info.get("silencio") or {}
+    if not isinstance(s, dict) or not s.get("de") or not s.get("ate"):
+        return False
+    agora = datetime.now().strftime("%H:%M")
+    de, ate = s["de"], s["ate"]
+    return (de <= agora < ate) if de < ate else (agora >= de or agora < ate)
+
+
+@app.route("/api/eu/silencio", methods=["POST"])
+@exige_login
+def salvar_silencio():
+    d = request.get_json(silent=True) or {}
+    de, ate = str(d.get("de", "")), str(d.get("ate", ""))
+    hora = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+    with trava_arquivos:
+        usuarios = ler_usuarios()
+        if d.get("ligar"):
+            if not hora.match(de) or not hora.match(ate) or de == ate:
+                return jsonify({"erro": "Horários inválidos."}), 400
+            usuarios[request.usuario]["silencio"] = {"de": de, "ate": ate}
+        else:
+            usuarios[request.usuario].pop("silencio", None)
+        salvar_usuarios(usuarios)
+    return jsonify({"ok": True})
+
+
 def ip_da_rede():
     """Só para mostrar no terminal o endereço para abrir em outros aparelhos."""
     try:
@@ -5375,6 +5771,8 @@ if __name__ == "__main__":
     threading.Thread(target=laco_alertas, daemon=True).start()
     threading.Thread(target=laco_internet, daemon=True).start()
     threading.Thread(target=laco_lista_anuncios, daemon=True).start()
+    threading.Thread(target=laco_timers, daemon=True).start()
+    threading.Thread(target=laco_conexao, daemon=True).start()
     if config_bloqueador()["ligado"]:
         threading.Thread(target=ligar_bloqueador, daemon=True).start()
     if ler_json(ARQ_TUNEL, {}).get("ligado"):

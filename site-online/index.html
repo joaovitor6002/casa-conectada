@@ -361,6 +361,37 @@
     .barra-linha .num { width: 34px; text-align: right; color: #AEB9D6; }
     .dica-teclado { font-size: 13px; color: #AEB9D6; margin-top: 10px; }
     @media (max-width: 760px) { .so-pc-dica { display: none; } }
+    /* Início: clima, resumo e mural */
+    .topo-inicio { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+    .clima { display: flex; align-items: center; gap: 12px; background: #1A2747; border: 1px solid #22325A; border-radius: 16px; padding: 10px 16px; cursor: pointer; }
+    .clima .ico { font-size: 34px; }
+    .clima strong { font-size: 24px; display: block; line-height: 1; }
+    .clima small { color: #AEB9D6; font-size: 12px; }
+    .resumo { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 18px; }
+    .resumo .pilha { background: #1A2747; border: 1px solid #22325A; border-radius: 999px; padding: 6px 12px; font-size: 13px; color: #D6DDF0; cursor: pointer; }
+    .resumo .pilha.ruim { border-color: #FF6B6B; color: #FFB3B3; }
+    .mural-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-bottom: 10px; }
+    .recado { background: #FFF5C2; color: #3A3000; border-radius: 4px 14px 14px 14px; padding: 12px 14px; position: relative; box-shadow: 0 6px 16px rgba(0,0,0,.25); }
+    .recado.fixado { background: #FFE27A; }
+    .recado p { white-space: pre-wrap; word-break: break-word; margin-bottom: 8px; font-size: 15px; }
+    .recado small { color: #6B5A00; font-size: 12px; }
+    .recado .acoes-recado { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+    .recado .acoes-recado button, .recado .acoes-recado select { background: rgba(0,0,0,.08); color: #3A3000; padding: 4px 8px; font-size: 12px; border-radius: 8px; width: auto; margin: 0; }
+    .novo-recado { display: flex; gap: 8px; margin-bottom: 20px; }
+    .novo-recado input { margin: 0; }
+    .aviso-ip { background: rgba(255, 107, 107, .15); color: #FFB3B3; border-radius: 8px; padding: 6px 8px; font-size: 12px; margin: 6px 0; }
+    .timer-card { background: rgba(255, 210, 63, .15); color: var(--destaque); border-radius: 8px; padding: 4px 8px; font-size: 12px; display: inline-block; margin: 4px 0; }
+    .timers { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+    /* Busca rápida (Ctrl+K) */
+    .paleta { position: fixed; inset: 0; background: rgba(5, 10, 25, .75); z-index: 95; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
+    .paleta.escondido { display: none; }
+    .paleta .caixa { width: min(560px, 92vw); background: #1D2D50; border: 1px solid #3A4B73; border-radius: 16px; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+    .paleta input { margin: 0; border-radius: 0; padding: 16px; font-size: 17px; background: #0F1A35; color: #fff; }
+    .paleta .itens { max-height: 50vh; overflow-y: auto; }
+    .paleta .op { padding: 11px 16px; cursor: pointer; display: flex; gap: 10px; align-items: center; color: #D6DDF0; }
+    .paleta .op small { color: #8794B8; margin-left: auto; }
+    .paleta .op.ativa { background: #2A3B66; color: #fff; }
+    .botao-busca { background: #1A2747; color: #AEB9D6; border: 1px solid #22325A; padding: 7px 12px; font-size: 13px; }
   </style>
 </head>
 <body>
@@ -410,6 +441,12 @@
   </div>
 
   <!-- TELA PRINCIPAL -->
+  <div id="paleta" class="paleta escondido">
+    <div class="caixa">
+      <input id="campoPaleta" placeholder="Ir pra… (aparelho, cena, tela)  ·  Esc fecha" autocomplete="off">
+      <div class="itens" id="itensPaleta"></div>
+    </div>
+  </div>
   <div id="tour" class="tour escondido">
     <div class="cartao">
       <div class="grande" id="tourIcone"></div>
@@ -466,10 +503,14 @@
 
         <!-- Lista de dispositivos -->
         <section id="secDispositivos">
-          <div class="ola">
-            <h2 id="saudacao">Olá!</h2>
-            <p id="dataHoje"></p>
+          <div class="topo-inicio">
+            <div class="ola">
+              <h2 id="saudacao">Olá!</h2>
+              <p id="dataHoje"></p>
+            </div>
+            <div id="clima" class="clima escondido" title="Previsão do tempo"></div>
           </div>
+          <div id="resumoCasa" class="resumo"></div>
           <div class="barra-ia">
             <span>✨</span>
             <input id="campoIA" placeholder="Fale com a casa… ex: desliga a TV da sala" autocomplete="off">
@@ -484,6 +525,12 @@
           <div id="blocoEmCasa" class="escondido">
             <div class="cabecalho-secao"><h3>Em casa</h3></div>
             <div id="listaEmCasa" class="em-casa"></div>
+          </div>
+          <div class="cabecalho-secao"><h3>📝 Mural da casa</h3></div>
+          <div id="muralLista" class="mural-lista"></div>
+          <div class="novo-recado">
+            <input id="campoRecado" placeholder="Deixe um recado pra casa (ex: comprei pão, tá no armário)" maxlength="300" autocomplete="off">
+            <button id="btnRecado">Colar</button>
           </div>
           <div id="blocoFavoritos" class="escondido">
             <div class="cabecalho-secao"><h3>⭐ Mais usados</h3></div>
@@ -544,6 +591,16 @@
             <button id="btnLigarTV">⏻ Ligar</button>
             <button data-cmd="SLEEP" class="cinza">Desligar</button>
           </div>
+          <div class="timers so-tv">
+            <span class="detalhe">⏲️ Desligar sozinha em:</span>
+            <button class="cinza botao-mini" data-timer="15">15 min</button>
+            <button class="cinza botao-mini" data-timer="30">30 min</button>
+            <button class="cinza botao-mini" data-timer="60">1 h</button>
+            <button class="cinza botao-mini" data-timer="90">1h30</button>
+            <button class="cinza botao-mini" data-timer="120">2 h</button>
+            <button class="cinza botao-mini escondido" id="btnCancelarTimer" data-timer="0">Cancelar timer</button>
+            <span class="detalhe" id="textoTimer"></span>
+          </div>
           <div class="controle">
             <button data-cmd="BACK">Voltar</button>
             <button data-cmd="DPAD_UP">↑</button>
@@ -558,7 +615,7 @@
             <button data-cmd="POWER">Ligar/Desligar</button>
             <button data-cmd="MEDIA_PLAY_PAUSE">⏯</button>
           </div>
-          <p class="detalhe" style="margin-top:6px">Dica: no computador, as setas do teclado, Enter e Backspace também controlam.</p>
+          <p class="detalhe so-pc-dica" style="margin-top:6px">⌨️ No computador: setas, Enter (OK), Backspace (voltar), H (início), + e − (volume), M (mudo), espaço (play/pause).</p>
 
           <div class="painel so-tv">
             <h3>Mídia</h3>
@@ -623,7 +680,6 @@
             <div id="gradeApps" class="grade-apps"></div>
           </div>
 
-          <p class="dica-teclado so-pc-dica">⌨️ No computador: setas, Enter (OK), Backspace (voltar), H (início), + e − (volume), M (mudo), espaço (play/pause).</p>
           <button id="btnVoltar" class="cinza">← Voltar ao início</button>
         </section>
 
@@ -906,6 +962,12 @@
             <svg id="graficoInternet" class="grafico" viewBox="0 0 600 220" preserveAspectRatio="none"></svg>
             <p class="detalhe"><span style="color:#7EE0A1">■</span> download &nbsp; <span style="color:#6FB7FF">■</span> upload</p>
           </div>
+          <div class="painel">
+            <h3>Quedas da internet</h3>
+            <p class="detalhe" id="resumoQuedas" style="margin-bottom:10px">Carregando...</p>
+            <div id="listaQuedas"></div>
+            <p class="detalhe" style="margin-top:8px">O servidor principal confere a internet a cada 30 segundos. Bom pra mostrar pro provedor quando reclamar.</p>
+          </div>
           <div class="linha-botoes" style="margin-bottom:10px">
             <button id="btnTestarInternet" class="so-admin">⚡ Testar agora</button>
           </div>
@@ -1068,6 +1130,12 @@
                 <li>No app, toque em <strong>+</strong> e escreva este tópico (ele é como uma senha, não mostre pra ninguém):</li>
               </ol>
               <p class="endereco-fora" id="topicoAvisos" style="margin:8px 0 12px"></p>
+              <label class="chave" style="margin-top:4px"><input type="checkbox" id="silencioLigado"> 🌙 Não perturbe (alertas importantes continuam chegando)</label>
+              <div class="linha-botoes" id="horasSilencio" style="margin:8px 0 14px">
+                <span class="detalhe">das</span><input type="time" id="silencioDe" value="23:00" style="width:auto;margin:0">
+                <span class="detalhe">às</span><input type="time" id="silencioAte" value="07:00" style="width:auto;margin:0">
+                <button id="btnSalvarSilencio" class="cinza botao-mini">Salvar</button>
+              </div>
               <div class="linha-botoes">
                 <button id="btnTestarAvisos">Mandar um teste</button>
                 <button id="btnDesligarAvisos" class="cinza">Desligar</button>
@@ -1230,7 +1298,7 @@
         b.classList.toggle("ativa", aba === nome || (aba === "mais" && doMais));
       });
       window.scrollTo(0, 0);
-      if (nome === "dispositivos") { atualizarStatus(); carregarCenasRapidas(); carregarEmCasa(); carregarFavoritos(); }
+      if (nome === "dispositivos") { atualizarStatus(); carregarCenasRapidas(); carregarEmCasa(); carregarFavoritos(); carregarClima(); carregarResumo(); carregarMural(); carregarTimers(); }
       if (nome === "cenas") carregarCenas();
       if (nome === "arquivos") carregarArquivos(pastaAtual);
       if (nome === "assistente") verificarIA();
@@ -1242,7 +1310,7 @@
       if (nome === "servidores") carregarServidores();
       if (nome === "rede") { carregarRede(false); carregarRotinas(); }
       if (nome === "backup") carregarBackups();
-      if (nome === "internet") carregarInternet();
+      if (nome === "internet") { carregarInternet(); carregarQuedas(); }
       if (nome === "bloqueador") carregarBloqueador();
       if (nome === "fora") carregarFora();
       if (nome === "nuvem") carregarNuvem();
@@ -1308,6 +1376,10 @@
         const corpo = criar("div", "corpo");
         corpo.appendChild(criar("h3", "", a.nome));
         corpo.appendChild(criar("p", "detalhe", NOMES_TIPO[tipo] + " · " + a.ip));
+        if (conflitosIp[a.id]) corpo.appendChild(criar("div", "aviso-ip", "⚠️ " + conflitosIp[a.id] + (meuPapel === "admin" ? " Com ela ligada, use 🔍 Procurar TVs." : "")));
+        const timerCard = criar("div", "timer-card escondido");
+        timerCard.setAttribute("data-timer-card", a.id);
+        corpo.appendChild(timerCard);
 
         const linhaStatus = criar("span", "status-card");
         const ponto = criar("span", "ponto");
@@ -1390,9 +1462,11 @@
       aplicarStatus();
     }
 
+    let conflitosIp = {};
     async function carregarDispositivos() {
       const dados = await api("/api/dispositivos");
       aparelhos = dados.dispositivos;
+      conflitosIp = dados.conflitos || {};
       mostrarLista();
       preencherSelectAparelhos();
       atualizarStatus();
@@ -1681,10 +1755,12 @@
     // Teclado do computador vira controle remoto na tela de controle
     const TECLAS_TECLADO = {
       ArrowUp: "DPAD_UP", ArrowDown: "DPAD_DOWN", ArrowLeft: "DPAD_LEFT", ArrowRight: "DPAD_RIGHT",
-      Enter: "DPAD_CENTER", Backspace: "BACK", Escape: "BACK", "+": "VOLUME_UP", "-": "VOLUME_DOWN"
+      Enter: "DPAD_CENTER", Backspace: "BACK", Escape: "BACK", "+": "VOLUME_UP", "=": "VOLUME_UP", "-": "VOLUME_DOWN",
+      h: "HOME", H: "HOME", m: "MUTE", M: "MUTE", " ": "MEDIA_PLAY_PAUSE"
     };
     document.addEventListener("keydown", function (e) {
       if (!atual || pegar("secControle").classList.contains("escondido")) return;
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
       const alvo = e.target.tagName;
       if (alvo === "INPUT" || alvo === "TEXTAREA" || alvo === "SELECT") return;
       const cmd = TECLAS_TECLADO[e.key];
@@ -1698,6 +1774,7 @@
     function abrirControle(a) {
       atual = a;
       contarUso("d:" + a.id);
+      setTimeout(desenharTimer, 0);
       const celular = a.tipo === "celular";
       document.body.classList.toggle("modo-celular", celular);
       document.body.classList.toggle("modo-tv", !celular);
@@ -2646,6 +2723,259 @@
     }
 
 
+
+    // ---------- Clima, resumo e mural (Início) ----------
+    async function carregarClima() {
+      const caixa = pegar("clima");
+      try {
+        const d = await api("/api/clima");
+        caixa.innerHTML = "";
+        if (!d.configurado) {
+          if (meuPapel !== "admin") { caixa.classList.add("escondido"); return; }
+          caixa.appendChild(criar("span", "ico", "🌤️"));
+          const t = criar("div");
+          t.appendChild(criar("strong", "", "Clima"));
+          t.appendChild(criar("small", "", "Toque pra escolher a cidade"));
+          caixa.appendChild(t);
+        } else if (d.erro) {
+          caixa.appendChild(criar("span", "ico", "🌡️"));
+          const t = criar("div");
+          t.appendChild(criar("strong", "", "—"));
+          t.appendChild(criar("small", "", d.cidade + " · " + d.erro));
+          caixa.appendChild(t);
+        } else {
+          caixa.appendChild(criar("span", "ico", d.icone));
+          const t = criar("div");
+          t.appendChild(criar("strong", "", d.temp + "°C"));
+          t.appendChild(criar("small", "", d.texto + " · " + d.min + "° / " + d.max + "°" + (d.chuva !== null && d.chuva !== undefined ? " · 💧" + d.chuva + "%" : "")));
+          t.appendChild(criar("small", "", d.cidade + " · sensação " + d.sensacao + "°"));
+          t.lastChild.style.display = "block";
+          caixa.appendChild(t);
+        }
+        caixa.classList.remove("escondido");
+      } catch (erro) { caixa.classList.add("escondido"); }
+    }
+    pegar("clima").addEventListener("click", async function () {
+      if (meuPapel !== "admin") return;
+      const caixa = pegar("clima");
+      if (caixa.querySelector("input")) return;
+      caixa.innerHTML = "";
+      const campo = criar("input");
+      campo.placeholder = "Cidade, UF (ex: Recife, PE)";
+      campo.style.margin = "0";
+      const ok = criar("button", "botao-mini", "OK");
+      const salvar = async function () {
+        try { await postar("/api/clima", { cidade: campo.value }); } catch (erro) { alertaRapido(erro.message); }
+        carregarClima();
+      };
+      ok.addEventListener("click", function (e) { e.stopPropagation(); salvar(); });
+      campo.addEventListener("keydown", function (e) { if (e.key === "Enter") salvar(); if (e.key === "Escape") carregarClima(); });
+      campo.addEventListener("click", function (e) { e.stopPropagation(); });
+      caixa.appendChild(campo);
+      caixa.appendChild(ok);
+      campo.focus();
+    });
+    function alertaRapido(texto) { pegar("avisoDisp").textContent = texto; }
+
+    async function carregarResumo() {
+      const caixa = pegar("resumoCasa");
+      try {
+        const d = await api("/api/resumo");
+        caixa.innerHTML = "";
+        const pilha = function (texto, ir, ruim) {
+          const b = criar("button", "pilha" + (ruim ? " ruim" : ""), texto);
+          if (ir) b.addEventListener("click", function () { mostrarAba(ir); });
+          caixa.appendChild(b);
+        };
+        if (d.fora_agora) pilha("🌐 Internet fora do ar agora", "internet", true);
+        else if (d.internet) pilha("🌐 " + Math.round(d.internet.baixa) + " Mbps", "internet");
+        if (d.quedas_hoje) pilha("⚠️ " + d.quedas_hoje + (d.quedas_hoje === 1 ? " queda" : " quedas") + " hoje", "internet", true);
+        if (d.em_casa !== null) pilha("🏠 " + d.em_casa + (d.em_casa === 1 ? " pessoa" : " pessoas") + " em casa", meuPapel === "admin" ? "rede" : null);
+        if (d.bloqueados !== null && meuPapel === "admin") pilha("🛡️ " + d.bloqueados.toLocaleString("pt-BR") + " anúncios bloqueados", "bloqueador");
+        if (meuPapel === "admin") pilha("🖥️ " + d.servidores + (d.servidores === 1 ? " servidor" : " servidores") + " no ar", "servidores");
+        if (d.timers) pilha("⏲️ " + d.timers + " timer" + (d.timers > 1 ? "s" : "") + " ligado" + (d.timers > 1 ? "s" : ""));
+      } catch (erro) { caixa.innerHTML = ""; }
+    }
+
+    async function carregarMural() {
+      const caixa = pegar("muralLista");
+      try {
+        const d = await api("/api/mural");
+        caixa.innerHTML = "";
+        if (!d.itens.length) {
+          caixa.appendChild(criar("p", "detalhe", "Nenhum recado. Escreva o primeiro aqui embaixo."));
+          return;
+        }
+        const tvs = aparelhos.filter(function (a) { return a.tipo === "tv"; });
+        d.itens.slice(0, 8).forEach(function (m) {
+          const r = criar("div", "recado" + (m.fixado ? " fixado" : ""));
+          r.appendChild(criar("p", "", (m.fixado ? "📌 " : "") + m.texto));
+          r.appendChild(criar("small", "", m.autor_nome + " · " + tempoAtras(m.t)));
+          const acoes = criar("div", "acoes-recado");
+          const fixar = criar("button", "", m.fixado ? "Desafixar" : "📌 Fixar");
+          fixar.addEventListener("click", async function () { await postar("/api/mural/" + m.id + "/fixar", {}); carregarMural(); });
+          acoes.appendChild(fixar);
+          if (tvs.length) {
+            const sel = criar("select");
+            sel.appendChild(new Option("📺 Mostrar na TV…", ""));
+            tvs.forEach(function (t) { sel.appendChild(new Option(t.nome, t.id)); });
+            sel.addEventListener("change", async function () {
+              if (!sel.value) return;
+              try { await postar("/api/mural/" + m.id + "/tv", { dispositivo_id: sel.value }); alertaRapido("Recado mostrado na TV."); }
+              catch (erro) { alertaRapido(erro.message); }
+              sel.value = "";
+            });
+            acoes.appendChild(sel);
+          }
+          if (m.pode_apagar) {
+            const apagar = criar("button", "", "Apagar");
+            apagar.addEventListener("click", async function () { await api("/api/mural/" + m.id, { method: "DELETE" }); carregarMural(); });
+            acoes.appendChild(apagar);
+          }
+          r.appendChild(acoes);
+          caixa.appendChild(r);
+        });
+      } catch (erro) { caixa.innerHTML = ""; }
+    }
+    async function colarRecado() {
+      const campo = pegar("campoRecado");
+      if (!campo.value.trim()) return;
+      try { await postar("/api/mural", { texto: campo.value }); campo.value = ""; carregarMural(); }
+      catch (erro) { alertaRapido(erro.message); }
+    }
+    pegar("btnRecado").addEventListener("click", colarRecado);
+    pegar("campoRecado").addEventListener("keydown", function (e) { if (e.key === "Enter") colarRecado(); });
+
+    // ---------- Timer da TV ----------
+    let timersAtivos = {};
+    async function carregarTimers() {
+      try {
+        const d = await api("/api/timers");
+        const dif = Date.now() / 1000 - d.agora;
+        timersAtivos = {};
+        Object.keys(d.timers).forEach(function (id) { timersAtivos[id] = d.timers[id].quando + dif; });
+      } catch (erro) { timersAtivos = {}; }
+      desenharTimer();
+      document.querySelectorAll("[data-timer-card]").forEach(function (el) {
+        const fim = timersAtivos[el.getAttribute("data-timer-card")];
+        el.classList.toggle("escondido", !fim);
+        if (fim) el.textContent = "⏲️ desliga em " + Math.max(1, Math.round((fim - Date.now() / 1000) / 60)) + " min";
+      });
+    }
+    function desenharTimer() {
+      if (!atual) return;
+      const fim = timersAtivos[atual.id];
+      pegar("btnCancelarTimer").classList.toggle("escondido", !fim);
+      pegar("textoTimer").textContent = fim ? "Desliga em " + Math.max(1, Math.round((fim - Date.now() / 1000) / 60)) + " min" : "";
+    }
+    document.querySelectorAll("[data-timer]").forEach(function (b) {
+      b.addEventListener("click", async function () {
+        if (!atual) return;
+        try {
+          await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/timer", { minutos: Number(b.getAttribute("data-timer")) });
+          pegar("aviso").textContent = b.getAttribute("data-timer") === "0" ? "Timer cancelado." : "Combinado: a " + atual.nome + " desliga sozinha em " + b.textContent + ".";
+          carregarTimers();
+        } catch (erro) { pegar("aviso").textContent = erro.message; }
+      });
+    });
+    setInterval(function () { if (!pegar("telaApp").classList.contains("escondido")) carregarTimers(); }, 30000);
+
+    // ---------- Quedas da internet ----------
+    async function carregarQuedas() {
+      try {
+        const d = await api("/api/internet/quedas");
+        pegar("resumoQuedas").textContent = (d.fora_agora ? "⚠️ A internet está fora agora. " : "") +
+          (d.total_30d ? d.total_30d + (d.total_30d === 1 ? " queda" : " quedas") + " nos últimos 30 dias, " + d.minutos_30d + " min sem internet no total." : "Nenhuma queda nos últimos 30 dias. 🎉");
+        const lista = pegar("listaQuedas");
+        lista.innerHTML = "";
+        d.quedas.slice(0, 10).forEach(function (q) {
+          const de = new Date(q.de * 1000), ate = new Date(q.ate * 1000);
+          const linha = criar("div", "linha-item");
+          linha.appendChild(criar("span", "texto", "📉 " + de.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }) +
+            " · " + de.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) + " até " + ate.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })));
+          linha.appendChild(criar("span", "detalhe", Math.max(1, Math.round((q.ate - q.de) / 60)) + " min"));
+          lista.appendChild(linha);
+        });
+      } catch (erro) { pegar("resumoQuedas").textContent = erro.message; }
+    }
+
+    // ---------- Não perturbe ----------
+    pegar("btnSalvarSilencio").addEventListener("click", salvarSilencio);
+    pegar("silencioLigado").addEventListener("change", salvarSilencio);
+    async function salvarSilencio() {
+      try {
+        await postar("/api/eu/silencio", { ligar: pegar("silencioLigado").checked, de: pegar("silencioDe").value, ate: pegar("silencioAte").value });
+        pegar("avisoCelular").textContent = pegar("silencioLigado").checked
+          ? "🌙 Das " + pegar("silencioDe").value + " às " + pegar("silencioAte").value + " só chegam alertas importantes." : "Não perturbe desligado.";
+      } catch (erro) { pegar("avisoCelular").textContent = erro.message; }
+    }
+
+    // ---------- Busca rápida (Ctrl+K ou /) ----------
+    const NOMES_TELAS = { dispositivos: "🏠 Início", cenas: "✨ Cenas", arquivos: "📁 Arquivos", assistente: "🤖 Assistente",
+      historico: "🕘 Histórico", usuarios: "👥 Usuários", atualizacoes: "🔄 Atualizações", conta: "👤 Minha conta", mais: "☰ Mais",
+      enviar: "📤 Enviar arquivos", servidores: "🖥️ Servidores", rede: "📶 Rede de casa", backup: "💾 Backup", internet: "🌐 Internet",
+      bloqueador: "🛡️ Bloqueador", fora: "📱 App e acesso de fora", nuvem: "☁️ Nuvem da casa" };
+    let opcoesPaleta = [], posPaleta = 0, cenasPaleta = [];
+    async function abrirPaleta() {
+      pegar("paleta").classList.remove("escondido");
+      pegar("campoPaleta").value = "";
+      try { cenasPaleta = (await api("/api/cenas")).cenas; } catch (erro) { cenasPaleta = []; }
+      filtrarPaleta();
+      pegar("campoPaleta").focus();
+    }
+    function fecharPaleta() { pegar("paleta").classList.add("escondido"); }
+    function filtrarPaleta() {
+      const busca = sem_acentoJs(pegar("campoPaleta").value);
+      const todas = [];
+      aparelhos.forEach(function (a) {
+        todas.push({ texto: (ICONES[a.tipo] || "🔌") + " " + a.nome, dica: "controlar", fazer: function () {
+          if (a.tipo === "notebook" || a.tipo === "servidor") abrirComputador(a); else abrirControle(a); } });
+      });
+      cenasPaleta.forEach(function (c) {
+        todas.push({ texto: "▶ " + c.nome, dica: "rodar cena", fazer: async function () {
+          contarUso("c:" + c.id);
+          mostrarAba("dispositivos");
+          try { await postar("/api/cenas/" + encodeURIComponent(c.id) + "/executar", {}); alertaRapido("\"" + c.nome + "\" iniciada."); }
+          catch (erro) { alertaRapido(erro.message); } } });
+      });
+      Object.keys(NOMES_TELAS).forEach(function (k) {
+        if (!SECOES[k]) return;
+        if (["usuarios", "servidores", "rede", "backup", "bloqueador", "atualizacoes"].indexOf(k) >= 0 && meuPapel !== "admin") return;
+        todas.push({ texto: NOMES_TELAS[k], dica: "abrir", fazer: function () { mostrarAba(k); } });
+      });
+      opcoesPaleta = todas.filter(function (o) { return !busca || sem_acentoJs(o.texto).indexOf(busca) >= 0; }).slice(0, 12);
+      posPaleta = 0;
+      desenharPaleta();
+    }
+    function sem_acentoJs(t) { return String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(); }
+    function desenharPaleta() {
+      const caixa = pegar("itensPaleta");
+      caixa.innerHTML = "";
+      if (!opcoesPaleta.length) caixa.appendChild(criar("div", "op", "Nada encontrado"));
+      opcoesPaleta.forEach(function (o, n) {
+        const linha = criar("div", "op" + (n === posPaleta ? " ativa" : ""), o.texto);
+        linha.appendChild(criar("small", "", o.dica));
+        linha.addEventListener("click", function () { fecharPaleta(); o.fazer(); });
+        caixa.appendChild(linha);
+      });
+    }
+    pegar("campoPaleta").addEventListener("input", filtrarPaleta);
+    pegar("campoPaleta").addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown") { posPaleta = Math.min(opcoesPaleta.length - 1, posPaleta + 1); desenharPaleta(); e.preventDefault(); }
+      else if (e.key === "ArrowUp") { posPaleta = Math.max(0, posPaleta - 1); desenharPaleta(); e.preventDefault(); }
+      else if (e.key === "Enter" && opcoesPaleta[posPaleta]) { const o = opcoesPaleta[posPaleta]; fecharPaleta(); o.fazer(); }
+      else if (e.key === "Escape") fecharPaleta();
+      e.stopPropagation();
+    });
+    pegar("paleta").addEventListener("click", function (e) { if (e.target.id === "paleta") fecharPaleta(); });
+    document.addEventListener("keydown", function (e) {
+      if (pegar("telaApp").classList.contains("escondido")) return;
+      const alvo = e.target;
+      const digitando = alvo && (alvo.tagName === "INPUT" || alvo.tagName === "TEXTAREA" || alvo.tagName === "SELECT");
+      if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) { e.preventDefault(); abrirPaleta(); }
+      else if (e.key === "/" && !digitando && pegar("secControle").classList.contains("escondido")) { e.preventDefault(); abrirPaleta(); }
+    });
+
     // ---------- Tour de boas-vindas ----------
     const PASSOS_TOUR = [
       ["👋", "Bem-vindo à Casa Conectada!", "Daqui você controla as TVs, roda cenas, guarda arquivos e vê o que está acontecendo em casa."],
@@ -2708,6 +3038,8 @@
         pegar("avisosLigados").classList.toggle("escondido", !d.topico);
         pegar("avisosDesligados").classList.toggle("escondido", !!d.topico);
         pegar("topicoAvisos").textContent = d.topico;
+        pegar("silencioLigado").checked = !!d.silencio;
+        if (d.silencio) { pegar("silencioDe").value = d.silencio.de; pegar("silencioAte").value = d.silencio.ate; }
       } catch (erro) { pegar("avisoCelular").textContent = erro.message; }
     }
     pegar("btnLigarAvisos").addEventListener("click", async function () {
@@ -2780,23 +3112,6 @@
       });
       pegar("blocoFavoritos").classList.toggle("escondido", n === 0);
     }
-
-    // ---------- Controle da TV pelo teclado ----------
-    const TECLAS_TV = {
-      ArrowUp: "DPAD_UP", ArrowDown: "DPAD_DOWN", ArrowLeft: "DPAD_LEFT", ArrowRight: "DPAD_RIGHT",
-      Enter: "DPAD_CENTER", Backspace: "BACK", Escape: "BACK", h: "HOME", H: "HOME",
-      "+": "VOLUME_UP", "=": "VOLUME_UP", "-": "VOLUME_DOWN", m: "MUTE", M: "MUTE", " ": "MEDIA_PLAY_PAUSE"
-    };
-    document.addEventListener("keydown", function (e) {
-      if (pegar("secControle").classList.contains("escondido") || !atual) return;
-      if (e.ctrlKey || e.altKey || e.metaKey) return;
-      const alvo = e.target;
-      if (alvo && (alvo.tagName === "INPUT" || alvo.tagName === "TEXTAREA" || alvo.tagName === "SELECT" || alvo.isContentEditable)) return;
-      const cmd = TECLAS_TV[e.key];
-      if (!cmd) return;
-      e.preventDefault();
-      enviar(cmd);
-    });
 
     // ---------- Rotinas ----------
     async function carregarRotinas() {
@@ -2955,7 +3270,7 @@
           caixa.appendChild(n);
         });
         pegar("infoInternet").textContent = "O servidor principal da casa mede sozinho a cada " + d.intervalo_h + " horas." +
-          (ult ? " Último teste: " + tempoAtras(ult.t) + " por " + ult.servidor + "." : "");
+          (ult ? " Último teste: " + tempoAtras(ult.t) + (ult.servidor ? " por " + ult.servidor : "") + "." : "");
         desenharGrafico(itens);
         pegar("avisoInternet").textContent = d.testando ? "Testando... (uns 20 segundos)" : d.erro;
         pegar("btnTestarInternet").disabled = d.testando;

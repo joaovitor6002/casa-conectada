@@ -53,6 +53,14 @@
 - Status de cada servidor: CPU, memória e temperaturas.
 - Adicionar um computador novo à casa com um **código de 6 números**.
 
+**No dia a dia**
+- 📝 **Mural da casa**: recados da família no Início, com fixar e "mostrar na TV".
+- 🌤️ Clima da cidade e um resumo da casa (internet, quedas, quem está em casa, anúncios bloqueados) logo no Início.
+- ⏲️ **Timer**: "desliga a TV em 30 minutos".
+- 🌐 Registro das **quedas da internet** (bom pra reclamar com o provedor) e aviso de internet lenta.
+- 🔎 Busca rápida com **Ctrl+K** (ou `/`): aparelhos, cenas e telas.
+- 🌙 Não perturbe nos avisos do celular (alertas importantes continuam chegando).
+
 **Outros**
 - 🔔 Notificações no site e **no celular com o site fechado** (pelo app ntfy).
 - 📱 Instala como app e funciona **fora de casa** por um túnel seguro do Cloudflare (opcional).
@@ -111,6 +119,8 @@ Notebook antigo (Windows 7) ── mesmo servidor, recebe as versões novas sozi
 3. Ligue o servidor: `python servidor/servidor.py`. Na primeira vez, ele pede para criar o login de administrador.
 4. Abra `http://localhost:5000` no PC, ou o endereço que aparece no terminal nos celulares do mesmo Wi-Fi.
 5. Na TV: ative as Opções do desenvolvedor, ligue a **depuração (ADB)** e aceite a permissão na primeira conexão.
+
+**Placa Linux (Orange Pi, Raspberry Pi) ou mini PC com Debian/Ubuntu:** `git clone` este repositório e rode `sudo bash casa-conectada/linux/instalar.sh`. Ele instala tudo, cria o login e deixa o servidor ligando sozinho com a placa (systemd).
 
 **Windows 7:** `python win7/montar_pacote.py` gera um `.zip` com Python 3.8 portátil, Flask e ADB. No notebook, é só extrair e rodar o `INSTALAR.bat`.
 

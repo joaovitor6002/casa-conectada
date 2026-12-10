@@ -1664,8 +1664,16 @@ def mostrar_mensagem(aparelho, texto):
     t = texto_mensagem(texto)
     if not t:
         return False, "Mensagem vazia", 400
-    if aparelho.get("tipo") == "tv":  # TV: tela cheia pelo Chromecast da própria TV (some sozinha)
-        ok, erro = mensagem_por_cast(aparelho["ip"], t)
+    if aparelho.get("tipo") == "tv":
+        # 1º: app "Notifications for Android TV" (aviso por cima do vídeo, sem atrapalhar)
+        ok, erro = mensagem_por_app_tv(aparelho["ip"], t)
+        if ok:
+            return True, "", 200
+        # 2º: tela cheia pelo Chromecast da TV, pausando antes e voltando pro app depois
+        app_antes = app_em_primeiro_plano(aparelho)
+        if app_antes:
+            adb_executar(aparelho, ["shell", "input keyevent 127"])  # pausa o vídeo
+        ok, erro = mensagem_por_cast(aparelho["ip"], t, voltar_para=app_antes)
         if ok:
             return True, "", 200
         print("Mensagem por Chromecast falhou, tentando notificação:", erro)
@@ -5890,8 +5898,37 @@ def imagem_tvmsg(token):
     return app.response_class(dados, mimetype=tipo)
 
 
-def mensagem_por_cast(ip, texto, segundos=15):
-    """Mostra a mensagem em tela cheia na TV e fecha sozinha. Devolve (ok, erro)."""
+def mensagem_por_app_tv(ip, texto, segundos=10):
+    """App grátis "Notifications for Android TV" (Play Store): aviso por cima do vídeo, sem tirar do app.
+    Ele recebe na porta 7676. Devolve (ok, erro)."""
+    limite = "----casa" + secrets.token_hex(8)
+    campos = {"msg": texto, "title": "Casa Conectada", "duration": str(segundos), "position": "2",
+              "fontsize": "2", "transparency": "1", "color": "#1D2D50", "interrupt": "false"}
+    corpo = b""
+    for nome, valor in campos.items():
+        corpo += (f"--{limite}\r\nContent-Disposition: form-data; name=\"{nome}\"\r\n\r\n{valor}\r\n").encode("utf-8")
+    icone = (PASTA_SITE / "icone-192.png").read_bytes() if (PASTA_SITE / "icone-192.png").exists() else b""
+    corpo += (f"--{limite}\r\nContent-Disposition: form-data; name=\"filename\"; filename=\"image\"\r\n"
+              "Content-Type: application/octet-stream\r\n\r\n").encode() + icone + f"\r\n--{limite}--\r\n".encode()
+    try:
+        pedido = urllib.request.Request(f"http://{ip}:7676/", data=corpo, method="POST",
+                                        headers={"Content-Type": f"multipart/form-data; boundary={limite}"})
+        with urllib.request.urlopen(pedido, timeout=3) as r:
+            r.read()
+        return True, ""
+    except (OSError, ValueError) as erro:
+        return False, str(erro)
+
+
+def app_em_primeiro_plano(aparelho):
+    """pacote/atividade que está na tela (pra voltar pra ele depois)."""
+    ok, saida, _ = adb_executar(aparelho, ["shell", "dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -1"])
+    achado = re.search(r"([a-zA-Z0-9_.]+)/([a-zA-Z0-9_.$]+)", saida or "") if ok else None
+    return achado.group(1) if achado else ""
+
+
+def mensagem_por_cast(ip, texto, segundos=10, voltar_para=""):
+    """Mostra a mensagem em tela cheia na TV, fecha sozinha e volta pro app de antes. Devolve (ok, erro)."""
     url = f"http://{ip_da_rede()}:{PORTA}/tvmsg/" + serializador_tvmsg.dumps({"t": texto})
     tipo = imagem_da_mensagem(texto)[1]
     contexto = ssl.create_default_context()
@@ -5941,7 +5978,9 @@ def mensagem_por_cast(ip, texto, segundos=15):
                 except socket.timeout:
                     mandar("receiver-0", NS_BATIDA, {"type": "PING"})
             mandar("receiver-0", NS_RECEPTOR, {"type": "STOP", "requestId": 3, "sessionId": sessao})
-            time.sleep(1)
+            time.sleep(1.5)
+            if voltar_para:  # reabre o app que estava na tela (YouTube etc.)
+                adb_executar({"ip": ip}, ["shell", f"monkey -p {voltar_para} -c android.intent.category.LAUNCHER 1"])
         except (OSError, ValueError, struct.error):
             pass
         finally:

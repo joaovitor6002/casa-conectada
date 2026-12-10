@@ -392,6 +392,9 @@
     .paleta .op small { color: #8794B8; margin-left: auto; }
     .paleta .op.ativa { background: #2A3B66; color: #fff; }
     .botao-busca { background: #1A2747; color: #AEB9D6; border: 1px solid #22325A; padding: 7px 12px; font-size: 13px; }
+    .tela-viva { position: relative; margin-top: 12px; background: #000; border-radius: 12px; overflow: hidden; }
+    .tela-viva img { width: 100%; display: block; cursor: crosshair; user-select: none; -webkit-user-drag: none; }
+    .tela-viva .info-viva { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 999px; }
   </style>
 </head>
 <body>
@@ -586,6 +589,15 @@
               <button id="btnAtualizarCelular" class="cinza">↻ Atualizar</button>
             </div>
             <img id="printTela" class="print-tela escondido" alt="Print da tela">
+          </div>
+          <div class="painel so-admin">
+            <h3>🖥️ Ver e mexer na tela</h3>
+            <p class="detalhe" style="margin-bottom:10px">Mostra a tela aqui quase ao vivo (1 a 3 imagens por segundo). Clique na imagem pra tocar, arraste pra rolar e use os botões ou o teclado pra navegar. Vídeo protegido (Netflix, Prime) aparece preto.</p>
+            <button id="btnTelaViva">▶ Ver a tela ao vivo</button>
+            <div class="tela-viva escondido" id="caixaTelaViva">
+              <img id="imgTelaViva" alt="Tela do aparelho">
+              <span class="info-viva" id="infoTelaViva">conectando...</span>
+            </div>
           </div>
           <div class="linha-botoes so-tv" style="margin-bottom:12px">
             <button id="btnLigarTV">⏻ Ligar</button>
@@ -1783,6 +1795,7 @@
       contarUso("d:" + a.id);
       setTimeout(desenharTimer, 0);
       setTimeout(statusAppAvisos, 0);
+      if (telaViva.ligada && telaViva.aparelho !== a.id) pararTelaViva();
       const celular = a.tipo === "celular";
       document.body.classList.toggle("modo-celular", celular);
       document.body.classList.toggle("modo-tv", !celular);
@@ -2731,6 +2744,68 @@
     }
 
 
+
+
+    // ---------- Ver e mexer na tela (quase ao vivo) ----------
+    let telaViva = { ligada: false, aparelho: null };
+    async function quadroTelaViva() {
+      const img = pegar("imgTelaViva");
+      while (telaViva.ligada && atual && telaViva.aparelho === atual.id && !pegar("secControle").classList.contains("escondido")) {
+        const inicio = Date.now();
+        try {
+          const r = await fetch(enderecoServidor + "/api/dispositivos/" + encodeURIComponent(atual.id) + "/tela?ao_vivo=1",
+            { headers: { Authorization: "Bearer " + token } });
+          if (!r.ok) { let e = {}; try { e = await r.json(); } catch (x) { /* */ } throw new Error(e.erro || "Erro " + r.status); }
+          const url = URL.createObjectURL(await r.blob());
+          const velho = img.src;
+          img.src = url;
+          if (velho.indexOf("blob:") === 0) setTimeout(function () { URL.revokeObjectURL(velho); }, 2000);
+          pegar("infoTelaViva").textContent = "● ao vivo · " + ((Date.now() - inicio) / 1000).toFixed(1) + " s por imagem";
+        } catch (erro) {
+          pegar("infoTelaViva").textContent = erro.message;
+          await new Promise(function (ok) { setTimeout(ok, 2000); });
+        }
+        await new Promise(function (ok) { setTimeout(ok, 150); });
+      }
+      pararTelaViva();
+    }
+    function pararTelaViva() {
+      telaViva.ligada = false;
+      pegar("btnTelaViva").textContent = "▶ Ver a tela ao vivo";
+      pegar("caixaTelaViva").classList.add("escondido");
+    }
+    pegar("btnTelaViva").addEventListener("click", function () {
+      if (telaViva.ligada) { pararTelaViva(); return; }
+      if (!atual) return;
+      telaViva = { ligada: true, aparelho: atual.id };
+      pegar("btnTelaViva").textContent = "⏹ Parar";
+      pegar("caixaTelaViva").classList.remove("escondido");
+      pegar("infoTelaViva").textContent = "conectando...";
+      quadroTelaViva();
+    });
+    (function toquesNaTela() {
+      const img = pegar("imgTelaViva");
+      let inicio = null;
+      const posicao = function (e) {
+        const r = img.getBoundingClientRect();
+        const p = e.changedTouches ? e.changedTouches[0] : e;
+        return { x: (p.clientX - r.left) / r.width, y: (p.clientY - r.top) / r.height, px: p.clientX, py: p.clientY };
+      };
+      const comecar = function (e) { inicio = posicao(e); e.preventDefault(); };
+      const terminar = async function (e) {
+        if (!inicio || !atual) return;
+        const fim = posicao(e);
+        const arrastou = Math.hypot(fim.px - inicio.px, fim.py - inicio.py) > 20;
+        const corpo = arrastou ? { tipo: "arrastar", x1: inicio.x, y1: inicio.y, x2: fim.x, y2: fim.y } : { x: fim.x, y: fim.y };
+        inicio = null;
+        try { await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/toque", corpo); }
+        catch (erro) { pegar("infoTelaViva").textContent = erro.message; }
+      };
+      img.addEventListener("mousedown", comecar);
+      img.addEventListener("mouseup", terminar);
+      img.addEventListener("touchstart", comecar, { passive: false });
+      img.addEventListener("touchend", terminar);
+    })();
 
     // ---------- App de avisos na TV ----------
     async function statusAppAvisos() {

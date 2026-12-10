@@ -3423,8 +3423,63 @@ def tela_do_aparelho(id_disp):
         return jsonify({"erro": "O aparelho demorou para responder"}), 504
     if r.returncode != 0 or not r.stdout.startswith(b"\x89PNG"):
         return jsonify({"erro": "Não consegui tirar o print (a tela está ligada?)"}), 502
-    registrar("site", request.usuario, f"Viu a tela de {aparelho['nome']}", True)
-    return app.response_class(r.stdout, mimetype="image/png", headers={"Cache-Control": "no-store"})
+    ao_vivo = request.args.get("ao_vivo") == "1"
+    if not ao_vivo or aparelho["id"] not in tela_vista_em:
+        registrar("site", request.usuario, f"Viu a tela de {aparelho['nome']}" + (" (ao vivo)" if ao_vivo else ""), True)
+    tela_vista_em[aparelho["id"]] = time.time()
+    dados, tipo = r.stdout, "image/png"
+    try:  # ao vivo: JPEG menor = bem mais rápido
+        from PIL import Image
+        img = Image.open(io.BytesIO(r.stdout)).convert("RGB")
+        tamanhos_tela[aparelho["id"]] = img.size
+        if ao_vivo:
+            img.thumbnail((1280, 1280))
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=70)
+            dados, tipo = buf.getvalue(), "image/jpeg"
+    except Exception:
+        pass
+    return app.response_class(dados, mimetype=tipo, headers={"Cache-Control": "no-store"})
+
+
+tela_vista_em = {}
+tamanhos_tela = {}
+
+
+@app.route("/api/dispositivos/<id_disp>/toque", methods=["POST"])
+@exige_admin
+def tocar_na_tela(id_disp):
+    """Toque ou arrasto na tela (posições de 0 a 1, relativas à imagem da tela ao vivo)."""
+    aparelho = achar_dispositivo(id_disp)
+    if aparelho is None:
+        return jsonify({"erro": "dispositivo não cadastrado"}), 404
+    d = request.get_json(silent=True) or {}
+    tam = tamanhos_tela.get(aparelho["id"])
+    if not tam:
+        ok, saida, codigo = adb_executar(aparelho, ["shell", "wm size"])
+        achado = re.findall(r"(\d+)x(\d+)", saida or "")
+        if not ok or not achado:
+            return jsonify({"erro": "Não consegui saber o tamanho da tela"}), 502
+        tam = tamanhos_tela[aparelho["id"]] = (int(achado[-1][0]), int(achado[-1][1]))
+
+    def ponto(cx, cy):
+        try:
+            return int(max(0, min(1, float(d[cx]))) * (tam[0] - 1)), int(max(0, min(1, float(d[cy]))) * (tam[1] - 1))
+        except (KeyError, TypeError, ValueError):
+            raise ValueError
+    try:
+        if d.get("tipo") == "arrastar":
+            (x1, y1), (x2, y2) = ponto("x1", "y1"), ponto("x2", "y2")
+            comando = f"input swipe {x1} {y1} {x2} {y2} 250"
+        else:
+            x, y = ponto("x", "y")
+            comando = f"input tap {x} {y}"
+    except ValueError:
+        return jsonify({"erro": "posição inválida"}), 400
+    ok, saida, codigo = adb_executar(aparelho, ["shell", comando])
+    if not ok:
+        return jsonify({"erro": saida or "O aparelho não respondeu"}), codigo
+    return jsonify({"ok": True})
 
 
 @app.route("/api/dispositivos/<id_disp>/app/acao", methods=["POST"])
@@ -6018,8 +6073,19 @@ def rota_app_avisos(id_disp):
     if not ARQ_APK_AVISOS.exists():
         return jsonify({"erro": "Falta o arquivo tv-avisos.apk na pasta do site."}), 500
     ok, saida, codigo = adb_executar(aparelho, ["install", "-r", str(ARQ_APK_AVISOS)], limite=120)
+    if (not ok or "Success" not in (saida or "")) and "enough space" in (saida or ""):
+        # memória da TV cheia: limpa o cache dos apps (não apaga nada seu) e tenta de novo
+        adb_executar(aparelho, ["shell", "pm trim-caches 64G"], limite=60)
+        ok, saida, codigo = adb_executar(aparelho, ["install", "-r", str(ARQ_APK_AVISOS)], limite=120)
+        if not ok or "Success" not in (saida or ""):
+            _, livre, _ = adb_executar(aparelho, ["shell", "df -h /data | tail -1"])
+            return jsonify({"erro": "A memória da TV está cheia (" + " ".join((livre or "").split()[1:5]) + ", tamanho/usado/livre/%). "
+                            "Limpei o cache dos apps e mesmo assim não coube. Desinstale algum app que não usa na TV "
+                            "(Configurações → Apps) e tente de novo."}), 507
     if not ok or "Success" not in (saida or ""):
-        return jsonify({"erro": "A TV não deixou instalar: " + ((saida or "").strip()[-200:] or "sem resposta")
+        linhas = [l.strip() for l in (saida or "").splitlines() if l.strip() and not l.strip().startswith("at ")]
+        print("Instalar app de avisos falhou:", saida)
+        return jsonify({"erro": "A TV não deixou instalar: " + (" | ".join(linhas)[:400] or "sem resposta")
                         + ". Se apareceu uma pergunta na TV (Play Protect), aceite e tente de novo."}), 502
     adb_executar(aparelho, ["shell", f"appops set {PACOTE_AVISOS_TV} SYSTEM_ALERT_WINDOW allow"])
     adb_executar(aparelho, ["shell", f"am start -n {PACOTE_AVISOS_TV}/.Inicio --es token {token_avisos_tv()}"])

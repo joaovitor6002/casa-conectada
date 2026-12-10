@@ -6075,9 +6075,14 @@ def rota_app_avisos(id_disp):
         return jsonify({"erro": "Falta o arquivo tv-avisos.apk na pasta do site."}), 500
     ok, saida, codigo = adb_executar(aparelho, ["install", "-r", str(ARQ_APK_AVISOS)], limite=120)
     if (not ok or "Success" not in (saida or "")) and "enough space" in (saida or ""):
-        _, livre, _ = adb_executar(aparelho, ["shell", "df -h /data | tail -1"])
-        return jsonify({"erro": "A memória da TV está cheia (" + " ".join((livre or "").split()[1:5]) + ", tamanho/usado/livre/%). "
-                        "O Android só instala com mais de 500 MB livres. Desinstale algum app que não usa na TV e tente de novo."}), 507
+        # memória da TV cheia: limpa o cache dos apps (só arquivos temporários, nada salvo) e tenta de novo
+        adb_executar(aparelho, ["shell", "pm trim-caches 64G"], limite=60)
+        ok, saida, codigo = adb_executar(aparelho, ["install", "-r", str(ARQ_APK_AVISOS)], limite=120)
+        if not ok or "Success" not in (saida or ""):
+            _, livre, _ = adb_executar(aparelho, ["shell", "df -h /data | tail -1"])
+            return jsonify({"erro": "A memória da TV está cheia (" + " ".join((livre or "").split()[1:5]) + ", tamanho/usado/livre/%). "
+                            "Limpei o cache dos apps e mesmo assim não coube: o Android só instala com mais de 500 MB livres. "
+                            "Desinstale algum app que não usa na TV e tente de novo."}), 507
     if not ok or "Success" not in (saida or ""):
         linhas = [l.strip() for l in (saida or "").splitlines() if l.strip() and not l.strip().startswith("at ")]
         print("Instalar app de avisos falhou:", saida)

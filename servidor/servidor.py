@@ -3495,22 +3495,23 @@ def acao_no_app(id_disp):
         return jsonify({"erro": "nome de app inválido"}), 400
     comandos = {"fechar": ["am", "force-stop", pacote],
                 "bloquear": ["pm", "disable-user", "--user", "0", pacote],
-                "desbloquear": ["pm", "enable", pacote]}
+                "desbloquear": ["pm", "enable", pacote],
+                "desinstalar": ["pm", "uninstall", pacote]}
     if acao not in comandos:
         return jsonify({"erro": "ação desconhecida"}), 400
     if acao != "fechar" and request.papel != "admin":
         return jsonify({"erro": "Só o administrador pode bloquear apps."}), 403
-    if acao == "bloquear":
+    if acao in ("bloquear", "desinstalar"):
         ok, terceiros, codigo = adb_executar(aparelho, ["shell", "pm", "list", "packages", "-3"])
         if not ok:
             return jsonify({"erro": terceiros}), codigo
         if f"package:{pacote}" not in terceiros.split():
-            return jsonify({"erro": "Por segurança, só dá pra bloquear apps que foram instalados (não os do sistema)."}), 400
+            return jsonify({"erro": "Por segurança, só dá pra bloquear ou desinstalar apps que foram instalados (não os do sistema)."}), 400
     ok, saida, codigo = adb_executar(aparelho, ["shell"] + comandos[acao])
     if not ok or "Exception" in saida or "Error" in saida:
         return jsonify({"erro": (saida or "O celular recusou").strip()[:200]}), codigo if not ok else 502
     cache_apps.pop(aparelho["id"], None)
-    nomes = {"fechar": "Fechou", "bloquear": "Bloqueou", "desbloquear": "Desbloqueou"}
+    nomes = {"fechar": "Fechou", "bloquear": "Bloqueou", "desbloquear": "Desbloqueou", "desinstalar": "Desinstalou"}
     registrar("site", request.usuario, f"{nomes[acao]} {rotulo_app(pacote)} em {aparelho['nome']}", True)
     return jsonify({"ok": True})
 
@@ -6074,14 +6075,9 @@ def rota_app_avisos(id_disp):
         return jsonify({"erro": "Falta o arquivo tv-avisos.apk na pasta do site."}), 500
     ok, saida, codigo = adb_executar(aparelho, ["install", "-r", str(ARQ_APK_AVISOS)], limite=120)
     if (not ok or "Success" not in (saida or "")) and "enough space" in (saida or ""):
-        # memória da TV cheia: limpa o cache dos apps (não apaga nada seu) e tenta de novo
-        adb_executar(aparelho, ["shell", "pm trim-caches 64G"], limite=60)
-        ok, saida, codigo = adb_executar(aparelho, ["install", "-r", str(ARQ_APK_AVISOS)], limite=120)
-        if not ok or "Success" not in (saida or ""):
-            _, livre, _ = adb_executar(aparelho, ["shell", "df -h /data | tail -1"])
-            return jsonify({"erro": "A memória da TV está cheia (" + " ".join((livre or "").split()[1:5]) + ", tamanho/usado/livre/%). "
-                            "Limpei o cache dos apps e mesmo assim não coube. Desinstale algum app que não usa na TV "
-                            "(Configurações → Apps) e tente de novo."}), 507
+        _, livre, _ = adb_executar(aparelho, ["shell", "df -h /data | tail -1"])
+        return jsonify({"erro": "A memória da TV está cheia (" + " ".join((livre or "").split()[1:5]) + ", tamanho/usado/livre/%). "
+                        "O Android só instala com mais de 500 MB livres. Desinstale algum app que não usa na TV e tente de novo."}), 507
     if not ok or "Success" not in (saida or ""):
         linhas = [l.strip() for l in (saida or "").splitlines() if l.strip() and not l.strip().startswith("at ")]
         print("Instalar app de avisos falhou:", saida)

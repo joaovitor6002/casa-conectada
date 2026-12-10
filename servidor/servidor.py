@@ -1664,6 +1664,11 @@ def mostrar_mensagem(aparelho, texto):
     t = texto_mensagem(texto)
     if not t:
         return False, "Mensagem vazia", 400
+    if aparelho.get("tipo") == "tv":  # TV: tela cheia pelo Chromecast da própria TV (some sozinha)
+        ok, erro = mensagem_por_cast(aparelho["ip"], t)
+        if ok:
+            return True, "", 200
+        print("Mensagem por Chromecast falhou, tentando notificação:", erro)
     comando = f"cmd notification post -S bigtext -t 'Casa Conectada' casa_conectada '{t}'"
     ok, saida, status_http = adb_executar(aparelho, ["shell", comando])
     return ok, ("" if ok else saida), status_http
@@ -5756,6 +5761,196 @@ def salvar_silencio():
             usuarios[request.usuario].pop("silencio", None)
         salvar_usuarios(usuarios)
     return jsonify({"ok": True})
+
+
+# ---------- Mensagem na TV em tela cheia (Chromecast embutido da TV) ----------
+# Android TV não mostra notificação comum por cima do que está passando. Então a mensagem vira uma
+# imagem e é "transmitida" pro Chromecast da própria TV (app padrão de mídia), some sozinha depois.
+NS_CONEXAO = "urn:x-cast:com.google.cast.tp.connection"
+NS_BATIDA = "urn:x-cast:com.google.cast.tp.heartbeat"
+NS_RECEPTOR = "urn:x-cast:com.google.cast.receiver"
+NS_MIDIA = "urn:x-cast:com.google.cast.media"
+APP_MIDIA_PADRAO = "CC1AD845"
+serializador_tvmsg = URLSafeTimedSerializer(_segredo, salt="casa-tvmsg")
+
+
+def _varint(n):
+    saida = b""
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        saida += bytes([b | (0x80 if n else 0)])
+        if not n:
+            return saida
+
+
+def _cast_pacote(origem, destino, ns, carga):
+    def texto(campo, valor):
+        v = valor.encode("utf-8")
+        return _varint(campo << 3 | 2) + _varint(len(v)) + v
+    corpo = (_varint(1 << 3) + _varint(0) + texto(2, origem) + texto(3, destino) + texto(4, ns)
+             + _varint(5 << 3) + _varint(0) + texto(6, json.dumps(carga)))
+    return struct.pack(">I", len(corpo)) + corpo
+
+
+def _cast_ler(sock):
+    tam = struct.unpack(">I", _receber_tudo(sock, 4))[0]
+    corpo = _receber_tudo(sock, tam)
+    campos, i = {}, 0
+    while i < len(corpo):
+        chave, desloc = 0, 0
+        while True:
+            b = corpo[i]
+            i += 1
+            chave |= (b & 0x7F) << desloc
+            desloc += 7
+            if not b & 0x80:
+                break
+        num, tipo = chave >> 3, chave & 7
+        valor, desloc = 0, 0
+        while True:
+            b = corpo[i]
+            i += 1
+            valor |= (b & 0x7F) << desloc
+            desloc += 7
+            if not b & 0x80:
+                break
+        if tipo == 2:
+            campos[num] = corpo[i:i + valor]
+            i += valor
+        else:
+            campos[num] = valor
+    ns = campos.get(4, b"").decode("utf-8", "replace")
+    try:
+        return ns, json.loads(campos.get(6, b"{}").decode("utf-8", "replace"))
+    except ValueError:
+        return ns, {}
+
+
+def imagem_da_mensagem(texto):
+    """PNG 1280x720 com a mensagem (se tiver Pillow); senão SVG. Devolve (bytes, tipo)."""
+    texto = re.sub(r"[^\u0000-\u024F\u2010-\u2027]", "", texto).strip() or "Casa Conectada"  # sem emoji (vira quadrado)
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+        img = Image.new("RGB", (1280, 720), (11, 20, 48))
+        d = ImageDraw.Draw(img)
+        fontes = ["C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/arialbd.ttf",
+                  "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
+        caminho = next((f for f in fontes if Path(f).exists()), None)
+
+        def fonte(t):
+            return ImageFont.truetype(caminho, t) if caminho else ImageFont.load_default()
+        d.rounded_rectangle((60, 60, 1220, 660), 40, fill=(29, 45, 80), outline=(255, 210, 63), width=6)
+        d.text((640, 150), "Casa Conectada", font=fonte(44), fill=(255, 210, 63), anchor="mm")
+        tamanho = 72 if len(texto) < 40 else 56 if len(texto) < 90 else 44
+        linhas, linha = [], ""
+        for palavra in texto.split():
+            teste = (linha + " " + palavra).strip()
+            if d.textlength(teste, font=fonte(tamanho)) > 1040 and linha:
+                linhas.append(linha)
+                linha = palavra
+            else:
+                linha = teste
+        linhas.append(linha)
+        y = 380 - (len(linhas) - 1) * tamanho * 0.6
+        for l in linhas[:6]:
+            d.text((640, y), l, font=fonte(tamanho), fill=(255, 255, 255), anchor="mm")
+            y += tamanho * 1.2
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+        return buf.getvalue(), "image/png"
+    except Exception:  # sem Pillow: SVG (o Chromecast desenha também)
+        from html import escape
+        palavras, linhas, linha = texto.split(), [], ""
+        for p in palavras:
+            if len(linha) + len(p) > 28 and linha:
+                linhas.append(linha)
+                linha = p
+            else:
+                linha = (linha + " " + p).strip()
+        linhas.append(linha)
+        y0 = 380 - (len(linhas) - 1) * 40
+        textos = "".join(f'<text x="640" y="{y0 + n * 80}" font-size="64" fill="#fff" text-anchor="middle" '
+                         f'font-family="sans-serif" font-weight="bold">{escape(l)}</text>' for n, l in enumerate(linhas[:6]))
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">'
+               '<rect width="1280" height="720" fill="#0B1430"/>'
+               '<rect x="60" y="60" width="1160" height="600" rx="40" fill="#1D2D50" stroke="#FFD23F" stroke-width="6"/>'
+               '<text x="640" y="165" font-size="44" fill="#FFD23F" text-anchor="middle" font-family="sans-serif" '
+               f'font-weight="bold">Casa Conectada</text>{textos}</svg>')
+        return svg.encode("utf-8"), "image/svg+xml"
+
+
+@app.route("/tvmsg/<token>")
+def imagem_tvmsg(token):
+    try:
+        texto = serializador_tvmsg.loads(token, max_age=300).get("t", "")
+    except (BadSignature, SignatureExpired):
+        return jsonify({"erro": "link expirado"}), 403
+    dados, tipo = imagem_da_mensagem(texto)
+    return app.response_class(dados, mimetype=tipo)
+
+
+def mensagem_por_cast(ip, texto, segundos=15):
+    """Mostra a mensagem em tela cheia na TV e fecha sozinha. Devolve (ok, erro)."""
+    url = f"http://{ip_da_rede()}:{PORTA}/tvmsg/" + serializador_tvmsg.dumps({"t": texto})
+    tipo = imagem_da_mensagem(texto)[1]
+    contexto = ssl.create_default_context()
+    contexto.check_hostname = False
+    contexto.verify_mode = ssl.CERT_NONE  # o Chromecast da TV usa certificado próprio (só dentro de casa)
+    try:
+        bruto = socket.create_connection((ip, 8009), timeout=4)
+        s = contexto.wrap_socket(bruto)
+    except OSError:
+        return False, "A TV não aceitou a transmissão (Chromecast desligado?)"
+    s.settimeout(8)
+
+    def mandar(destino, ns, carga):
+        s.sendall(_cast_pacote("sender-0", destino, ns, carga))
+
+    try:
+        mandar("receiver-0", NS_CONEXAO, {"type": "CONNECT"})
+        mandar("receiver-0", NS_RECEPTOR, {"type": "LAUNCH", "appId": APP_MIDIA_PADRAO, "requestId": 1})
+        transporte, sessao, fim = None, None, time.time() + 15
+        while not transporte and time.time() < fim:
+            ns, d = _cast_ler(s)
+            if ns == NS_BATIDA and d.get("type") == "PING":
+                mandar("receiver-0", NS_BATIDA, {"type": "PONG"})
+            for a in (d.get("status") or {}).get("applications") or []:
+                if a.get("appId") == APP_MIDIA_PADRAO and a.get("transportId"):
+                    transporte, sessao = a["transportId"], a.get("sessionId")
+        if not transporte:
+            s.close()
+            return False, "A TV não abriu o receptor de mídia"
+        mandar(transporte, NS_CONEXAO, {"type": "CONNECT"})
+        mandar(transporte, NS_MIDIA, {"type": "LOAD", "requestId": 2, "autoplay": True,
+                                      "media": {"contentId": url, "contentType": tipo, "streamType": "NONE",
+                                                "metadata": {"metadataType": 0, "title": "Casa Conectada"}}})
+    except (OSError, ValueError, struct.error) as erro:
+        s.close()
+        return False, f"Falhou ao transmitir: {erro}"
+
+    def esperar_e_fechar():
+        fim = time.time() + segundos
+        try:
+            s.settimeout(3)
+            while time.time() < fim:
+                try:
+                    ns, d = _cast_ler(s)
+                    if ns == NS_BATIDA and d.get("type") == "PING":
+                        mandar("receiver-0", NS_BATIDA, {"type": "PONG"})
+                except socket.timeout:
+                    mandar("receiver-0", NS_BATIDA, {"type": "PING"})
+            mandar("receiver-0", NS_RECEPTOR, {"type": "STOP", "requestId": 3, "sessionId": sessao})
+            time.sleep(1)
+        except (OSError, ValueError, struct.error):
+            pass
+        finally:
+            try:
+                s.close()
+            except OSError:
+                pass
+    threading.Thread(target=esperar_e_fechar, daemon=True).start()
+    return True, ""
 
 
 def ip_da_rede():

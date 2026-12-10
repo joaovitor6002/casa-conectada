@@ -1373,7 +1373,8 @@ def identificar_aparelho(alvo):
         mudou = False
         dono = next((d for d in lista if info["serial"] and d.get("serial") == info["serial"]), None)
         if dono is None:
-            dono = next((d for d in lista if d.get("ip") == ip and not d.get("serial")), None)
+            dono = next((d for d in lista if d.get("ip") == ip and not d.get("serial")
+                         and d.get("tipo") not in ("servidor", "notebook")), None)  # um PC nunca vira TV
             if dono is not None and info["serial"]:
                 dono["serial"] = info["serial"]
                 mudou = True
@@ -1437,7 +1438,7 @@ def procurar_tvs():
                 e["como"] = "mac" if dono else ""
             if dono is None:
                 # Só confia no IP se o aparelho cadastrado não tiver outro número de série
-                dono = next((d for d in lista if d.get("ip") == e["ip"]
+                dono = next((d for d in lista if d.get("ip") == e["ip"] and d.get("tipo") not in ("servidor", "notebook")
                              and (not d.get("serial") or not e["serial"] or d.get("serial") == e["serial"])), None)
                 if dono:
                     e["como"] = "ip"
@@ -1900,7 +1901,8 @@ def rota_identificar_tv():
     ip = str((request.get_json(silent=True) or {}).get("ip", ""))
     if ip not in ultima_busca:
         return jsonify({"erro": "Esse IP não apareceu na última busca. Procure de novo."}), 400
-    ok, saida, codigo = adb_executar({"ip": ip}, ["shell", "input keyevent 24; sleep 1; input keyevent 25"])
+    # sobe e desce o volume 3 vezes (a barra de volume aparece bem na tela) e mostra o aviso
+    ok, saida, codigo = adb_executar({"ip": ip}, ["shell", "for i in 1 2 3; do input keyevent 24; sleep 0.4; input keyevent 25; sleep 0.4; done"])
     if not ok:
         return jsonify({"erro": saida or "A TV não respondeu"}), codigo
     mostrar_mensagem({"ip": ip}, f"Sou eu! Esta TV está no IP {ip}")
@@ -5378,7 +5380,8 @@ def conflitos_de_ip(lista):
     eu = ip_da_rede()
     contagem = {}
     for d in lista:
-        contagem[d.get("ip")] = contagem.get(d.get("ip"), 0) + 1
+        if d.get("tipo") not in ("servidor", "notebook"):
+            contagem[d.get("ip")] = contagem.get(d.get("ip"), 0) + 1
     avisos = {}
     for d in lista:
         if d.get("tipo") in ("servidor", "notebook"):

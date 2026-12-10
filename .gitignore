@@ -39,3 +39,5 @@ win7/CasaConectada-Win7/
 iniciar-casa-conectada.bat
 cloudflared.exe
 lista_anuncios.txt
+*.jks
+tv-app/out/

@@ -1667,6 +1667,12 @@ def mostrar_mensagem(aparelho, texto):
     if aparelho.get("tipo") == "tv":
         # 1º: app "Notifications for Android TV" (aviso por cima do vídeo, sem atrapalhar)
         ok, erro = mensagem_por_app_tv(aparelho["ip"], t)
+        if not ok and "Connection refused" in erro or (not ok and "10061" in erro):  # app instalado mas parado
+            okp, saida, _ = adb_executar(aparelho, ["shell", f"pm list packages {PACOTE_AVISOS_TV}"])
+            if okp and PACOTE_AVISOS_TV in (saida or ""):
+                adb_executar(aparelho, ["shell", f"am start -n {PACOTE_AVISOS_TV}/.Inicio --es token {token_avisos_tv()}"])
+                time.sleep(2)
+                ok, erro = mensagem_por_app_tv(aparelho["ip"], t)
         if ok:
             return True, "", 200
         # 2º: tela cheia pelo Chromecast da TV, pausando antes e voltando pro app depois
@@ -5898,24 +5904,26 @@ def imagem_tvmsg(token):
     return app.response_class(dados, mimetype=tipo)
 
 
+PACOTE_AVISOS_TV = "br.casaconectada.avisos"
+ARQ_APK_AVISOS = PASTA_SITE / "tv-avisos.apk"
+
+
+def token_avisos_tv():
+    return hmac.new(_segredo.encode(), b"casa-tv-avisos", hashlib.sha256).hexdigest()[:32]
+
+
 def mensagem_por_app_tv(ip, texto, segundos=10):
-    """App grátis "Notifications for Android TV" (Play Store): aviso por cima do vídeo, sem tirar do app.
-    Ele recebe na porta 7676. Devolve (ok, erro)."""
-    limite = "----casa" + secrets.token_hex(8)
-    campos = {"msg": texto, "title": "Casa Conectada", "duration": str(segundos), "position": "2",
-              "fontsize": "2", "transparency": "1", "color": "#1D2D50", "interrupt": "false"}
-    corpo = b""
-    for nome, valor in campos.items():
-        corpo += (f"--{limite}\r\nContent-Disposition: form-data; name=\"{nome}\"\r\n\r\n{valor}\r\n").encode("utf-8")
-    icone = (PASTA_SITE / "icone-192.png").read_bytes() if (PASTA_SITE / "icone-192.png").exists() else b""
-    corpo += (f"--{limite}\r\nContent-Disposition: form-data; name=\"filename\"; filename=\"image\"\r\n"
-              "Content-Type: application/octet-stream\r\n\r\n").encode() + icone + f"\r\n--{limite}--\r\n".encode()
+    """App "Casa Conectada Avisos" na TV (porta 7979): cartão no canto, por cima do vídeo. Devolve (ok, erro)."""
+    corpo = json.dumps({"token": token_avisos_tv(), "titulo": "Casa Conectada", "mensagem": texto,
+                        "segundos": segundos}).encode("ascii")  # ensure_ascii: tamanho em bytes = em letras
     try:
-        pedido = urllib.request.Request(f"http://{ip}:7676/", data=corpo, method="POST",
-                                        headers={"Content-Type": f"multipart/form-data; boundary={limite}"})
+        pedido = urllib.request.Request(f"http://{ip}:7979/aviso", data=corpo, method="POST",
+                                        headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(pedido, timeout=3) as r:
             r.read()
         return True, ""
+    except urllib.error.HTTPError as erro:
+        return False, "sem permissão de aparecer por cima" if erro.code == 409 else f"o app recusou ({erro.code})"
     except (OSError, ValueError) as erro:
         return False, str(erro)
 
@@ -5992,15 +6000,11 @@ def mensagem_por_cast(ip, texto, segundos=10, voltar_para=""):
     return True, ""
 
 
-# ---------- Instalar o app de avisos na TV (Notifications for Android TV) ----------
-PACOTE_AVISOS_TV = "de.cyberdream.androidtv.notifications.google"
-
-
+# ---------- Instalar o app de avisos na TV (Casa Conectada Avisos, feito pra cá) ----------
 @app.route("/api/dispositivos/<id_disp>/app-avisos", methods=["POST"])
 @exige_admin
 def rota_app_avisos(id_disp):
-    """acao: "status" | "abrir_loja" (abre a página do app na Play Store da TV) | "instalar" (aperta Instalar)
-    | "liberar" (dá a permissão de aparecer por cima e testa)."""
+    """acao: "status" | "instalar" (instala pelo ADB, libera aparecer por cima e testa)."""
     aparelho = next((d for d in listar_dispositivos_salvos() if d.get("id") == id_disp), None)
     if not aparelho or aparelho.get("tipo") != "tv":
         return jsonify({"erro": "TV não encontrada"}), 404
@@ -6009,26 +6013,20 @@ def rota_app_avisos(id_disp):
     if not ok:
         return jsonify({"erro": saida or "A TV não respondeu"}), codigo
     instalado = PACOTE_AVISOS_TV in (saida or "")
-    if acao == "abrir_loja":
-        ok, saida, codigo = adb_executar(aparelho, ["shell", "am start -a android.intent.action.VIEW -d "
-                                                    f"market://details?id={PACOTE_AVISOS_TV}"])
-        if not ok:
-            return jsonify({"erro": saida or "Não consegui abrir a Play Store"}), codigo
-    elif acao == "instalar":
-        adb_executar(aparelho, ["shell", "input keyevent 23"])  # o botão Instalar já vem selecionado
-    elif acao == "liberar":
-        if not instalado:
-            return jsonify({"erro": "O app ainda não está instalado nessa TV.", "instalado": False}), 400
-        adb_executar(aparelho, ["shell", f"appops set {PACOTE_AVISOS_TV} SYSTEM_ALERT_WINDOW allow"])
-        adb_executar(aparelho, ["shell", f"monkey -p {PACOTE_AVISOS_TV} -c android.intent.category.LAUNCHER 1"])
-        time.sleep(4)
-        adb_executar(aparelho, ["shell", "input keyevent 3"])  # volta pro início da TV
-        time.sleep(1)
-        ok_teste, erro = mensagem_por_app_tv(aparelho["ip"], "Pronto! Os avisos da Casa Conectada vão aparecer aqui.")
-        registrar("site", request.usuario, f"App de avisos liberado em {aparelho['nome']}", ok_teste, erro)
-        return jsonify({"ok": True, "instalado": True, "funcionando": ok_teste,
-                        "erro_teste": "" if ok_teste else "O app está instalado, mas ainda não respondeu. Abra ele uma vez na TV e aceite o que ele pedir."})
-    return jsonify({"ok": True, "instalado": instalado})
+    if acao != "instalar":
+        return jsonify({"ok": True, "instalado": instalado})
+    if not ARQ_APK_AVISOS.exists():
+        return jsonify({"erro": "Falta o arquivo tv-avisos.apk na pasta do site."}), 500
+    ok, saida, codigo = adb_executar(aparelho, ["install", "-r", str(ARQ_APK_AVISOS)], limite=120)
+    if not ok or "Success" not in (saida or ""):
+        return jsonify({"erro": "A TV não deixou instalar: " + ((saida or "").strip()[-200:] or "sem resposta")
+                        + ". Se apareceu uma pergunta na TV (Play Protect), aceite e tente de novo."}), 502
+    adb_executar(aparelho, ["shell", f"appops set {PACOTE_AVISOS_TV} SYSTEM_ALERT_WINDOW allow"])
+    adb_executar(aparelho, ["shell", f"am start -n {PACOTE_AVISOS_TV}/.Inicio --es token {token_avisos_tv()}"])
+    time.sleep(3)
+    ok_teste, erro = mensagem_por_app_tv(aparelho["ip"], "Pronto! Os avisos da Casa Conectada vão aparecer aqui no canto.")
+    registrar("site", request.usuario, f"App de avisos instalado em {aparelho['nome']}", ok_teste, erro)
+    return jsonify({"ok": True, "instalado": True, "funcionando": ok_teste, "erro_teste": erro})
 
 
 def ip_da_rede():

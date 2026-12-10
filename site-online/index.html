@@ -665,11 +665,9 @@
           </div>
           <div class="painel so-tv so-admin">
             <h3>📲 Avisos por cima do vídeo</h3>
-            <p class="detalhe" id="statusAppAvisos" style="margin-bottom:10px">Com o app grátis "Notifications for Android TV", as mensagens aparecem no canto da tela sem tirar do vídeo.</p>
+            <p class="detalhe" id="statusAppAvisos" style="margin-bottom:10px">Com o app "Casa Conectada Avisos" na TV, as mensagens aparecem no canto da tela sem tirar do vídeo.</p>
             <div class="linha-botoes">
-              <button class="cinza" data-avisos="abrir_loja">1. Abrir na Play Store da TV</button>
-              <button class="cinza" data-avisos="instalar">2. Apertar Instalar</button>
-              <button data-avisos="liberar">3. Liberar e testar</button>
+              <button data-avisos="instalar" id="btnInstalarAvisos">📲 Instalar nesta TV</button>
             </div>
           </div>
 
@@ -2740,8 +2738,9 @@
       const t = pegar("statusAppAvisos");
       try {
         const r = await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/app-avisos", { acao: "status" });
-        t.textContent = r.instalado ? "✅ App de avisos instalado nessa TV. Se as mensagens ainda tirarem do vídeo, clique em 3." :
-          "Ainda não instalado. Clique em 1, espere a loja abrir na TV, depois em 2 e, quando terminar de instalar, em 3.";
+        t.textContent = r.instalado ? "✅ App de avisos instalado nessa TV. As mensagens já aparecem no canto. (Dá pra reinstalar se der problema.)" :
+          "Ainda não instalado nessa TV. Clique em Instalar (leva uns 20 segundos).";
+        pegar("btnInstalarAvisos").textContent = r.instalado ? "↻ Reinstalar nesta TV" : "📲 Instalar nesta TV";
       } catch (erro) { t.textContent = erro.message; }
     }
     document.querySelectorAll("[data-avisos]").forEach(function (b) {
@@ -2750,12 +2749,11 @@
         const acao = b.getAttribute("data-avisos");
         const t = pegar("statusAppAvisos");
         b.disabled = true;
-        t.textContent = { abrir_loja: "Abrindo a Play Store na TV...", instalar: "Apertando Instalar...", liberar: "Liberando e mandando um teste (uns 10 segundos)..." }[acao];
+        t.textContent = "Instalando na TV e mandando um teste (uns 20 segundos)... se a TV perguntar alguma coisa, aceite.";
         try {
           const r = await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/app-avisos", { acao: acao });
-          if (acao === "abrir_loja") t.textContent = "Olhe a TV: a página do app deve estar aberta. Agora clique em 2 (ou aperte OK no controle da TV).";
-          else if (acao === "instalar") t.textContent = "Mandei apertar Instalar. Espere terminar de baixar na TV e clique em 3.";
-          else t.textContent = r.funcionando ? "🎉 Pronto! Apareceu um aviso no canto da TV? A partir de agora as mensagens vão por ele." : r.erro_teste;
+          t.textContent = r.funcionando ? "🎉 Instalado! Apareceu um aviso no canto da TV? A partir de agora as mensagens vão por ele."
+            : "Instalou, mas o teste não passou: " + (r.erro_teste || "sem resposta") + ". Tente Reinstalar.";
         } catch (erro) { t.textContent = erro.message; }
         b.disabled = false;
       });

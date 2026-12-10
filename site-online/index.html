@@ -661,7 +661,16 @@
               <input id="campoMensagem" placeholder="Ex: O jantar está pronto!" maxlength="150" autocomplete="off">
               <button id="btnMensagem">Mostrar</button>
             </div>
-            <p class="detalhe" style="margin-top:8px">Aparece como aviso (notificação) na tela.</p>
+            <p class="detalhe" style="margin-top:8px">Com o app de avisos, aparece no canto sem tirar do vídeo. Sem ele, aparece em tela cheia por 10 segundos.</p>
+          </div>
+          <div class="painel so-tv so-admin">
+            <h3>📲 Avisos por cima do vídeo</h3>
+            <p class="detalhe" id="statusAppAvisos" style="margin-bottom:10px">Com o app grátis "Notifications for Android TV", as mensagens aparecem no canto da tela sem tirar do vídeo.</p>
+            <div class="linha-botoes">
+              <button class="cinza" data-avisos="abrir_loja">1. Abrir na Play Store da TV</button>
+              <button class="cinza" data-avisos="instalar">2. Apertar Instalar</button>
+              <button data-avisos="liberar">3. Liberar e testar</button>
+            </div>
           </div>
 
           <div class="painel">
@@ -1775,6 +1784,7 @@
       atual = a;
       contarUso("d:" + a.id);
       setTimeout(desenharTimer, 0);
+      setTimeout(statusAppAvisos, 0);
       const celular = a.tipo === "celular";
       document.body.classList.toggle("modo-celular", celular);
       document.body.classList.toggle("modo-tv", !celular);
@@ -2723,6 +2733,33 @@
     }
 
 
+
+    // ---------- App de avisos na TV ----------
+    async function statusAppAvisos() {
+      if (!atual || atual.tipo !== "tv" || meuPapel !== "admin") return;
+      const t = pegar("statusAppAvisos");
+      try {
+        const r = await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/app-avisos", { acao: "status" });
+        t.textContent = r.instalado ? "✅ App de avisos instalado nessa TV. Se as mensagens ainda tirarem do vídeo, clique em 3." :
+          "Ainda não instalado. Clique em 1, espere a loja abrir na TV, depois em 2 e, quando terminar de instalar, em 3.";
+      } catch (erro) { t.textContent = erro.message; }
+    }
+    document.querySelectorAll("[data-avisos]").forEach(function (b) {
+      b.addEventListener("click", async function () {
+        if (!atual) return;
+        const acao = b.getAttribute("data-avisos");
+        const t = pegar("statusAppAvisos");
+        b.disabled = true;
+        t.textContent = { abrir_loja: "Abrindo a Play Store na TV...", instalar: "Apertando Instalar...", liberar: "Liberando e mandando um teste (uns 10 segundos)..." }[acao];
+        try {
+          const r = await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/app-avisos", { acao: acao });
+          if (acao === "abrir_loja") t.textContent = "Olhe a TV: a página do app deve estar aberta. Agora clique em 2 (ou aperte OK no controle da TV).";
+          else if (acao === "instalar") t.textContent = "Mandei apertar Instalar. Espere terminar de baixar na TV e clique em 3.";
+          else t.textContent = r.funcionando ? "🎉 Pronto! Apareceu um aviso no canto da TV? A partir de agora as mensagens vão por ele." : r.erro_teste;
+        } catch (erro) { t.textContent = erro.message; }
+        b.disabled = false;
+      });
+    });
 
     // ---------- Clima, resumo e mural (Início) ----------
     async function carregarClima() {

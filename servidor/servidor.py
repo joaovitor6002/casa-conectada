@@ -5992,6 +5992,45 @@ def mensagem_por_cast(ip, texto, segundos=10, voltar_para=""):
     return True, ""
 
 
+# ---------- Instalar o app de avisos na TV (Notifications for Android TV) ----------
+PACOTE_AVISOS_TV = "de.cyberdream.androidtv.notifications.google"
+
+
+@app.route("/api/dispositivos/<id_disp>/app-avisos", methods=["POST"])
+@exige_admin
+def rota_app_avisos(id_disp):
+    """acao: "status" | "abrir_loja" (abre a página do app na Play Store da TV) | "instalar" (aperta Instalar)
+    | "liberar" (dá a permissão de aparecer por cima e testa)."""
+    aparelho = next((d for d in listar_dispositivos_salvos() if d.get("id") == id_disp), None)
+    if not aparelho or aparelho.get("tipo") != "tv":
+        return jsonify({"erro": "TV não encontrada"}), 404
+    acao = str((request.get_json(silent=True) or {}).get("acao", "status"))
+    ok, saida, codigo = adb_executar(aparelho, ["shell", f"pm list packages {PACOTE_AVISOS_TV}"])
+    if not ok:
+        return jsonify({"erro": saida or "A TV não respondeu"}), codigo
+    instalado = PACOTE_AVISOS_TV in (saida or "")
+    if acao == "abrir_loja":
+        ok, saida, codigo = adb_executar(aparelho, ["shell", "am start -a android.intent.action.VIEW -d "
+                                                    f"market://details?id={PACOTE_AVISOS_TV}"])
+        if not ok:
+            return jsonify({"erro": saida or "Não consegui abrir a Play Store"}), codigo
+    elif acao == "instalar":
+        adb_executar(aparelho, ["shell", "input keyevent 23"])  # o botão Instalar já vem selecionado
+    elif acao == "liberar":
+        if not instalado:
+            return jsonify({"erro": "O app ainda não está instalado nessa TV.", "instalado": False}), 400
+        adb_executar(aparelho, ["shell", f"appops set {PACOTE_AVISOS_TV} SYSTEM_ALERT_WINDOW allow"])
+        adb_executar(aparelho, ["shell", f"monkey -p {PACOTE_AVISOS_TV} -c android.intent.category.LAUNCHER 1"])
+        time.sleep(4)
+        adb_executar(aparelho, ["shell", "input keyevent 3"])  # volta pro início da TV
+        time.sleep(1)
+        ok_teste, erro = mensagem_por_app_tv(aparelho["ip"], "Pronto! Os avisos da Casa Conectada vão aparecer aqui.")
+        registrar("site", request.usuario, f"App de avisos liberado em {aparelho['nome']}", ok_teste, erro)
+        return jsonify({"ok": True, "instalado": True, "funcionando": ok_teste,
+                        "erro_teste": "" if ok_teste else "O app está instalado, mas ainda não respondeu. Abra ele uma vez na TV e aceite o que ele pedir."})
+    return jsonify({"ok": True, "instalado": instalado})
+
+
 def ip_da_rede():
     """Só para mostrar no terminal o endereço para abrir em outros aparelhos."""
     try:

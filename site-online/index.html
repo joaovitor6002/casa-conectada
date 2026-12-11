@@ -459,6 +459,51 @@
     .sino .icn { font-size: 20px; }
     .ico-ia { display: inline-flex; color: var(--destaque); font-size: 20px; }
     #btnMicCasa .icn, #btnMic .icn { font-size: 18px; }
+
+    /* ===== Conversa flutuante (bolha no canto) ===== */
+    .bolha-chat { position: fixed; right: 22px; bottom: 22px; z-index: 8000; width: 58px; height: 58px; border-radius: 50%; padding: 0;
+                  display: flex; align-items: center; justify-content: center; font-size: 26px; background: var(--destaque); color: #14213D;
+                  box-shadow: 0 8px 24px rgba(0,0,0,.35); transition: transform .15s; }
+    .bolha-chat:hover { transform: scale(1.06); background: var(--destaque); }
+    .bolha-chat.escondido, .janela-chat.escondido { display: none; }
+    .janela-chat { position: fixed; right: 22px; bottom: 92px; z-index: 8001; width: 380px; height: min(600px, calc(100vh - 130px));
+                   background: #121C36; border: 1px solid #2B3D6B; border-radius: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.5);
+                   display: flex; flex-direction: column; overflow: hidden; }
+    .jc-topo { display: flex; align-items: center; gap: 4px; padding: 12px 12px 12px 16px; background: #1A2747; border-bottom: 1px solid #22325A; }
+    .jc-quem { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .jc-quem strong { display: block; font-size: 15px; }
+    .jc-quem small { display: block; color: #8A96B5; font-size: 12px; }
+    .jc-avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--destaque); color: #14213D; display: flex;
+                 align-items: center; justify-content: center; font-size: 18px; flex: none; }
+    .jc-icone { background: transparent; color: #AEB9D6; padding: 8px; border-radius: 10px; font-size: 18px; display: inline-flex; }
+    .jc-icone:hover { background: #22325A; color: white; }
+    .jc-icone.ligado { color: var(--destaque); }
+    .jc-mensagens { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; scroll-behavior: smooth; }
+    .jc-msg { max-width: 82%; padding: 9px 13px; border-radius: 16px; line-height: 1.45; font-size: 15px; white-space: pre-wrap; word-break: break-word; }
+    .jc-msg.eu { align-self: flex-end; background: var(--destaque); color: #14213D; border-bottom-right-radius: 5px; }
+    .jc-msg.ia { align-self: flex-start; background: #1F2D4F; color: #EAF0FF; border-bottom-left-radius: 5px; }
+    .jc-msg .acao { display: block; font-size: 12.5px; color: #6FE3A5; margin-top: 6px; }
+    .jc-msg .acao.erro { color: #FF9A9A; }
+    .jc-digitando { display: inline-flex; gap: 4px; padding: 12px 14px; }
+    .jc-digitando span { width: 7px; height: 7px; border-radius: 50%; background: #8A96B5; animation: jcPulo 1s infinite; }
+    .jc-digitando span:nth-child(2) { animation-delay: .15s; } .jc-digitando span:nth-child(3) { animation-delay: .3s; }
+    @keyframes jcPulo { 0%, 60%, 100% { transform: translateY(0); opacity: .5; } 30% { transform: translateY(-4px); opacity: 1; } }
+    .jc-sugestoes { display: flex; gap: 8px; overflow-x: auto; padding: 0 12px 10px; }
+    .jc-sugestoes:empty { display: none; }
+    .jc-sugestoes button { white-space: nowrap; background: #1A2747; color: #CFD8F0; border: 1px solid #2B3D6B; padding: 7px 12px;
+                           border-radius: 999px; font-size: 13px; font-weight: 500; }
+    .jc-sugestoes button:hover { background: #22325A; }
+    .jc-escrever { display: flex; gap: 6px; align-items: center; padding: 10px 10px 12px; border-top: 1px solid #22325A; background: #121C36; }
+    .jc-escrever input { flex: 1; margin: 0; background: #1A2747; color: white; border: 1px solid #2B3D6B; border-radius: 999px;
+                         padding: 11px 16px; font-size: 16px; min-width: 0; }
+    .jc-escrever input:focus { outline: none; border-color: var(--destaque); }
+    .jc-enviar { width: 42px; height: 42px; border-radius: 50%; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; flex: none; }
+    .jc-icone.gravando { color: #FF6B6B; }
+    @media (max-width: 700px) {
+      .bolha-chat { bottom: 86px; right: 16px; width: 54px; height: 54px; }
+      .janela-chat { inset: 0; width: auto; height: auto; border-radius: 0; border: none; }
+      body.chat-aberto { overflow: hidden; }
+    }
   </style>
 </head>
 <body>
@@ -578,13 +623,13 @@
             <div id="clima" class="clima escondido" title="Previsão do tempo"></div>
           </div>
           <div id="resumoCasa" class="resumo"></div>
-          <div class="barra-ia">
+          <div class="barra-ia escondido" aria-hidden="true" style="display:none">
             <span class="ico-ia"><i data-icone="brilho"></i></span>
             <input id="campoIA" placeholder="Fale com a casa… ex: desliga a TV da sala" autocomplete="off">
             <button id="btnMicCasa" class="cinza escondido" title="Falar"><i data-icone="microfone"></i></button>
             <button id="btnIA">Enviar</button>
           </div>
-          <p id="respostaCasa" class="detalhe resposta-casa escondido"></p>
+          <p id="respostaCasa" class="detalhe resposta-casa escondido" style="display:none"></p>
           <div class="atalhos">
             <button class="atalho" id="btnAbrirEnviar">Enviar arquivos</button>
             <button class="atalho" data-ir="arquivos">Ver arquivos</button>
@@ -972,8 +1017,9 @@
 
         <!-- Assistente de IA -->
         <section id="secAssistente" class="escondido">
-          <h2 class="titulo-secao">Assistente</h2>
+          <h2 class="titulo-secao">Lembretes</h2>
           <p class="detalhe" id="avisoIA" style="margin-bottom:10px"></p>
+          <div class="assistente-antigo" style="display:none">
           <div id="chat" class="chat"></div>
           <div class="linha-chat">
             <input id="campoChat" placeholder="Ex: abre a Netflix na TV da sala" autocomplete="off">
@@ -984,10 +1030,11 @@
             <button id="btnVozResposta" class="cinza botao-mini" title="Ler as respostas em voz alta">Respostas em silêncio</button>
             <button id="btnConversar" class="botao-mini escondido" title="Conversa por voz, sem mãos">Conversar por voz</button>
           </div>
-          <p class="detalhe" id="dicaVoz" style="margin-top:8px"></p>
+          </div>
+          <p class="detalhe" id="dicaVoz" style="display:none"></p>
           <div class="painel" style="margin-top:16px">
             <h3>Seus lembretes</h3>
-            <p class="detalhe">Peça aqui ou no Telegram: "me lembra amanhã às 7 de levar o carregador", "avisa na TV da sala às 20h do remédio". Na hora chega no seu Telegram (ou aparece e é falado na TV).</p>
+            <p class="detalhe">Peça na conversa (o botão redondo no canto) ou no Telegram: "me lembra amanhã às 7 de levar o carregador", "avisa na TV da sala às 20h do remédio". Na hora chega no seu Telegram (ou aparece e é falado na TV).</p>
             <div id="listaLembretes" style="margin-top:8px"></div>
           </div>
         </section>
@@ -1228,8 +1275,9 @@
         <section id="secMais" class="escondido">
           <h2 class="titulo-secao">Mais</h2>
           <div class="tiles">
-            <button class="tile" data-ir="assistente"><span class="ico"><i data-icone="chat"></i></span>Assistente<small>Converse com a casa</small></button>
+            <button class="tile" id="tileAssistente"><span class="ico"><i data-icone="chat"></i></span>Assistente<small>Converse com a casa</small></button>
             <button class="tile" id="btnConta"><span class="ico"><i data-icone="usuario"></i></span>Minha conta<small>Foto, nome, e-mail e senha</small></button>
+            <button class="tile" data-ir="assistente"><span class="ico"><i data-icone="sino"></i></span>Lembretes<small>O que a assistente vai te lembrar</small></button>
             <button class="tile" data-ir="historico"><span class="ico"><i data-icone="relogio"></i></span>Histórico<small>Tudo o que foi feito</small></button>
             <button class="tile so-admin" data-ir="usuarios"><span class="ico"><i data-icone="usuarios"></i></span>Usuários<small>Contas, aprovações, e-mail</small></button>
             <button class="tile so-admin" data-ir="rede"><span class="ico"><i data-icone="wifi"></i></span>Rede de casa<small>Wi-Fi, quem está em casa, rotinas</small></button>
@@ -1408,6 +1456,23 @@
     </div>
   </div>
 
+
+  <button id="bolhaChat" class="bolha-chat escondido" title="Conversar com a assistente" aria-label="Abrir conversa"><i data-icone="chat"></i></button>
+  <div id="janelaChat" class="janela-chat escondido" role="dialog" aria-label="Conversa com a assistente">
+    <div class="jc-topo">
+      <div class="jc-quem"><span class="jc-avatar"><i data-icone="brilho"></i></span><div><strong>Assistente</strong><small id="jcStatus">Casa Conectada</small></div></div>
+      <button id="jcVoz" class="jc-icone" title="Ler as respostas em voz alta"><i data-icone="mudo"></i></button>
+      <button id="jcLimpar" class="jc-icone" title="Começar de novo"><i data-icone="atualizar"></i></button>
+      <button id="jcFechar" class="jc-icone" title="Fechar"><i data-icone="fechar"></i></button>
+    </div>
+    <div id="jcMensagens" class="jc-mensagens"></div>
+    <div id="jcSugestoes" class="jc-sugestoes"></div>
+    <form id="jcForm" class="jc-escrever" autocomplete="off">
+      <input id="jcCampo" placeholder="Escreva uma mensagem…" autocomplete="off" enterkeyhint="send">
+      <button type="button" id="jcMic" class="jc-icone escondido" title="Falar"><i data-icone="microfone"></i></button>
+      <button type="submit" id="jcEnviar" class="jc-enviar" title="Enviar"><i data-icone="enviar"></i></button>
+    </form>
+  </div>
   <div class="janela-tv escondido" id="janelaTV">
     <div class="jtv-caixa" id="caixaJanelaTV">
       <div class="jtv-topo">
@@ -1474,6 +1539,8 @@
       power: '<path d="M12 3v9"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>',
       sino: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
       microfone: '<rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5"/>',
+      enviar: '<path d="M4 12 20 4l-6 16-3-7z"/><path d="m11 13 9-9"/>',
+      fechar: '<path d="M6 6l12 12M18 6 6 18"/>',
       cadeado: '<rect x="4.5" y="10.5" width="15" height="10.5" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/>'
     };
     function icone(nome) {
@@ -4024,6 +4091,121 @@
       try { await postar("/api/servidor/reiniciar", {}); alert("Reiniciando... a página vai recarregar."); setTimeout(function () { location.reload(); }, 9000); }
       catch (erro) { alert(erro.message); }
     });
+
+    // ---------- Conversa flutuante (bolha no canto, igual nos outros sites) ----------
+    const conversa = { historico: [], ocupado: false, ouvindo: null };
+    const SUGESTOES_CHAT = ["Como está a casa?", "Desliga a TV da sala", "Como vai estar o tempo amanhã?", "O que tá passando no quarto?", "Me lembra às 20h do remédio"];
+    function jcMsg(quem, texto, acoes) {
+      const m = criar("div", "jc-msg " + quem, texto);
+      (acoes || []).forEach(function (a) { m.appendChild(criar("span", "acao" + (a.ok ? "" : " erro"), (a.ok ? "✓ " : "✗ ") + a.descricao)); });
+      pegar("jcMensagens").appendChild(m);
+      pegar("jcMensagens").scrollTop = pegar("jcMensagens").scrollHeight;
+      return m;
+    }
+    function jcSugestoes(mostrar) {
+      const caixa = pegar("jcSugestoes");
+      caixa.innerHTML = "";
+      if (!mostrar) return;
+      SUGESTOES_CHAT.forEach(function (t) {
+        const b = criar("button", "", t);
+        b.type = "button";
+        b.addEventListener("click", function () { jcEnviar(t); });
+        caixa.appendChild(b);
+      });
+    }
+    function jcBoasVindas() {
+      pegar("jcMensagens").innerHTML = "";
+      const primeiro = String(meuUsuario || "").split(" ")[0];
+      jcMsg("ia", "Oi" + (primeiro ? ", " + primeiro : "") + "! Posso mexer nas TVs, ver como a casa está, criar lembretes ou responder o que você quiser.");
+      jcSugestoes(true);
+    }
+    function abrirChat() {
+      pegar("janelaChat").classList.remove("escondido");
+      pegar("bolhaChat").classList.add("escondido");
+      document.body.classList.add("chat-aberto");
+      if (!pegar("jcMensagens").children.length) jcBoasVindas();
+      if (window.innerWidth > 700) setTimeout(function () { pegar("jcCampo").focus(); }, 50);
+    }
+    function fecharChat() {
+      pegar("janelaChat").classList.add("escondido");
+      pegar("bolhaChat").classList.remove("escondido");
+      document.body.classList.remove("chat-aberto");
+      if (conversa.ouvindo) { try { conversa.ouvindo.stop(); } catch (e) { /* */ } }
+    }
+    async function jcEnviar(texto) {
+      texto = String(texto || "").trim();
+      if (!texto || conversa.ocupado) return;
+      pegar("jcCampo").value = "";
+      jcSugestoes(false);
+      jcMsg("eu", texto);
+      conversa.historico.push({ role: "user", content: texto });
+      const digitando = criar("div", "jc-msg ia jc-digitando");
+      digitando.innerHTML = "<span></span><span></span><span></span>";
+      pegar("jcMensagens").appendChild(digitando);
+      pegar("jcMensagens").scrollTop = pegar("jcMensagens").scrollHeight;
+      conversa.ocupado = true;
+      pegar("jcStatus").textContent = "digitando…";
+      try {
+        let dados;
+        try {
+          dados = await postar("/api/chat", { mensagens: conversa.historico.slice(-12) });
+        } catch (erro) {
+          if (!/configurada/.test(erro.message)) throw erro;
+          const r = await postar("/api/falar", { texto: texto });  // sem IA: entende os comandos simples
+          dados = { resposta: r.resposta, acoes: [] };
+        }
+        digitando.remove();
+        jcMsg("ia", dados.resposta, dados.acoes);
+        conversa.historico.push({ role: "assistant", content: dados.resposta });
+        if (voz.ligada || conversa.daVoz) { conversa.daVoz = false; falar(dados.resposta); }
+      } catch (erro) {
+        digitando.remove();
+        jcMsg("ia", "Não deu: " + erro.message);
+        conversa.historico.pop();
+      }
+      conversa.ocupado = false;
+      pegar("jcStatus").textContent = "Casa Conectada";
+    }
+    pegar("bolhaChat").addEventListener("click", abrirChat);
+    pegar("tileAssistente").addEventListener("click", abrirChat);
+    pegar("jcFechar").addEventListener("click", fecharChat);
+    pegar("jcLimpar").addEventListener("click", function () { conversa.historico = []; jcBoasVindas(); });
+    pegar("jcForm").addEventListener("submit", function (e) { e.preventDefault(); jcEnviar(pegar("jcCampo").value); });
+    function pintarVozChat() {
+      const b = pegar("jcVoz");
+      b.innerHTML = icone(voz.ligada ? "volMais" : "mudo");
+      b.classList.toggle("ligado", voz.ligada);
+      b.title = voz.ligada ? "Respostas faladas (toque pra silenciar)" : "Respostas em silêncio (toque pra ouvir)";
+    }
+    pegar("jcVoz").addEventListener("click", function () {
+      voz.ligada = !voz.ligada;
+      try { localStorage.setItem("falar_respostas", voz.ligada ? "1" : ""); } catch (e) { /* */ }
+      pintarVozChat();
+      try { pintarBotaoVoz(); } catch (e) { /* */ }
+      if (!voz.ligada && window.speechSynthesis) speechSynthesis.cancel();
+    });
+    pintarVozChat();
+    (function micDoChat() {
+      const Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Reconhecimento || !window.isSecureContext) return;
+      const b = pegar("jcMic");
+      b.classList.remove("escondido");
+      b.addEventListener("click", function () {
+        if (conversa.ouvindo) { conversa.ouvindo.stop(); return; }
+        const r = new Reconhecimento();
+        r.lang = "pt-BR"; r.interimResults = false;
+        r.onresult = function (e) { conversa.daVoz = true; jcEnviar(e.results[0][0].transcript); };
+        r.onend = function () { conversa.ouvindo = null; b.classList.remove("gravando"); pegar("jcCampo").placeholder = "Escreva uma mensagem…"; };
+        conversa.ouvindo = r;
+        b.classList.add("gravando");
+        pegar("jcCampo").placeholder = "Pode falar…";
+        r.start();
+      });
+    })();
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !pegar("janelaChat").classList.contains("escondido")) fecharChat();
+    });
+
     // ---------- Atalho da Siri e cenas prontas ----------
     pegar("btnChaveAtalho").addEventListener("click", async function () {
       if (pegar("chaveAtalho").textContent && !confirm("Criar uma chave nova? O atalho antigo para de funcionar.")) return;
@@ -5428,6 +5610,7 @@
       carregarAvisos();
       telaDeEntrada(null);
       pegar("telaApp").classList.remove("escondido");
+      pegar("bolhaChat").classList.remove("escondido");
       mostrarAba("dispositivos");
       api("/api/eu").then(function (eu) {  // o "já vi o tour" fica no servidor (vale em qualquer endereço)
         if (eu.tour_visto) return;
@@ -5474,6 +5657,7 @@
       ultimoStatus = {};
       mostrarAba("dispositivos");
       pegar("telaApp").classList.add("escondido");
+      pegar("bolhaChat").classList.add("escondido"); pegar("janelaChat").classList.add("escondido"); pegar("jcMensagens").innerHTML = "";
       telaDeEntrada("telaLogin");
       pegar("campoSenha").value = "";
       pegar("erroLogin").textContent = typeof mensagem === "string" ? mensagem : "";

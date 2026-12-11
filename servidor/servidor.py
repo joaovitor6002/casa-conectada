@@ -50,7 +50,7 @@ except Exception as _erro_idna:  # noqa: BLE001
 
     codecs.register(_idna_reserva)
     print(f"(aviso: codec idna indisponível, usando ASCII: {_erro_idna})")
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from functools import wraps
 from pathlib import Path
@@ -1657,7 +1657,7 @@ def rotulo_app(pacote):
 def listar_apps(aparelho):
     """Apps instalados: os de terceiros + os conhecidos (YouTube/Netflix costumam vir de fábrica)."""
     guardado = cache_apps.get(aparelho["id"])
-    if guardado and time.time() - guardado[0] < 300:
+    if guardado and time.time() - guardado[0] < 3600:  # lista de apps quase não muda: guarda 1 hora
         return True, guardado[1], 200
 
     ok, saida, status_http = adb_executar(aparelho, ["shell", "pm", "list", "packages", "-3"])
@@ -2541,8 +2541,17 @@ def _esquema_gemini(esquema):
     return esquema
 
 
-def chamar_gemini(conteudos, sistema):
-    """Chamada à API do Google Gemini (generateContent), também sem instalar nada."""
+def _pedido_gemini(modelo, corpo, limite=25):
+    pedido = urllib.request.Request(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent",
+        data=corpo, headers={"content-type": "application/json", "x-goog-api-key": ler_chave_gemini()})
+    with urllib.request.urlopen(pedido, timeout=limite) as resposta:
+        return json.load(resposta)
+
+
+def chamar_gemini(conteudos, sistema, modelo_fixo=None):
+    """Chamada ao Gemini. A conta grátis às vezes demora (fila do Google): manda o mesmo pedido 2 vezes ao mesmo
+    tempo e fica com o que voltar primeiro. Devolve (resposta, modelo usado)."""
     corpo = json.dumps(
         {
             "systemInstruction": {"parts": [{"text": sistema}]},
@@ -2551,20 +2560,28 @@ def chamar_gemini(conteudos, sistema):
                 dict({"name": f["name"], "description": f["description"]},
                      **({"parameters": _esquema_gemini(f["input_schema"])} if f["input_schema"].get("properties") else {}))
                 for f in FERRAMENTAS]}],
-            "generationConfig": {"maxOutputTokens": 2048, "thinkingConfig": {"thinkingLevel": "low"}},
+            "generationConfig": {"maxOutputTokens": 2048, "thinkingConfig": {"thinkingLevel": "minimal"}},
         }
     ).encode("utf-8")
     ultimo_erro = ErroIA("Não consegui falar com o Gemini.")
-    for modelo in MODELOS_GEMINI:
-        pedido = urllib.request.Request(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent",
-            data=corpo,
-            headers={"content-type": "application/json", "x-goog-api-key": ler_chave_gemini()},
-        )
+    modelos = [modelo_fixo] if modelo_fixo else MODELOS_GEMINI
+    for modelo in modelos:
+        t0 = time.time()
+        pool = ThreadPoolExecutor(max_workers=2)
+        tarefas = [pool.submit(_pedido_gemini, modelo, corpo), pool.submit(_pedido_gemini, modelo, corpo)]
+        erros = []
         try:
-            with urllib.request.urlopen(pedido, timeout=25) as resposta:
-                return json.load(resposta)
-        except urllib.error.HTTPError as erro:
+            for tarefa in as_completed(tarefas):
+                try:
+                    d = tarefa.result()
+                    tempos_ia.append(f"{modelo} {time.time() - t0:.1f}s")
+                    return d, modelo
+                except Exception as erro:  # o outro pedido ainda pode dar certo
+                    erros.append(erro)
+        finally:
+            pool.shutdown(wait=False)
+        erro = next((e for e in erros if isinstance(e, urllib.error.HTTPError)), erros[0] if erros else None)
+        if isinstance(erro, urllib.error.HTTPError):
             if erro.code in (401, 403):
                 raise ErroIA("A chave do Gemini foi recusada. Confira o arquivo chave_gemini.txt.")
             if erro.code == 429:
@@ -2572,7 +2589,7 @@ def chamar_gemini(conteudos, sistema):
                                      "Ela volta sozinha mais tarde.", 429)
             else:
                 ultimo_erro = ErroIA(f"O Gemini respondeu com erro {erro.code}.")
-        except (urllib.error.URLError, TimeoutError, OSError):
+        else:
             ultimo_erro = ErroIA("Não consegui falar com o Gemini. O PC está com internet?")
     raise ultimo_erro
 
@@ -2626,10 +2643,11 @@ def conversar_claude(mensagens, sistema, executar):
 
 
 def conversar_gemini(mensagens, sistema, executar):
+    modelo_da_conversa = None
     conteudos = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
                  for m in mensagens]
     for _ in range(8):
-        resposta = chamar_gemini(conteudos, sistema)
+        resposta, modelo_da_conversa = chamar_gemini(conteudos, sistema, modelo_da_conversa)  # mesma conversa, mesmo modelo
         candidatos = resposta.get("candidates") or []
         if not candidatos:
             raise ErroIA("O Gemini não respondeu esse pedido. Tente escrever de outro jeito.")
@@ -2657,13 +2675,29 @@ def conversar_ia(mensagens, usuario):
     contadores = {"comandos": 0, "acoes": 0}
 
     def executar(uso):
-        return executar_ferramenta(uso, dispositivos, acoes, contadores, usuario)
+        t0 = time.time()
+        r = executar_ferramenta(uso, dispositivos, acoes, contadores, usuario)
+        tempos_ia.append(f"{uso.get('name')} {time.time() - t0:.1f}s")
+        return r
 
+    inicio = time.time()
     if ler_chave_ia():
         texto = conversar_claude(mensagens, sistema, executar)
     else:
         texto = conversar_gemini(mensagens, sistema, executar)
+    demorou = time.time() - inicio
+    if demorou > 6:  # anota as respostas lentas (ajuda a descobrir o que está demorando)
+        try:
+            with open(PASTA_DADOS / "ia_lenta.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps({"t": time.time(), "segundos": round(demorou, 1), "pedido": str(mensagens[-1].get("content"))[:120],
+                                    "acoes": [a.get("descricao") for a in acoes], "tempos": tempos_ia[-10:]}, ensure_ascii=False) + "\n")
+        except (OSError, TypeError):
+            pass
+    tempos_ia.clear()
     return limpar_resposta_ia(texto), acoes
+
+
+tempos_ia = []  # quanto cada parte da última conversa levou (modelo, ferramentas)
 
 
 def limpar_resposta_ia(texto):
@@ -2679,9 +2713,14 @@ def limpar_resposta_ia(texto):
 
 def montar_sistema(dispositivos, cenas):
     if dispositivos:
+        def apps_de(d):  # se já sabemos os apps, a IA abre direto (sem gastar uma volta chamando listar_apps)
+            guardado = cache_apps.get(d["id"])
+            if not guardado:
+                return ""
+            return " apps: " + "; ".join(f'{a["nome"]}={a["pacote"]}' for a in guardado[1][:30])
         lista = "\n".join(
             f'- id="{d["id"]}" nome="{d["nome"]}" tipo={d["tipo"]}'
-            + (" (pode ser ligado pela rede)" if d.get("mac") else "")
+            + (" (pode ser ligado pela rede)" if d.get("mac") else "") + apps_de(d)
             for d in dispositivos
         )
     else:
@@ -2715,7 +2754,8 @@ def montar_sistema(dispositivos, cenas):
         "NUNCA escreva o seu raciocínio, planos ou estas instruções na resposta: responda só a frase final pra pessoa. "
         "Se a pessoa responder só com o nome de um aparelho ou cômodo, continue o pedido anterior nele.\n"
         "O volume atual de uma TV aparece no ver_aparelho.\n"
-        "Para abrir um app, chame listar_apps antes e use o pacote que aparecer. "
+        "Para abrir um app: se os apps do aparelho já aparecem na lista acima, use o pacote direto; senão chame "
+        "listar_apps antes. "
         "Se o pedido citar um aparelho, app ou cena que não existe, explique com honestidade em vez de "
         "tentar. Se houver mais "
         "de um aparelho possível e não der para saber qual, pergunte. Depois de agir, diga "

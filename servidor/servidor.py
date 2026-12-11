@@ -19,6 +19,7 @@ Os dados ficam FORA do OneDrive, em C:\\Users\\<você>\\CasaConectada
 import getpass
 import ipaddress
 import json
+from collections import deque
 import struct
 import http.client
 import os
@@ -6648,18 +6649,187 @@ def _porta_livre():
 
 
 sessoes_controle = {}  # sessao -> {"sock": socket do controle do scrcpy, "trava": Lock, "aparelho": id}
-QUALIDADES_VIDEO = {"rapida": (720, 2_000_000), "normal": (1280, 5_000_000), "alta": (1920, 10_000_000)}
+# A TV codifica o vídeo no processador dela (sem chip de vídeo): quanto menor, mais quadros por segundo.
+# Medido na TV do quarto: 360 = 30 qps, 480 = 17 qps, 720 = 8 qps.
+QUALIDADES_VIDEO = {"fluida": (360, 1_000_000), "rapida": (480, 1_500_000), "normal": (720, 2_500_000),
+                    "alta": (1280, 5_000_000)}
 serializador_mjpeg = URLSafeTimedSerializer(_segredo, salt="casa-mjpeg")
 estado_ffmpeg = {"instalando": False, "erro": ""}
 
 
-def abrir_scrcpy(aparelho, tamanho, taxa, opcoes_codec, com_controle, sessao):
-    """Liga o scrcpy-server na TV e conecta no vídeo (e no controle). Devolve (dados, erro, código)."""
+class LeitorPacotes:
+    """Separa o vídeo do scrcpy (formato com cabeçalhos) em pacotes inteiros: cada um é um quadro completo."""
+
+    def __init__(self):
+        self.buf = bytearray()
+        self.codec = None
+        self.tam = None
+
+    def alimentar(self, dados):
+        self.buf += dados
+        saida = []
+        while True:
+            if self.codec is None:
+                if len(self.buf) < 4:
+                    break
+                self.codec = bytes(self.buf[:4])
+                del self.buf[:4]
+                continue
+            if len(self.buf) < 12:
+                break
+            if self.buf[0] & 0x80:  # pacote de sessão: tamanho do vídeo
+                self.tam = (int.from_bytes(self.buf[4:8], "big"), int.from_bytes(self.buf[8:12], "big"))
+                del self.buf[:12]
+                saida.append(("sessao", self.tam, b""))
+                continue
+            n = int.from_bytes(self.buf[8:12], "big")
+            if n > 16_000_000:
+                raise ValueError("pacote de vídeo estranho")
+            if len(self.buf) < 12 + n:
+                break
+            cab = int.from_bytes(self.buf[:8], "big")
+            dados_ = bytes(self.buf[12:12 + n])
+            del self.buf[:12 + n]
+            tipo = "config" if cab & (1 << 62) else ("chave" if cab & (1 << 61) else "p")
+            saida.append((tipo, cab & ((1 << 61) - 1), dados_))
+        return saida
+
+
+estado_av = {"instalando": False, "erro": ""}
+
+
+def tem_av():
+    try:
+        import av  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def instalar_av():
+    """PyAV (o FFmpeg dentro do Python, do PyPI): decodifica cada quadro na hora, sem o atraso do ffmpeg separado."""
+    if estado_av["instalando"]:
+        return
+    estado_av["instalando"] = True
+    try:
+        r = subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "av"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900,
+                           creationflags=SEM_JANELA)
+        estado_av["erro"] = "" if r.returncode == 0 else (r.stdout + r.stderr).strip()[-300:]
+        import importlib
+        importlib.invalidate_caches()
+    except Exception as erro:
+        estado_av["erro"] = str(erro)
+    finally:
+        estado_av["instalando"] = False
+
+
+def diag_tela_servidor(**dados):
+    """Anota no diagnóstico da tela ao vivo o que aconteceu do lado do servidor."""
+    try:
+        with trava_arquivos:
+            with open(PASTA_DADOS / "diagnostico_tela.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps({"t": time.time(), "servidor": True, **dados}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def tamanho_sps(dados):
+    """Lê largura x altura de verdade (já com o corte) do SPS de um vídeo H.264. Devolve (w, h) ou None."""
+    i = dados.find(b"\x00\x00\x01\x67") if dados else -1
+    if i < 0:
+        return None
+    fim = dados.find(b"\x00\x00\x01", i + 4)
+    nal = dados[i + 4:fim if fim > 0 else i + 200]
+    rbsp = bytearray()
+    zeros = 0
+    for b in nal:  # tira os bytes 0x03 de "prevenção"
+        if zeros >= 2 and b == 3:
+            zeros = 0
+            continue
+        rbsp.append(b)
+        zeros = zeros + 1 if b == 0 else 0
+    pos = [0]
+
+    def bit():
+        p = pos[0]
+        pos[0] += 1
+        return (rbsp[p >> 3] >> (7 - (p & 7))) & 1
+
+    def bits(n):
+        v = 0
+        for _ in range(n):
+            v = (v << 1) | bit()
+        return v
+
+    def ue():
+        z = 0
+        while bit() == 0:
+            z += 1
+            if z > 31:
+                raise ValueError
+        return (1 << z) - 1 + bits(z)
+
+    def se():
+        v = ue()
+        return (v + 1) // 2 if v & 1 else -(v // 2)
+    try:
+        perfil = bits(8)
+        bits(16)
+        ue()
+        croma = 1
+        if perfil in (100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135):
+            croma = ue()
+            if croma == 3:
+                bit()
+            ue(); ue(); bit()
+            if bit():
+                for n in range(8 if croma != 3 else 12):
+                    if bit():
+                        ultimo = proximo = 8
+                        for _ in range(16 if n < 6 else 64):
+                            if proximo:
+                                proximo = (ultimo + se()) % 256
+                            ultimo = proximo or ultimo
+        ue()
+        tipo_poc = ue()
+        if tipo_poc == 0:
+            ue()
+        elif tipo_poc == 1:
+            bit(); se(); se()
+            for _ in range(ue()):
+                se()
+        ue(); bit()
+        larg = (ue() + 1) * 16
+        so_quadros = None
+        alt_mapa = ue() + 1
+        so_quadros = bit()
+        alt = (2 - so_quadros) * alt_mapa * 16
+        if not so_quadros:
+            bit()
+        bit()
+        if bit():
+            esq, dir_, cima, baixo = ue(), ue(), ue(), ue()
+            ux = 2 if croma in (1, 2) else 1
+            uy = (2 if croma == 1 else 1) * (2 - so_quadros)
+            larg -= (esq + dir_) * ux
+            alt -= (cima + baixo) * uy
+        return (larg, alt) if 16 <= larg <= 8192 and 16 <= alt <= 8192 else None
+    except (IndexError, ValueError):
+        return None
+
+
+def abrir_scrcpy(aparelho, tamanho, taxa, opcoes_codec, com_controle, sessao, formato="cru", nivel_log="warn", encoder=None):
+    """Liga o scrcpy-server na TV e conecta no vídeo (e no controle). Devolve (dados, erro, código).
+    formato "cru" = só o H.264; "pacotes" = com o cabeçalho do scrcpy (tamanho do vídeo e começo/fim de cada quadro)."""
+    t_ini = time.time()
+    tempos = {}
     jar = PASTA_DADOS / "scrcpy" / "scrcpy-server"
     if not jar.is_file():
         return None, f"Falta o scrcpy na pasta {PASTA_DADOS / 'scrcpy'}.", 400
     alvo = aparelho["ip"] + ":5555"
     ok, saida, codigo = adb_executar(aparelho, ["shell", "echo ok"])
+    tempos["echo"] = round(time.time() - t_ini, 2)
     if not ok:
         return None, saida or "O aparelho não respondeu", codigo
     if alvo not in jar_enviado:
@@ -6671,13 +6841,26 @@ def abrir_scrcpy(aparelho, tamanho, taxa, opcoes_codec, com_controle, sessao):
     porta = _porta_livre()
     subprocess.run([ADB, "-s", alvo, "forward", f"tcp:{porta}", f"localabstract:scrcpy_{scid}"],
                    capture_output=True, timeout=10, creationflags=SEM_JANELA)
-    proc = subprocess.Popen([ADB, "-s", alvo, "shell",
-                             f"CLASSPATH={JAR_TV} app_process / com.genymobile.scrcpy.Server {VERSAO_SCRCPY} "
-                             f"scid={scid} tunnel_forward=true audio=false control={'true' if com_controle else 'false'} "
-                             f"cleanup=false raw_stream=true video_codec=h264 max_size={tamanho} video_bit_rate={taxa} "
-                             f"max_fps=30 stay_awake=false clipboard_autosync=false log_level=warn "
-                             f"video_codec_options={opcoes_codec}"],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=SEM_JANELA)
+    meta = "raw_stream=true" if formato == "cru" else "send_device_meta=false send_dummy_byte=false"
+    comando_tv = (f"CLASSPATH={JAR_TV} app_process / com.genymobile.scrcpy.Server {VERSAO_SCRCPY} "
+                  f"scid={scid} tunnel_forward=true audio=false control={'true' if com_controle else 'false'} "
+                  f"cleanup=false {meta} video_codec=h264 max_size={tamanho} video_bit_rate={taxa} "
+                  f"max_fps=30 stay_awake=false clipboard_autosync=false log_level={nivel_log} "
+                  f"video_codec_options={opcoes_codec}" + (f" video_encoder={encoder}" if encoder else ""))
+    proc = subprocess.Popen([ADB, "-s", alvo, "shell", comando_tv],
+                            stdout=subprocess.DEVNULL if nivel_log == "warn" else subprocess.PIPE,
+                            stderr=subprocess.PIPE, creationflags=SEM_JANELA)
+    avisos = deque(maxlen=80)
+
+    def ler_avisos(saida):  # o que o programa da TV escreve (se ninguém ler, ele trava quando enche)
+        try:
+            for linha in iter(saida.readline, b""):
+                avisos.append(f"{time.time() - t_ini:.1f}s " + linha.decode("utf-8", "replace").strip()[:220])
+        except (OSError, ValueError):
+            pass
+    threading.Thread(target=ler_avisos, args=(proc.stderr,), daemon=True).start()
+    if proc.stdout:
+        threading.Thread(target=ler_avisos, args=(proc.stdout,), daemon=True).start()
 
     def limpar():
         try:
@@ -6694,6 +6877,7 @@ def abrir_scrcpy(aparelho, tamanho, taxa, opcoes_codec, com_controle, sessao):
         if r.stdout.strip() not in ("", "0"):
             break
         time.sleep(0.25)
+    tempos["socket"] = round(time.time() - t_ini, 2)
     sock = ctrl = None
     primeiro = b""
     try:
@@ -6702,8 +6886,14 @@ def abrir_scrcpy(aparelho, tamanho, taxa, opcoes_codec, com_controle, sessao):
             ctrl = socket.create_connection(("127.0.0.1", porta), timeout=5)
         sock.settimeout(8)
         primeiro = sock.recv(65536)
+        while formato != "cru" and primeiro and len(primeiro) < 16:  # codec (4) + sessão com o tamanho (12)
+            mais = sock.recv(65536)
+            if not mais:
+                break
+            primeiro += mais
     except OSError:
-        primeiro = b""
+        primeiro = primeiro if len(primeiro) >= 16 else b""
+    tempos["primeiro"] = round(time.time() - t_ini, 2)
     if not primeiro:
         erro = ""
         for s_ in (sock, ctrl):
@@ -6714,14 +6904,19 @@ def abrir_scrcpy(aparelho, tamanho, taxa, opcoes_codec, com_controle, sessao):
                 pass
         try:
             proc.kill()
-            erro = (proc.stderr.read() or b"").decode("utf-8", "replace").strip()[-200:]
         except OSError:
             pass
+        time.sleep(0.3)
+        erro = " | ".join(a.split(" ", 1)[-1] for a in list(avisos)[-3:])[-250:]
         limpar()
         return None, "A TV não mandou vídeo" + (f": {erro}" if erro else "."), 502
+    tam = tamanho_sps(primeiro) if formato == "cru" else None
+    if formato != "cru" and len(primeiro) >= 16 and primeiro[4] & 0x80:
+        tam = (int.from_bytes(primeiro[8:12], "big"), int.from_bytes(primeiro[12:16], "big"))
     if ctrl is not None:
         ctrl.settimeout(None)
-        sessoes_controle[sessao] = {"sock": ctrl, "trava": threading.Lock(), "aparelho": aparelho["id"]}
+        sessoes_controle[sessao] = {"sock": ctrl, "trava": threading.Lock(), "aparelho": aparelho["id"], "tam": tam,
+                                    "avisos": avisos}
 
         def esvaziar():  # a TV às vezes manda coisas pelo controle (área de transferência): só descarta
             try:
@@ -6741,13 +6936,14 @@ def abrir_scrcpy(aparelho, tamanho, taxa, opcoes_codec, com_controle, sessao):
             except OSError:
                 pass
         limpar()
-    return {"sock": sock, "primeiro": primeiro, "fechar": fechar, "controle": ctrl is not None}, "", 200
+    return {"sock": sock, "primeiro": primeiro, "fechar": fechar, "controle": ctrl is not None, "tam": tam,
+            "avisos": avisos, "tempos": tempos}, "", 200
 
 
 def parametros_video():
-    tamanho, taxa = QUALIDADES_VIDEO.get(request.args.get("qualidade", ""), QUALIDADES_VIDEO["normal"])
+    tamanho, taxa = QUALIDADES_VIDEO.get(request.args.get("qualidade", ""), QUALIDADES_VIDEO["rapida"])
     try:
-        tamanho = max(480, min(1920, int(request.args.get("tamanho", tamanho))))
+        tamanho = max(320, min(1920, int(request.args.get("tamanho", tamanho))))
     except ValueError:
         pass
     opcoes = "i-frame-interval:int=2"
@@ -6765,29 +6961,38 @@ def video_da_tela(id_disp):
         return jsonify({"erro": "dispositivo não cadastrado"}), 404
     tamanho, taxa, opcoes = parametros_video()
     sessao = secrets.token_hex(8)
-    s, erro, codigo = abrir_scrcpy(aparelho, tamanho, taxa, opcoes, request.args.get("controle", "1") != "0", sessao)
+    formato = "pacotes" if request.args.get("formato") == "pacotes" else "cru"
+    s, erro, codigo = abrir_scrcpy(aparelho, tamanho, taxa, opcoes, request.args.get("controle", "1") != "0", sessao,
+                                   formato=formato)
     if s is None:
         registrar("site", request.usuario, f"Tela ao vivo de {aparelho['nome']}", False, erro)
+        diag_tela_servidor(sessao=sessao, modo="video", erro=erro)
         return jsonify({"erro": erro}), codigo
     registrar("site", request.usuario, f"Abriu a tela de {aparelho['nome']} em tempo real no site", True)
 
     def transmitir():
+        t_ini, total, motivo = time.time(), 0, "o site fechou"
         try:
             yield s["primeiro"]
             while True:
                 pedaco = s["sock"].recv(131072)
                 if not pedaco:
+                    motivo = "a TV parou de mandar vídeo"
                     break
+                total += len(pedaco)
                 yield pedaco
-        except OSError:
-            pass
+        except OSError as e:
+            motivo = f"erro: {e}"
         finally:
             s["fechar"]()
+            diag_tela_servidor(sessao=sessao, modo="video", formato=formato, motivo=motivo, bytes=total, tam=s.get("tam"),
+                               tempos=s.get("tempos"), duracao_s=round(time.time() - t_ini, 1),
+                               avisos_tv=list(s["avisos"])[-5:])
 
     return app.response_class(transmitir(), mimetype="video/h264",
                               headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no",
-                                       "X-Sessao": sessao if s["controle"] else "",
-                                       "Access-Control-Expose-Headers": "X-Sessao"})
+                                       "X-Sessao": sessao if s["controle"] else "", "X-Formato": formato,
+                                       "Access-Control-Expose-Headers": "X-Sessao, X-Formato"})
 
 
 def achar_ffmpeg():
@@ -6931,72 +7136,129 @@ sessoes_jpeg = {}  # sessao -> {"quadro": bytes, "n": int, "visto": t, "erro": s
 
 def _rodar_sessao_jpeg(sessao, aparelho, tamanho, taxa, usuario):
     estado = sessoes_jpeg[sessao]
-    exe = achar_ffmpeg()
-    if not exe:
-        threading.Thread(target=instalar_ffmpeg, daemon=True).start()
-        estado["erro"] = "O servidor ainda está preparando o conversor de vídeo (1 a 2 minutos). Tente de novo já já."
-        return
-    s, erro, _codigo = abrir_scrcpy(aparelho, tamanho, taxa, "i-frame-interval:int=1", True, sessao)
+    t_ini = time.time()
+    usar_av = tem_av()
+    exe = "" if usar_av else achar_ffmpeg()
+    if not usar_av:
+        threading.Thread(target=instalar_av, daemon=True).start()
+        if not exe:
+            threading.Thread(target=instalar_ffmpeg, daemon=True).start()
+            estado["erro"] = "O servidor ainda está preparando o conversor de vídeo (1 a 2 minutos). Tente de novo já já."
+            return
+    s, erro, _codigo = abrir_scrcpy(aparelho, tamanho, taxa, "i-frame-interval:int=2", True, sessao, formato="pacotes")
     if s is None:
         estado["erro"] = erro
+        diag_tela_servidor(sessao=sessao, modo="imagens", erro=erro)
         return
     registrar("site", usuario, f"Abriu a tela de {aparelho['nome']} em tempo real (modo celular)", True)
-    conv = subprocess.Popen([exe, "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay", "-threads", "1",
-                             "-probesize", "32", "-analyzeduration", "0", "-f", "h264", "-i", "pipe:0",
-                             "-fps_mode", "passthrough", "-q:v", "5", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"],
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            creationflags=SEM_JANELA, bufsize=0)
-    estado["parar"] = lambda: (conv.kill(), s["fechar"]())
+    motivo = "?"
+    leitor = LeitorPacotes()
+    conv = None
 
-    def bombear():  # TV -> ffmpeg
-        try:
-            conv.stdin.write(s["primeiro"])
-            while sessao in sessoes_jpeg:
-                pedaco = s["sock"].recv(131072)
-                if not pedaco:
-                    break
-                conv.stdin.write(pedaco)
-        except (OSError, ValueError):
-            pass
-        finally:
-            try:
-                conv.stdin.close()
-            except OSError:
-                pass
+    def publicar(jpeg):
+        with estado["evento"]:
+            estado["quadro"] = jpeg
+            estado["n"] += 1
+            if estado["n"] == 1:
+                estado["primeiro_s"] = round(time.time() - t_ini, 2)
+            estado["evento"].notify_all()
 
     def vigiar():  # ninguém pedindo imagem há 15 s: desliga (a pessoa fechou o site)
         while sessao in sessoes_jpeg:
             time.sleep(3)
             if time.time() - estado["visto"] > 15:
+                estado["motivo"] = "ninguém pediu imagem há 15 s"
                 parar_sessao_jpeg(sessao)
-    threading.Thread(target=bombear, daemon=True).start()
     threading.Thread(target=vigiar, daemon=True).start()
-    buf = b""
+    if usar_av:
+        import av
+        from fractions import Fraction
+        dec = av.CodecContext.create("h264", "r")
+        enc = {}
+
+        def para_jpeg(quadro):
+            c = enc.get((quadro.width, quadro.height))
+            if c is None:
+                c = av.CodecContext.create("mjpeg", "w")
+                c.width, c.height = quadro.width, quadro.height
+                c.pix_fmt = "yuvj420p"
+                c.time_base = Fraction(1, 30)
+                c.flags = c.flags | 2  # qualidade fixa (qscale)
+                c.global_quality = 6 * 118
+                enc.clear()
+                enc[(quadro.width, quadro.height)] = c
+            return b"".join(bytes(p) for p in c.encode(quadro.reformat(format="yuvj420p")))
+        estado["parar"] = s["fechar"]
+    else:
+        conv = subprocess.Popen([exe, "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay", "-threads", "1",
+                                 "-probesize", "32", "-analyzeduration", "1", "-f", "h264", "-i", "pipe:0",
+                                 "-fps_mode", "passthrough", "-q:v", "6", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                creationflags=SEM_JANELA, bufsize=0)
+        estado["parar"] = lambda: (conv.kill(), s["fechar"]())
+
+        def ler_conv():
+            buf = b""
+            try:
+                while sessao in sessoes_jpeg:
+                    pedaco = os.read(conv.stdout.fileno(), 262144)
+                    if not pedaco:
+                        break
+                    buf += pedaco
+                    while True:
+                        ini = buf.find(b"\xff\xd8")
+                        fim = buf.find(b"\xff\xd9", ini + 2) if ini >= 0 else -1
+                        if ini < 0 or fim < 0:
+                            break
+                        publicar(buf[ini:fim + 2])
+                        buf = buf[fim + 2:]
+                    if len(buf) > 4_000_000:
+                        buf = b""
+            except OSError:
+                pass
+        threading.Thread(target=ler_conv, daemon=True).start()
+    config = b""
+    quadros_tv = 0
     try:
+        pedaco = s["primeiro"]
         while sessao in sessoes_jpeg:
-            pedaco = os.read(conv.stdout.fileno(), 262144)
             if not pedaco:
-                break
-            buf += pedaco
-            while True:
-                ini = buf.find(b"\xff\xd8")
-                fim = buf.find(b"\xff\xd9", ini + 2) if ini >= 0 else -1
-                if ini < 0 or fim < 0:
+                pedaco = s["sock"].recv(262144)
+                if not pedaco:
+                    motivo = "a TV parou de mandar vídeo"
                     break
-                with estado["evento"]:
-                    estado["quadro"] = buf[ini:fim + 2]
-                    estado["n"] += 1
-                    estado["evento"].notify_all()
-                buf = buf[fim + 2:]
-            if len(buf) > 4_000_000:
-                buf = b""
-    except OSError:
-        pass
+            pacotes = leitor.alimentar(pedaco)
+            pedaco = b""
+            ultimo = None
+            for tipo, _pts, dados in pacotes:
+                if tipo == "sessao":
+                    continue
+                if tipo == "config":
+                    config = dados
+                    continue
+                quadros_tv += 1
+                if config:
+                    dados, config = config + dados, b""
+                if conv is not None:
+                    conv.stdin.write(dados + b"\x00\x00\x00\x01\x09\xf0")  # fim do quadro: o ffmpeg solta na hora
+                    continue
+                try:
+                    for q in dec.decode(av.Packet(dados)):
+                        ultimo = q
+                except Exception:  # quadro estragado: espera o próximo
+                    pass
+            if ultimo is not None:
+                publicar(para_jpeg(ultimo))  # só a imagem mais nova vira JPEG
+        else:
+            motivo = estado.get("motivo") or "parou"
+    except (OSError, ValueError) as e:
+        motivo = f"erro: {e}"
+    diag_tela_servidor(sessao=sessao, modo="imagens", conversor="pyav" if usar_av else "ffmpeg", motivo=motivo,
+                       quadros_tv=quadros_tv, imagens=estado["n"], primeira_imagem_s=estado.get("primeiro_s"),
+                       tempos=s.get("tempos"), tam=leitor.tam, duracao_s=round(time.time() - t_ini, 1),
+                       avisos_tv=list(s["avisos"])[-5:])
     if sessao in sessoes_jpeg and not estado["n"]:
-        try:
-            estado["erro"] = "O conversor de vídeo falhou: " + (conv.stderr.read() or b"").decode("utf-8", "replace").strip()[-200:]
-        except OSError:
-            estado["erro"] = "O conversor de vídeo falhou."
+        estado["erro"] = "A TV não mandou imagem (" + motivo + ")."
     parar_sessao_jpeg(sessao, manter_erro=True)
 
 
@@ -7100,6 +7362,13 @@ def controle_rapido(sessao):
                 acao = {"down": 0, "up": 1, "move": 2}[tipo]
                 w, h = int(e["w"]), int(e["h"])
                 x, y = max(0, min(w - 1, int(e["x"]))), max(0, min(h - 1, int(e["y"])))
+                real = s_.get("tam")
+                if real and (w, h) != tuple(real):  # a TV ignora o toque se o tamanho não for exatamente o do vídeo
+                    if 0 <= w - real[0] < 16 and 0 <= h - real[1] < 16:  # decodificador com borda extra: mesmo pixel
+                        x, y = min(x, real[0] - 1), min(y, real[1] - 1)
+                    else:
+                        x, y = min(real[0] - 1, round(x * real[0] / max(1, w))), min(real[1] - 1, round(y * real[1] / max(1, h)))
+                    w, h = real
                 pressao = 0 if tipo == "up" else 0xFFFF
                 # INJECT_TOUCH_EVENT: tipo, ação, ponteiro, x, y, largura, altura, pressão, botão da ação, botões
                 pacote += struct.pack(">BBqiiHHHii", 2, acao, -2, x, y, w, h, pressao, 0, 0)  # -2 = dedo
@@ -7128,6 +7397,212 @@ def controle_rapido(sessao):
             sessoes_controle.pop(sessao, None)
             return jsonify({"erro": "sessão encerrada"}), 410
     return jsonify({"ok": True})
+
+
+# ---------- Teste da tela ao vivo (o Claude pede criando o arquivo teste_tela.pedido na pasta de dados) ----------
+ARQ_PEDIDO_TESTE = PASTA_DADOS / "teste_tela.pedido"
+
+
+def teste_tela_ao_vivo():
+    """Mede, na TV de verdade, quanto cada parte da tela ao vivo demora. Não toca em nada na TV
+    (só passa o 'ponteiro' por cima, sem clicar). Resultado em teste_tela.json."""
+    r = {"inicio": time.time(), "passos": []}
+
+    def anotar(*coisas):
+        r["passos"].append(f"{time.time() - r['inicio']:.2f}s " + " ".join(str(c) for c in coisas))
+    lista = ler_json(ARQ_DISPOSITIVOS, [])
+    pedido = {}
+    try:
+        pedido = json.loads(ARQ_PEDIDO_TESTE.read_text(encoding="utf-8") or "{}")
+    except (OSError, ValueError):
+        pass
+    tvs = [d for d in lista if d.get("tipo") == "tv" and d.get("serial")]
+    tv = next((d for d in tvs if pedido.get("tv", "quarto") in d.get("nome", "").lower()), tvs[0] if tvs else None)
+    if tv is None:
+        r["erro"] = "sem TV"
+        return r
+    r["tv"] = tv["nome"]
+    r["python"] = sys.version
+    r["av"] = tem_av()
+    r["av_erro"] = estado_av.get("erro", "")
+    dec_av = None
+    if r["av"]:
+        import av
+        dec_av = av.CodecContext.create("h264", "r")
+        r["decod_av_ms"] = []
+    for _ in range(3):
+        t = time.time()
+        ok, saida, _c = adb_executar(tv, ["shell", "echo ok"])
+        anotar("echo", ok, f"{time.time() - t:.3f}s", str(saida)[:60])
+    exe = achar_ffmpeg()
+    if exe:
+        t = time.time()
+        subprocess.run([exe, "-version"], capture_output=True, timeout=60, creationflags=SEM_JANELA)
+        anotar("ffmpeg -version", f"{time.time() - t:.2f}s")
+    if pedido.get("encoders"):
+        ok, saida, _c = adb_executar(tv, ["shell", f"CLASSPATH={JAR_TV} app_process / com.genymobile.scrcpy.Server "
+                                                   f"{VERSAO_SCRCPY} list_encoders=true log_level=info"], limite=20)
+        r["encoders"] = str(saida)[-3000:]
+    tamanho = int(pedido.get("tamanho", 720))
+    sessao = "teste" + secrets.token_hex(4)
+    t = time.time()
+    s, erro, _c = abrir_scrcpy(tv, tamanho, 2_000_000, pedido.get("codec", "i-frame-interval:int=1"), True, sessao,
+                               formato="pacotes", nivel_log=pedido.get("log", "verbose"), encoder=pedido.get("encoder"))
+    anotar("abrir_scrcpy", f"{time.time() - t:.2f}s", erro or "", s and s.get("tempos"))
+    if s is None:
+        return r
+    r["inicio_hex"] = s["primeiro"][:64].hex()
+    buf = bytearray(s["primeiro"])
+    pacotes = []  # (t, tipo, tamanho, info)
+    tam = None
+    ff = None
+    saidas = []
+    if exe and pedido.get("ffmpeg", True):
+        ff = subprocess.Popen([exe, "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay", "-threads", "1",
+                               "-probesize", "32", "-analyzeduration", "1", "-f", "h264", "-i", "pipe:0",
+                               "-fps_mode", "passthrough", "-q:v", "5", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              creationflags=SEM_JANELA, bufsize=0)
+        anotar("ffmpeg aberto")
+
+        def ler_ff():
+            b = b""
+            while True:
+                try:
+                    p = os.read(ff.stdout.fileno(), 262144)
+                except OSError:
+                    break
+                if not p:
+                    break
+                b += p
+                while True:
+                    a = b.find(b"\xff\xd8")
+                    z = b.find(b"\xff\xd9", a + 2) if a >= 0 else -1
+                    if a < 0 or z < 0:
+                        break
+                    saidas.append((time.time(), z + 2 - a))
+                    b = b[z + 2:]
+        threading.Thread(target=ler_ff, daemon=True).start()
+    aud = bool(pedido.get("aud", True))
+    s["sock"].settimeout(0.5)
+    fim = time.time() + float(pedido.get("segundos", 10))
+    codec = None
+    cfg_av = b""
+    toques = 0
+    while time.time() < fim:
+        # processa o que já chegou
+        while True:
+            if codec is None:
+                if len(buf) < 4:
+                    break
+                codec = bytes(buf[:4])
+                del buf[:4]
+                anotar("codec", codec)
+                continue
+            if len(buf) < 12:
+                break
+            if buf[0] & 0x80:  # pacote de sessão: tamanho do vídeo
+                tam = (struct.unpack(">I", buf[4:8])[0], struct.unpack(">I", buf[8:12])[0])
+                anotar("sessão", tam, "byte3", buf[3])
+                del buf[:12]
+                continue
+            pts = struct.unpack(">Q", bytes(buf[:8]))[0]
+            n = struct.unpack(">I", buf[8:12])[0]
+            if n > 8_000_000:
+                anotar("tamanho estranho", buf[:12].hex())
+                fim = 0
+                break
+            if len(buf) < 12 + n:
+                break
+            dados = bytes(buf[12:12 + n])
+            del buf[:12 + n]
+            config, chave = bool(pts & (1 << 62)), bool(pts & (1 << 61))
+            pacotes.append((time.time(), "config" if config else ("chave" if chave else "p"), n))
+            if config:
+                anotar("config", dados[:40].hex(), "sps", tamanho_sps(dados))
+                cfg_av = dados
+            elif dec_av is not None and len(r["decod_av_ms"]) < 200:
+                t1 = time.time()
+                try:
+                    saiu = len(dec_av.decode(av.Packet((cfg_av + dados) if cfg_av else dados)))
+                except Exception as e:
+                    saiu = repr(e)[:60]
+                cfg_av = b""
+                r["decod_av_ms"].append((round((time.time() - t1) * 1000, 1), saiu))
+            if ff:
+                try:
+                    ff.stdin.write(dados + (b"\x00\x00\x00\x01\x09\xf0" if aud else b""))
+                except OSError:
+                    pass
+        if tam and toques == 0 and len(pacotes) > 3:
+            pac = struct.pack(">BBqiiHHHii", 2, 7, -1, tam[0] // 2, tam[1] // 2, tam[0], tam[1], 0, 0, 0)
+            s_ = sessoes_controle.get(sessao)
+            if s_:
+                s_["sock"].sendall(pac)
+            toques = 1
+            anotar("ponteiro (tamanho certo)", tam)
+        elif tam and toques == 1 and len(pacotes) > 12:
+            pac = struct.pack(">BBqiiHHHii", 2, 7, -1, tam[0] // 2, tam[1] // 2, tam[0], tam[1] + 12, 0, 0, 0)
+            s_ = sessoes_controle.get(sessao)
+            if s_:
+                s_["sock"].sendall(pac)
+            toques = 2
+            anotar("ponteiro (tamanho ERRADO de propósito)", (tam[0], tam[1] + 12))
+        try:
+            p = s["sock"].recv(262144)
+            if not p:
+                anotar("vídeo acabou")
+                break
+            buf += p
+        except socket.timeout:
+            pass
+        except OSError as e:
+            anotar("erro vídeo", e)
+            break
+    time.sleep(0.8)
+    if ff:
+        try:
+            ff.stdin.close()
+        except OSError:
+            pass
+        time.sleep(0.5)
+        try:
+            ff.kill()
+        except OSError:
+            pass
+    s["fechar"]()
+    time.sleep(0.5)
+    t0 = r["inicio"]
+    r["pacotes"] = [(round(a - t0, 3), b, c) for a, b, c in pacotes]
+    r["jpegs"] = [(round(a - t0, 3), c) for a, c in saidas]
+    midia = [p for p in pacotes if p[1] != "config"]
+    if len(midia) > 1:
+        r["qps_tv"] = round((len(midia) - 1) / (midia[-1][0] - midia[0][0]), 2)
+        intervalos = [midia[i + 1][0] - midia[i][0] for i in range(len(midia) - 1)]
+        r["maior_intervalo_s"] = round(max(intervalos), 3)
+    if saidas and midia:
+        atrasos = [saidas[i][0] - midia[i][0] for i in range(min(len(saidas), len(midia)))]
+        r["atraso_ffmpeg_s"] = {"primeiro": round(atrasos[0], 3), "medio": round(sum(atrasos) / len(atrasos), 3),
+                                "max": round(max(atrasos), 3), "saidas": len(saidas), "entradas": len(midia)}
+    r["avisos_tv"] = list(s["avisos"])[-40:]
+    return r
+
+
+def laco_teste_tela():
+    while True:
+        time.sleep(2)
+        if not ARQ_PEDIDO_TESTE.exists():
+            continue
+        try:
+            r = teste_tela_ao_vivo()
+        except Exception as erro:
+            import traceback
+            r = {"erro": repr(erro), "rastro": traceback.format_exc()[-1500:]}
+        try:
+            ARQ_PEDIDO_TESTE.unlink()
+        except OSError:
+            pass
+        salvar_json(PASTA_DADOS / "teste_tela.json", r)
 
 
 # ---------- Tempo de TV, limite de uso, alarme na TV e relatório da semana ----------
@@ -8620,8 +9095,11 @@ if __name__ == "__main__":
     threading.Thread(target=atualizar_apps_das_tvs, daemon=True).start()
     threading.Thread(target=laco_codigo_novo, daemon=True).start()
     threading.Thread(target=laco_tunel, daemon=True).start()
+    threading.Thread(target=laco_teste_tela, daemon=True).start()
     if not achar_ffmpeg():  # pra tela ao vivo no iPhone
         threading.Thread(target=instalar_ffmpeg, daemon=True).start()
+    if not tem_av():  # decodificador sem atraso pra tela ao vivo no celular
+        threading.Thread(target=instalar_av, daemon=True).start()
     if config_bloqueador()["ligado"]:
         threading.Thread(target=ligar_bloqueador, daemon=True).start()
     if sys.platform == "win32" and achar_cloudflared():

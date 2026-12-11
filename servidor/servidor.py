@@ -23,6 +23,7 @@ import struct
 import http.client
 import os
 import re
+import html as html_mod
 import secrets
 import shutil
 import socket
@@ -102,7 +103,9 @@ VALIDADE_TOKEN = 12 * 3600  # o login vale 12 horas
 LIMITE_UPLOAD = 2 * 1024 * 1024 * 1024  # 2 GB por arquivo enviado
 MODELO_IA = os.environ.get("IA_MODELO", "claude-sonnet-5-5")
 # Gemini: tenta o primeiro; se der erro ou demorar, tenta o próximo
-MODELOS_GEMINI = [os.environ.get("IA_MODELO_GEMINI", "gemini-3.6-flash"), "gemini-3.5-flash-lite"]
+# (a conta grátis tem limite por modelo: o flash-lite é rápido e tem bem mais pedidos por dia; se um esgotar, vai pro próximo)
+MODELOS_GEMINI = [os.environ.get("IA_MODELO_GEMINI", "gemini-3.5-flash-lite"), "gemini-3-flash-preview",
+                  "gemini-3.1-flash-lite", "gemini-3.6-flash"]
 
 TECLAS = {
     "BACK": 4,
@@ -2550,7 +2553,8 @@ def chamar_gemini(conteudos, sistema):
             if erro.code in (401, 403):
                 raise ErroIA("A chave do Gemini foi recusada. Confira o arquivo chave_gemini.txt.")
             if erro.code == 429:
-                ultimo_erro = ErroIA("O Gemini está no limite de uso grátis agora. Tente de novo daqui a pouco.", 429)
+                ultimo_erro = ErroIA("A IA grátis chegou no limite de pedidos de hoje (o Google limita a conta grátis). "
+                                     "Ela volta sozinha mais tarde.", 429)
             else:
                 ultimo_erro = ErroIA(f"O Gemini respondeu com erro {erro.code}.")
         except (urllib.error.URLError, TimeoutError, OSError):
@@ -2658,12 +2662,16 @@ def montar_sistema(dispositivos, cenas):
         lista = "(nenhum aparelho cadastrado ainda)"
     nomes_cenas = ", ".join(f'"{c["nome"]}"' for c in cenas) or "(nenhuma)"
     return (
-        "Você é o assistente da 'Casa Conectada', um painel que controla aparelhos da "
-        "rede de casa. Responda em português do Brasil, de forma curta e simpática.\n"
-        "Você age só pelas ferramentas: apertar teclas do controle remoto (voltar, início, "
-        "setas, OK, volume, mudo, play/pause, ligar/desligar — POWER alterna), listar e "
-        "abrir apps, digitar texto, mostrar mensagem na TV, executar cenas e ligar "
-        "aparelhos pela rede.\n"
+        "Você é a assistente da 'Casa Conectada', a casa do João Vitor, em "
+        f"{ler_json(ARQ_CLIMA, {}).get('nome') or 'Sousa, PB'}. Responda em português do Brasil, de forma curta, "
+        "simpática e natural, como uma amiga que entende de tudo.\n"
+        "Você é uma assistente COMPLETA: conversa sobre qualquer assunto, explica, ajuda com estudos, contas, "
+        "receitas, dicas, curiosidades, usando o seu conhecimento. Para coisas atuais use as ferramentas: clima "
+        "(tempo de qualquer cidade), noticias, cotacao (dólar, euro, bitcoin) e pesquisar_web (resultados de jogo, "
+        "preços, horários, fatos recentes). Nunca diga que 'não tem acesso': use a ferramenta certa.\n"
+        "Na casa você controla as TVs e celulares pelo controle remoto (teclas, apps, digitar, mensagens, falar na "
+        "TV), roda cenas, cria lembretes, liga aparelhos pela rede, olha a tela de uma TV (ver_tela), vê o "
+        "histórico (ver_historico) e quem está no Wi-Fi (ver_rede).\n"
         f"Aparelhos cadastrados:\n{lista}\n"
         f"Cenas cadastradas: {nomes_cenas}\n"
         "As pessoas escrevem rápido, com gíria, abreviação e erro de digitação (ex: 'aumenta o som da sala', "
@@ -2679,8 +2687,8 @@ def montar_sistema(dispositivos, cenas):
         "Para desligar uma TV use a tecla SLEEP e para ligar use WAKEUP (não use POWER, que só alterna). "
         "Se uma ação falhar, não diga que fez: diga que falhou e o motivo, em uma frase.\n"
         "Para abrir um app, chame listar_apps antes e use o pacote que aparecer. "
-        "Se o pedido não puder ser feito com essas ferramentas, ou citar um aparelho, app "
-        "ou cena que não existe, explique com honestidade em vez de tentar. Se houver mais "
+        "Se o pedido citar um aparelho, app ou cena que não existe, explique com honestidade em vez de "
+        "tentar. Se houver mais "
         "de um aparelho possível e não der para saber qual, pergunte. Depois de agir, diga "
         "em uma frase o que foi feito."
     )
@@ -2770,6 +2778,9 @@ def executar_ferramenta(uso, dispositivos, acoes, contadores, usuario):
         acoes.append({"ok": True, "descricao": f"Cena \"{cena['nome']}\" iniciada"})
         return f"Cena \"{cena['nome']}\" iniciada em segundo plano.", True
 
+    extra = executar_ferramenta_extra(nome_ferramenta, entrada, dispositivos, acoes)
+    if extra is not None:
+        return extra
     if nome_ferramenta == "ver_casa":
         return json.dumps(resumo_para_ia(dispositivos), ensure_ascii=False), True
     if nome_ferramenta == "criar_lembrete":
@@ -6523,36 +6534,24 @@ def _porta_livre():
 
 sessoes_controle = {}  # sessao -> {"sock": socket do controle do scrcpy, "trava": Lock, "aparelho": id}
 QUALIDADES_VIDEO = {"rapida": (720, 2_000_000), "normal": (1280, 5_000_000), "alta": (1920, 10_000_000)}
+serializador_mjpeg = URLSafeTimedSerializer(_segredo, salt="casa-mjpeg")
+estado_ffmpeg = {"instalando": False, "erro": ""}
 
 
-@app.route("/api/dispositivos/<id_disp>/video")
-@exige_admin
-def video_da_tela(id_disp):
-    """Vídeo ao vivo da tela (H.264 cru) + canal de controle rápido do scrcpy (toques sem atraso)."""
-    aparelho = achar_dispositivo(id_disp)
-    if aparelho is None:
-        return jsonify({"erro": "dispositivo não cadastrado"}), 404
+def abrir_scrcpy(aparelho, tamanho, taxa, opcoes_codec, com_controle, sessao):
+    """Liga o scrcpy-server na TV e conecta no vídeo (e no controle). Devolve (dados, erro, código)."""
     jar = PASTA_DADOS / "scrcpy" / "scrcpy-server"
     if not jar.is_file():
-        return jsonify({"erro": f"Falta o scrcpy na pasta {PASTA_DADOS / 'scrcpy'}."}), 400
+        return None, f"Falta o scrcpy na pasta {PASTA_DADOS / 'scrcpy'}.", 400
     alvo = aparelho["ip"] + ":5555"
     ok, saida, codigo = adb_executar(aparelho, ["shell", "echo ok"])
     if not ok:
-        return jsonify({"erro": saida or "O aparelho não respondeu"}), codigo
+        return None, saida or "O aparelho não respondeu", codigo
     if alvo not in jar_enviado:
         ok, saida, codigo = adb_executar(aparelho, ["push", str(jar), JAR_TV], limite=60)
         if not ok:
-            return jsonify({"erro": "Não consegui mandar o programa de vídeo pra TV: " + (saida or "")[:150]}), 502
+            return None, "Não consegui mandar o programa de vídeo pra TV: " + (saida or "")[:150], 502
         jar_enviado.add(alvo)
-    tamanho, taxa = QUALIDADES_VIDEO.get(request.args.get("qualidade", ""), QUALIDADES_VIDEO["normal"])
-    try:
-        tamanho = max(480, min(1920, int(request.args.get("tamanho", tamanho))))
-    except ValueError:
-        pass
-    com_controle = request.args.get("controle", "1") != "0"
-    opcoes_codec = "i-frame-interval:int=2"
-    if request.args.get("perfil") == "baseline":  # o decodificador do iPhone (Broadway) só entende o perfil básico
-        opcoes_codec = "i-frame-interval:int=1,profile:int=1,level:int=2048"
     scid = f"{secrets.randbelow(0x7FFFFFFF):08x}"
     porta = _porta_livre()
     subprocess.run([ADB, "-s", alvo, "forward", f"tcp:{porta}", f"localabstract:scrcpy_{scid}"],
@@ -6573,8 +6572,7 @@ def video_da_tela(id_disp):
         subprocess.run([ADB, "-s", alvo, "forward", "--remove", f"tcp:{porta}"], capture_output=True, timeout=10,
                        creationflags=SEM_JANELA)
 
-    # espera o programa da TV abrir o "socket" dele (senão a ordem das conexões se perde)
-    fim = time.time() + 10
+    fim = time.time() + 10  # espera o programa da TV abrir o "socket" dele (senão a ordem das conexões se perde)
     while time.time() < fim and proc.poll() is None:
         r = subprocess.run([ADB, "-s", alvo, "shell", f"grep -c scrcpy_{scid} /proc/net/unix"], capture_output=True,
                            text=True, timeout=5, creationflags=SEM_JANELA)
@@ -6605,11 +6603,10 @@ def video_da_tela(id_disp):
         except OSError:
             pass
         limpar()
-        return jsonify({"erro": "A TV não mandou vídeo" + (f": {erro}" if erro else ".")}), 502
-    sessao = secrets.token_hex(8)
+        return None, "A TV não mandou vídeo" + (f": {erro}" if erro else "."), 502
     if ctrl is not None:
         ctrl.settimeout(None)
-        sessoes_controle[sessao] = {"sock": ctrl, "trava": threading.Lock(), "aparelho": id_disp}
+        sessoes_controle[sessao] = {"sock": ctrl, "trava": threading.Lock(), "aparelho": aparelho["id"]}
 
         def esvaziar():  # a TV às vezes manda coisas pelo controle (área de transferência): só descarta
             try:
@@ -6618,34 +6615,199 @@ def video_da_tela(id_disp):
             except OSError:
                 pass
         threading.Thread(target=esvaziar, daemon=True).start()
+    sock.settimeout(None)  # tela parada pode ficar muito tempo sem mandar nada: não desiste
+
+    def fechar():
+        sessoes_controle.pop(sessao, None)
+        for s_ in (sock, ctrl):
+            try:
+                if s_:
+                    s_.close()
+            except OSError:
+                pass
+        limpar()
+    return {"sock": sock, "primeiro": primeiro, "fechar": fechar, "controle": ctrl is not None}, "", 200
+
+
+def parametros_video():
+    tamanho, taxa = QUALIDADES_VIDEO.get(request.args.get("qualidade", ""), QUALIDADES_VIDEO["normal"])
+    try:
+        tamanho = max(480, min(1920, int(request.args.get("tamanho", tamanho))))
+    except ValueError:
+        pass
+    opcoes = "i-frame-interval:int=2"
+    if request.args.get("perfil") == "baseline":  # o decodificador em JavaScript só entende o perfil básico
+        opcoes = "i-frame-interval:int=1,profile:int=1,level:int=2048"
+    return tamanho, taxa, opcoes
+
+
+@app.route("/api/dispositivos/<id_disp>/video")
+@exige_admin
+def video_da_tela(id_disp):
+    """Vídeo ao vivo da tela (H.264 cru) + canal de controle rápido do scrcpy (toques sem atraso)."""
+    aparelho = achar_dispositivo(id_disp)
+    if aparelho is None:
+        return jsonify({"erro": "dispositivo não cadastrado"}), 404
+    tamanho, taxa, opcoes = parametros_video()
+    sessao = secrets.token_hex(8)
+    s, erro, codigo = abrir_scrcpy(aparelho, tamanho, taxa, opcoes, request.args.get("controle", "1") != "0", sessao)
+    if s is None:
+        registrar("site", request.usuario, f"Tela ao vivo de {aparelho['nome']}", False, erro)
+        return jsonify({"erro": erro}), codigo
     registrar("site", request.usuario, f"Abriu a tela de {aparelho['nome']} em tempo real no site", True)
 
     def transmitir():
         try:
-            yield primeiro
-            sock.settimeout(None)  # tela parada pode ficar muito tempo sem mandar nada: não desiste
+            yield s["primeiro"]
             while True:
-                pedaco = sock.recv(131072)
+                pedaco = s["sock"].recv(131072)
                 if not pedaco:
                     break
                 yield pedaco
         except OSError:
             pass
         finally:
-            sessoes_controle.pop(sessao, None)
-            for s_ in (sock, ctrl):
-                try:
-                    if s_:
-                        s_.close()
-                except OSError:
-                    pass
-            limpar()
+            s["fechar"]()
 
-    resposta = app.response_class(transmitir(), mimetype="video/h264",
-                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no",
-                                           "X-Sessao": sessao if ctrl is not None else "",
-                                           "Access-Control-Expose-Headers": "X-Sessao"})
-    return resposta
+    return app.response_class(transmitir(), mimetype="video/h264",
+                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no",
+                                       "X-Sessao": sessao if s["controle"] else "",
+                                       "Access-Control-Expose-Headers": "X-Sessao"})
+
+
+def achar_ffmpeg():
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return shutil.which("ffmpeg") or ""
+
+
+def instalar_ffmpeg():
+    """Baixa o ffmpeg oficial (pacote imageio-ffmpeg do PyPI) uma vez, em segundo plano."""
+    if estado_ffmpeg["instalando"]:
+        return
+    estado_ffmpeg["instalando"] = True
+    try:
+        r = subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "imageio-ffmpeg"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
+                           creationflags=SEM_JANELA)
+        estado_ffmpeg["erro"] = "" if r.returncode == 0 else (r.stdout + r.stderr).strip()[-200:]
+        import importlib
+        importlib.invalidate_caches()
+    except Exception as erro:
+        estado_ffmpeg["erro"] = str(erro)
+    finally:
+        estado_ffmpeg["instalando"] = False
+
+
+@app.route("/api/dispositivos/<id_disp>/mjpeg-link", methods=["POST"])
+@exige_admin
+def link_mjpeg(id_disp):
+    """Pro iPhone: o servidor converte o vídeo em imagens (MJPEG), que qualquer navegador mostra numa <img>."""
+    if achar_dispositivo(id_disp) is None:
+        return jsonify({"erro": "dispositivo não cadastrado"}), 404
+    if not achar_ffmpeg():
+        threading.Thread(target=instalar_ffmpeg, daemon=True).start()
+        return jsonify({"ffmpeg": False, "instalando": True, "erro": estado_ffmpeg["erro"]})
+    sessao = secrets.token_hex(8)
+    q = request.args.get("qualidade", "normal")
+    token = serializador_mjpeg.dumps({"d": id_disp, "s": sessao, "q": q, "u": request.usuario})
+    return jsonify({"ffmpeg": True, "url": "/mjpeg/" + token, "sessao": sessao})
+
+
+@app.route("/mjpeg/<token>")
+def video_mjpeg(token):
+    try:
+        d = serializador_mjpeg.loads(token, max_age=60)
+    except (BadSignature, SignatureExpired):
+        return jsonify({"erro": "link expirado"}), 403
+    aparelho = achar_dispositivo(d.get("d"))
+    exe = achar_ffmpeg()
+    if aparelho is None or not exe:
+        return jsonify({"erro": "indisponível"}), 404
+    tamanho, taxa = QUALIDADES_VIDEO.get(d.get("q"), QUALIDADES_VIDEO["normal"])
+    tamanho = min(tamanho, 1280)
+    s, erro, codigo = abrir_scrcpy(aparelho, tamanho, taxa, "i-frame-interval:int=2", True, d.get("s"))
+    if s is None:
+        registrar("site", d.get("u", "?"), f"Tela ao vivo (iPhone) de {aparelho['nome']}", False, erro)
+        return jsonify({"erro": erro}), codigo
+    registrar("site", d.get("u", "?"), f"Abriu a tela de {aparelho['nome']} em tempo real (modo celular)", True)
+    conv = subprocess.Popen([exe, "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay", "-threads", "1",
+                             "-probesize", "32", "-analyzeduration", "0", "-f", "h264", "-i", "pipe:0",
+                             "-fps_mode", "passthrough", "-q:v", "6", "-f", "mjpeg", "pipe:1"],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            creationflags=SEM_JANELA, bufsize=0)
+
+    def bombear():  # TV -> ffmpeg
+        try:
+            conv.stdin.write(s["primeiro"])
+            while True:
+                pedaco = s["sock"].recv(131072)
+                if not pedaco:
+                    break
+                conv.stdin.write(pedaco)
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                conv.stdin.close()
+            except OSError:
+                pass
+    threading.Thread(target=bombear, daemon=True).start()
+
+    def transmitir():  # ffmpeg -> navegador, uma imagem JPEG por quadro
+        buf = b""
+        try:
+            while True:
+                pedaco = conv.stdout.read1(262144) if hasattr(conv.stdout, "read1") else os.read(conv.stdout.fileno(), 262144)
+                if not pedaco:
+                    break
+                buf += pedaco
+                ultimo = None
+                while True:
+                    ini = buf.find(b"\xff\xd8")
+                    fim = buf.find(b"\xff\xd9", ini + 2) if ini >= 0 else -1
+                    if ini < 0 or fim < 0:
+                        break
+                    ultimo = buf[ini:fim + 2]
+                    buf = buf[fim + 2:]
+                if ultimo:  # se chegaram vários de uma vez, manda só o mais novo (menos atraso)
+                    yield (b"--quadro\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(ultimo)).encode() +
+                           b"\r\n\r\n" + ultimo + b"\r\n")
+                if len(buf) > 4_000_000:
+                    buf = b""
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                conv.kill()
+            except OSError:
+                pass
+            s["fechar"]()
+
+    return app.response_class(transmitir(), mimetype="multipart/x-mixed-replace; boundary=quadro",
+                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+ARQ_DIAG_TELA = PASTA_DADOS / "diagnostico_tela.jsonl"
+
+
+@app.route("/api/diagnostico-tela", methods=["POST"])
+@exige_admin
+def diagnostico_tela():
+    """O site manda como a tela ao vivo está indo (ajuda a achar problema no celular)."""
+    d = request.get_json(silent=True) or {}
+    linha = json.dumps({"t": time.time(), "u": request.usuario, "ua": request.headers.get("User-Agent", "")[:160],
+                        "d": d}, ensure_ascii=False)[:4000]
+    try:
+        if ARQ_DIAG_TELA.exists() and ARQ_DIAG_TELA.stat().st_size > 500_000:
+            ARQ_DIAG_TELA.unlink()
+        with open(ARQ_DIAG_TELA, "a", encoding="utf-8") as f:
+            f.write(linha + "\n")
+    except OSError:
+        pass
+    return jsonify({"ok": True})
 
 
 @app.route("/api/controle-rapido/<sessao>", methods=["POST"])
@@ -7500,6 +7662,244 @@ def laco_tunel():
         time.sleep(60)
 
 
+# ---------- Ferramentas extras da IA: clima, notícias, cotação, pesquisa, ver a tela, histórico, rede ----------
+CODIGOS_CLIMA_TXT = {k: v[1] for k, v in CODIGOS_CLIMA.items()}
+
+
+def _limpar_html(t):
+    return re.sub(r"\s+", " ", html_mod.unescape(re.sub(r"<[^>]+>", " ", t or ""))).strip()
+
+
+def ferramenta_clima(cidade="", dias=1):
+    try:
+        dias = max(1, min(7, int(dias or 1)))
+    except (TypeError, ValueError):
+        dias = 1
+    if cidade:
+        g = _buscar_json_fora("https://geocoding-api.open-meteo.com/v1/search?count=1&language=pt&name="
+                              + urllib.parse.quote(str(cidade)[:60]))
+        if not g.get("results"):
+            return f"Não achei a cidade {cidade}."
+        r0 = g["results"][0]
+        lat, lon, nome = r0["latitude"], r0["longitude"], f"{r0['name']}, {r0.get('admin1', '')}"
+    else:
+        cfg = ler_json(ARQ_CLIMA, {})
+        if not cfg.get("lat"):
+            return "A cidade da casa não está configurada (no site, toque no clima do Início)."
+        lat, lon, nome = cfg["lat"], cfg["lon"], cfg.get("nome", "casa")
+    d = _buscar_json_fora(f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&timezone=auto"
+                          "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m"
+                          "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code"
+                          f"&forecast_days={dias}")
+    a = d["current"]
+    linhas = [f"{nome} agora: {round(a['temperature_2m'])}°C (sensação {round(a['apparent_temperature'])}°C), "
+              f"{CODIGOS_CLIMA_TXT.get(int(a.get('weather_code', 0)), '')}, umidade {a.get('relative_humidity_2m')}%, "
+              f"vento {round(a.get('wind_speed_10m', 0))} km/h."]
+    dd = d["daily"]
+    for i, dia in enumerate(dd["time"]):
+        linhas.append(f"{dia}: mín {round(dd['temperature_2m_min'][i])}°, máx {round(dd['temperature_2m_max'][i])}°, "
+                      f"chuva {dd['precipitation_probability_max'][i]}%, {CODIGOS_CLIMA_TXT.get(int(dd['weather_code'][i]), '')}")
+    return "\n".join(linhas)
+
+
+def ferramenta_noticias(assunto=""):
+    url = ("https://news.google.com/rss/search?q=" + urllib.parse.quote(assunto) if assunto else
+           "https://news.google.com/rss?") + ("&" if assunto else "") + "hl=pt-BR&gl=BR&ceid=BR:pt-419"
+    pedido = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(pedido, timeout=12) as r:
+        xml = r.read(600_000).decode("utf-8", "replace")
+    itens = re.findall(r"<item>(.*?)</item>", xml, re.S)[:8]
+    saida = []
+    for it in itens:
+        titulo = _limpar_html((re.search(r"<title>(.*?)</title>", it, re.S) or [None, ""])[1])
+        data = (re.search(r"<pubDate>(.*?)</pubDate>", it, re.S) or [None, ""])[1][:16]
+        saida.append(f"- {titulo} ({data})")
+    return ("Manchetes (Google Notícias):\n" + "\n".join(saida)) if saida else "Não achei notícias sobre isso."
+
+
+def ferramenta_cotacao(moedas="USD,EUR,BTC"):
+    pares = ",".join(f"{m.strip().upper()}-BRL" for m in str(moedas or "USD").split(",")[:6] if m.strip())
+    d = _buscar_json_fora("https://economia.awesomeapi.com.br/json/last/" + pares)
+    if not isinstance(d, dict) or d.get("status"):
+        return "O serviço de cotação não respondeu agora."
+    return "\n".join(f"{v.get('name')}: R$ {float(v.get('bid', 0)):.2f} (variação {v.get('pctChange')}% hoje)" for v in d.values())
+
+
+def ferramenta_pesquisar(pergunta):
+    """Pesquisa na internet (DuckDuckGo, e Bing se não der) e devolve os resumos dos resultados."""
+    q = urllib.parse.quote(str(pergunta)[:200])
+    cab = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36",
+           "Accept-Language": "pt-BR,pt;q=0.9"}
+    resultados = []
+    try:
+        with urllib.request.urlopen(urllib.request.Request("https://html.duckduckgo.com/html/?kl=br-pt&q=" + q, headers=cab), timeout=12) as r:
+            h = r.read(800_000).decode("utf-8", "replace")
+        for bloco in re.findall(r'class="result__body.*?(?=class="result__body|$)', h, re.S)[:8]:
+            t = re.search(r'class="result__a"[^>]*>(.*?)</a>', bloco, re.S)
+            sn = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', bloco, re.S)
+            if t:
+                resultados.append(f"- {_limpar_html(t.group(1))}: {_limpar_html(sn.group(1) if sn else '')}")
+    except Exception:
+        pass
+    if not resultados:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"https://www.bing.com/search?setlang=pt-br&cc=BR&q={q}", headers=cab),
+                                        timeout=12) as r:
+                h = r.read(1_500_000).decode("utf-8", "replace")
+            for bloco in re.findall(r'<li class="b_algo".*?</li>', h, re.S)[:8]:
+                t = re.search(r"<h2.*?>(.*?)</h2>", bloco, re.S)
+                p = re.search(r"<p[^>]*>(.*?)</p>", bloco, re.S)
+                if t:
+                    resultados.append(f"- {_limpar_html(t.group(1))}: {_limpar_html(p.group(1) if p else '')}")
+        except Exception:
+            pass
+    if not resultados:
+        return "A pesquisa na internet não respondeu agora."
+    return "Resultados da pesquisa (resuma com suas palavras, diga que pode não estar 100% atualizado):\n" + "\n".join(resultados)
+
+
+def capturar_tela(aparelho):
+    """Print da tela pelo ADB (PNG). Devolve bytes ou None."""
+    alvo = aparelho["ip"] + ":5555"
+    try:
+        with trava_do_aparelho(alvo):
+            if alvo not in conexoes and not conectar(alvo)[0]:
+                return None
+            r = subprocess.run([ADB, "-s", alvo, "exec-out", "screencap", "-p"], timeout=15, capture_output=True,
+                               creationflags=SEM_JANELA)
+            if r.stdout.startswith(b"\x89PNG"):
+                return r.stdout
+            subprocess.run([ADB, "-s", alvo, "shell", "screencap -p /data/local/tmp/casa_tela.png"], timeout=15,
+                           capture_output=True, creationflags=SEM_JANELA)
+            r = subprocess.run([ADB, "-s", alvo, "exec-out", "cat /data/local/tmp/casa_tela.png"], timeout=15,
+                               capture_output=True, creationflags=SEM_JANELA)
+            return r.stdout if r.stdout.startswith(b"\x89PNG") else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def gemini_ver_imagem(imagem, pergunta, tipo="image/jpeg"):
+    if not ler_chave_gemini():
+        raise ErroIA("Pra entender imagens precisa da chave do Gemini.")
+    try:
+        from PIL import Image
+        img = Image.open(io.BytesIO(imagem)).convert("RGB")
+        img.thumbnail((1280, 1280))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=80)
+        imagem, tipo = buf.getvalue(), "image/jpeg"
+    except Exception:
+        pass
+    corpo = json.dumps({"contents": [{"role": "user", "parts": [
+        {"inline_data": {"mime_type": tipo, "data": base64.b64encode(imagem).decode("ascii")}},
+        {"text": pergunta + "\nResponda em português do Brasil, curto e direto."}]}],
+        "generationConfig": {"maxOutputTokens": 600}}).encode()
+    ultimo = ErroIA("Não consegui analisar a imagem.")
+    for modelo in MODELOS_GEMINI:
+        try:
+            pedido = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent",
+                                            data=corpo, headers={"content-type": "application/json",
+                                                                 "x-goog-api-key": ler_chave_gemini()})
+            with urllib.request.urlopen(pedido, timeout=40) as r:
+                d = json.load(r)
+            partes = ((d.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+            return "".join(p_.get("text", "") for p_ in partes if not p_.get("thought")).strip() or "Não consegui descrever."
+        except urllib.error.HTTPError as erro:
+            ultimo = ErroIA("A IA está no limite de uso grátis agora." if erro.code == 429 else f"Erro {erro.code} ao ver a imagem.")
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError):
+            ultimo = ErroIA("Não consegui falar com a IA.")
+    raise ultimo
+
+
+def ferramenta_historico(n=15):
+    linhas = []
+    try:
+        with open(ARQ_HISTORICO, encoding="utf-8") as f:
+            ultimas = f.readlines()[-int(n or 15):]
+        for l in ultimas:
+            try:
+                e = json.loads(l)
+            except ValueError:
+                continue
+            linhas.append(f"{datetime.fromtimestamp(e.get('t', 0)):%d/%m %H:%M} {e.get('usuario', '')}: {e.get('acao', '')}"
+                          + ("" if e.get("ok", True) else f" (falhou: {e.get('erro', '')})"))
+    except OSError:
+        pass
+    return "\n".join(linhas) or "Histórico vazio."
+
+
+def ferramenta_rede():
+    with trava_rede:
+        itens = list(estado_rede.get("itens") or [])
+        quando = estado_rede.get("quando", 0)
+    if not itens:
+        return "Ainda não varri a rede (acontece a cada 3 minutos)."
+    linhas = [f"Aparelhos no Wi-Fi ({len(itens)}), visto às {datetime.fromtimestamp(quando):%H:%M}:"]
+    for i in itens:
+        nome = i.get("apelido") or i.get("cadastrado") or i.get("nome") or i.get("fabricante") or "desconhecido"
+        extra = (" (roteador)" if i.get("roteador") else "") + (" (este servidor)" if i.get("este") else "") + \
+            (f" (de {i.get('dono_nome')})" if i.get("dono_nome") else "")
+        linhas.append(f"- {nome}{extra} · {i.get('ip')} · {i.get('fabricante', '')}")
+    return "\n".join(linhas)
+
+
+FERRAMENTAS += [
+    {"name": "clima", "description": "Tempo agora e previsão (até 7 dias) de qualquer cidade. Sem cidade = cidade da casa.",
+     "input_schema": {"type": "object", "properties": {"cidade": {"type": "string"}, "dias": {"type": "integer"}}}},
+    {"name": "noticias", "description": "Manchetes recentes do Google Notícias sobre um assunto (futebol, política, um famoso...). "
+                                         "Sem assunto = principais notícias do Brasil.",
+     "input_schema": {"type": "object", "properties": {"assunto": {"type": "string"}}}},
+    {"name": "cotacao", "description": "Cotação em reais agora: dólar (USD), euro (EUR), bitcoin (BTC) etc.",
+     "input_schema": {"type": "object", "properties": {"moedas": {"type": "string", "description": "ex: USD,EUR"}}}},
+    {"name": "pesquisar_web", "description": "Pesquisa na internet qualquer coisa atual que você não saiba (resultados, preços, "
+                                             "horários, lançamentos, fatos recentes).",
+     "input_schema": {"type": "object", "properties": {"pergunta": {"type": "string"}}, "required": ["pergunta"]}},
+    {"name": "ver_tela", "description": "Tira um print da tela de uma TV/celular e olha o que está passando (descreve, lê textos, "
+                                        "diz o filme/app).",
+     "input_schema": {"type": "object", "properties": {"dispositivo_id": {"type": "string"},
+                                                       "pergunta": {"type": "string", "description": "o que quer saber da tela"}},
+                      "required": ["dispositivo_id"]}},
+    {"name": "ver_historico", "description": "Últimas coisas que aconteceram na casa (quem mexeu em quê, falhas, alarmes).",
+     "input_schema": {"type": "object", "properties": {"quantas": {"type": "integer"}}}},
+    {"name": "ver_rede", "description": "Lista os aparelhos conectados no Wi-Fi agora (celulares, PCs, TVs, desconhecidos).",
+     "input_schema": {"type": "object", "properties": {}}},
+]
+
+
+def executar_ferramenta_extra(nome, entrada, dispositivos, acoes):
+    """Ferramentas que só leem informação. Devolve (texto, ok) ou None se não for uma delas."""
+    try:
+        if nome == "clima":
+            return ferramenta_clima(entrada.get("cidade", ""), entrada.get("dias", 1)), True
+        if nome == "noticias":
+            return ferramenta_noticias(entrada.get("assunto", "")), True
+        if nome == "cotacao":
+            return ferramenta_cotacao(entrada.get("moedas", "USD,EUR,BTC")), True
+        if nome == "pesquisar_web":
+            return ferramenta_pesquisar(entrada.get("pergunta", "")), True
+        if nome == "ver_historico":
+            return ferramenta_historico(min(40, int(entrada.get("quantas", 15) or 15))), True
+        if nome == "ver_rede":
+            return ferramenta_rede(), True
+        if nome == "ver_tela":
+            aparelho = next((d for d in dispositivos if d["id"] == entrada.get("dispositivo_id")), None)
+            if aparelho is None:
+                return "Aparelho não encontrado.", False
+            png = capturar_tela(aparelho)
+            if not png:
+                return "Não consegui tirar o print dessa tela.", False
+            pergunta = entrada.get("pergunta") or "Descreva o que está passando nesta tela de TV (app, filme, programa, textos)."
+            texto = gemini_ver_imagem(png, pergunta + " Se a imagem estiver toda preta, diga que a tela está preta "
+                                                     "(TV em espera ou vídeo protegido).", "image/png")
+            acoes.append({"ok": True, "descricao": f"Olhou a tela de {aparelho['nome']}"})
+            return texto, True
+    except ErroIA as erro:
+        return str(erro), False
+    except Exception as erro:  # serviço de fora fora do ar etc.
+        return f"Não deu pra buscar isso agora ({erro.__class__.__name__}).", False
+    return None
+
+
 # ---------- Bot do Telegram ----------
 # Você cria o bot no @BotFather, cola o token no site e manda /start CODIGO pro bot.
 # Depois é só escrever pra ele ("desliga a TV da sala") de qualquer lugar.
@@ -7713,6 +8113,22 @@ def telegram_ouvir(chat_id, audio, token):
     return texto
 
 
+def telegram_foto(chat_id, msg, token):
+    """Mandaram uma foto: a IA olha e responde (a legenda vira a pergunta)."""
+    try:
+        telegram_api("sendChatAction", {"chat_id": chat_id, "action": "typing"}, token=token)
+        maior = max(msg["photo"], key=lambda f: f.get("file_size", 0))
+        info = telegram_api("getFile", {"file_id": maior["file_id"]}, token=token)
+        with urllib.request.urlopen(f"https://api.telegram.org/file/bot{token}/{info['file_path']}", timeout=60) as r:
+            dados = r.read(10 * 1024 * 1024)
+        pergunta = msg.get("caption") or "O que tem nesta imagem? Se for um problema, um texto ou uma conta, ajude."
+        telegram_enviar(chat_id, gemini_ver_imagem(dados, pergunta))
+    except ErroIA as erro:
+        telegram_enviar(chat_id, str(erro))
+    except Exception as erro:
+        telegram_enviar(chat_id, f"Não consegui ver a foto ({erro.__class__.__name__}).")
+
+
 def laco_telegram():
     """Fica perguntando ao Telegram se chegou mensagem (long polling). Não precisa abrir porta no roteador."""
     deslocamento = 0
@@ -7742,6 +8158,9 @@ def laco_telegram():
                 texto = msg.get("text")
                 chat = msg.get("chat") or {}
                 if chat.get("type") != "private":
+                    continue
+                if msg.get("photo") and str(chat.get("id")) in config_telegram()["chats"]:
+                    threading.Thread(target=telegram_foto, args=(chat["id"], msg, token), daemon=True).start()
                     continue
                 audio = msg.get("voice") or msg.get("audio")
                 if not texto and audio and str(chat.get("id")) in config_telegram()["chats"]:
@@ -7924,6 +8343,8 @@ if __name__ == "__main__":
     threading.Thread(target=atualizar_apps_das_tvs, daemon=True).start()
     threading.Thread(target=laco_codigo_novo, daemon=True).start()
     threading.Thread(target=laco_tunel, daemon=True).start()
+    if not achar_ffmpeg():  # pra tela ao vivo no iPhone
+        threading.Thread(target=instalar_ffmpeg, daemon=True).start()
     if config_bloqueador()["ligado"]:
         threading.Thread(target=ligar_bloqueador, daemon=True).start()
     if ler_json(ARQ_TUNEL, {}).get("ligado"):

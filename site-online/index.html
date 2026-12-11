@@ -1411,6 +1411,7 @@
       <div class="jtv-palco" id="palcoJanelaTV">
         <video id="videoJanelaTV" muted autoplay playsinline disablepictureinpicture></video>
         <img id="fotoJanelaTV" class="escondido" alt="Tela da TV">
+        <img id="mjpegJanelaTV" class="escondido" alt="Tela da TV ao vivo">
         <span class="jtv-estado" id="estadoJanelaTV">conectando...</span>
       </div>
       <div class="jtv-teclas">
@@ -3059,6 +3060,7 @@
                        qualidade: (function () { try { return localStorage.getItem("qualidade_tela") || "normal"; } catch (e) { return "normal"; } })() };
     function estadoJanelaTV(t) { pegar("estadoJanelaTV").textContent = t; }
     function fecharJanelaTV() {
+      if (janelaTV.aberta) { diag("fechou"); enviarDiag(); }
       janelaTV.aberta = false;
       janelaTV.sessao = "";
       if (janelaTV.parar) { try { janelaTV.parar(); } catch (e) { /* */ } janelaTV.parar = null; }
@@ -3076,6 +3078,9 @@
       fecharJanelaTV();
       janelaTV.aberta = true;
       janelaTV.aparelho = atual.id;
+      janelaTV.diag = { inicio: Date.now(), eventos: [], tela: window.innerWidth + "x" + window.innerHeight };
+      clearInterval(janelaTV.relogioDiag);
+      janelaTV.relogioDiag = setInterval(function () { if (janelaTV.aberta) enviarDiag(); else clearInterval(janelaTV.relogioDiag); }, 4000);
       pegar("tituloJanelaTV").textContent = (ICONES[atual.tipo] || "📺") + " " + atual.nome;
       pegar("qualidadeJanelaTV").value = janelaTV.qualidade;
       pegar("janelaTV").classList.remove("escondido");
@@ -3088,13 +3093,16 @@
       const c = pegar("canvasJanelaTV"); if (c) c.remove();
       const ms = window.MediaSource;
       const temMSE = window.JMuxer && ms && ms.isTypeSupported && ms.isTypeSupported('video/mp4; codecs="avc1.42E01E"');
+      pegar("mjpegJanelaTV").classList.add("escondido"); pegar("mjpegJanelaTV").removeAttribute("src");
       if (temMSE && !janelaTV.forcarCanvas) iniciarVideoJanelaTV();
-      else if (window.Worker && window.fetch) iniciarCanvasJanelaTV();  // iPhone e navegadores sem o player de vídeo ao vivo
+      else if (!janelaTV.semMjpeg) iniciarMjpegJanelaTV();  // iPhone: o servidor converte em imagens (funciona em tudo)
+      else if (window.Worker && window.fetch) iniciarCanvasJanelaTV();
       else iniciarFotosJanelaTV("Este navegador não toca o vídeo ao vivo. Mostrando fotos.");
     }
     async function iniciarVideoJanelaTV() {
       janelaTV.modo = "video";
       janelaTV.sessao = "";
+      diag("modo video (MSE)");
       const v = pegar("videoJanelaTV"), foto = pegar("fotoJanelaTV");
       v.disableRemotePlayback = true;
       v.classList.remove("escondido"); foto.classList.add("escondido");
@@ -3151,6 +3159,68 @@
         iniciarFotosJanelaTV("Sem vídeo (" + erro.message + "). Mostrando fotos.");
       }
     }
+    // iPhone: o servidor transforma o vídeo em imagens JPEG seguidas (MJPEG) e o navegador só mostra
+    async function iniciarMjpegJanelaTV() {
+      janelaTV.modo = "mjpeg";
+      janelaTV.sessao = "";
+      const v = pegar("videoJanelaTV"), foto = pegar("fotoJanelaTV"), img = pegar("mjpegJanelaTV");
+      v.classList.add("escondido"); foto.classList.add("escondido");
+      estadoJanelaTV("conectando...");
+      try {
+        const d = await postar("/api/dispositivos/" + encodeURIComponent(janelaTV.aparelho) + "/mjpeg-link?qualidade=" + janelaTV.qualidade, {});
+        if (!d.ffmpeg) {
+          diag("mjpeg sem ffmpeg: " + (d.erro || "instalando"));
+          estadoJanelaTV("Preparando o modo celular no servidor (só na primeira vez, 1 a 2 minutos)... enquanto isso, outro modo.");
+          janelaTV.semMjpeg = true;
+          setTimeout(function () { janelaTV.semMjpeg = false; }, 90000);
+          iniciarCanvasJanelaTV();
+          return;
+        }
+        if (!janelaTV.aberta) return;
+        janelaTV.sessao = d.sessao;
+        let quadros = 0, ultimo = Date.now(), q0 = 0, chegou = false;
+        img.onload = function () { quadros++; chegou = true; };  // no Safari dispara a cada imagem nova
+        img.onerror = function () {
+          if (!janelaTV.aberta || janelaTV.modo !== "mjpeg") return;
+          diag("mjpeg erro na imagem");
+          if (!chegou) { janelaTV.semMjpeg = true; iniciarCanvasJanelaTV(); }
+          else { estadoJanelaTV("reconectando..."); setTimeout(function () { if (janelaTV.aberta) iniciarJanelaTV(); }, 800); }
+        };
+        img.src = enderecoServidor + d.url;
+        img.classList.remove("escondido");
+        janelaTV.parar = function () { img.removeAttribute("src"); img.classList.add("escondido"); };
+        const relogio = setInterval(function () {
+          if (!janelaTV.aberta || janelaTV.modo !== "mjpeg") { clearInterval(relogio); return; }
+          const agora = Date.now();
+          const fps = Math.round((quadros - q0) * 1000 / (agora - ultimo)); q0 = quadros; ultimo = agora;
+          estadoJanelaTV(img.naturalWidth ? "● ao vivo" + (fps ? " · " + fps + " qps" : "") + " · toque rápido" : "conectando...");
+          janelaTV.diag.quadros = quadros; janelaTV.diag.w = img.naturalWidth; janelaTV.diag.h = img.naturalHeight;
+        }, 1000);
+        setTimeout(function () {  // em 10 s nada apareceu: tenta o decodificador próprio
+          if (janelaTV.aberta && janelaTV.modo === "mjpeg" && !img.naturalWidth) { diag("mjpeg sem imagem em 10s"); janelaTV.semMjpeg = true; iniciarJanelaTV(); }
+        }, 10000);
+      } catch (erro) {
+        diag("mjpeg falhou: " + erro.message);
+        janelaTV.semMjpeg = true;
+        if (janelaTV.aberta) iniciarCanvasJanelaTV();
+      }
+    }
+    // Diagnóstico: manda pro servidor como a tela ao vivo está indo (pra achar problema no celular)
+    function diag(evento) {
+      if (!janelaTV.diag) return;
+      janelaTV.diag.eventos.push(Math.round((Date.now() - janelaTV.diag.inicio) / 100) / 10 + "s " + evento);
+      if (janelaTV.diag.eventos.length > 40) janelaTV.diag.eventos.shift();
+    }
+    function enviarDiag() {
+      if (!janelaTV.diag) return;
+      const v = pegar("videoJanelaTV");
+      const d = Object.assign({}, janelaTV.diag, { modo: janelaTV.modo, sessao: !!janelaTV.sessao, mse: !!window.MediaSource,
+        mms: !!window.ManagedMediaSource, seguro: window.isSecureContext, video: { w: v.videoWidth, h: v.videoHeight, rs: v.readyState,
+        t: v.currentTime, pausado: v.paused, erro: v.error ? v.error.code : 0 } });
+      fetch(enderecoServidor + "/api/diagnostico-tela", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify(d) }).catch(function () {});
+    }
+
     // Plano do iPhone: decodifica o vídeo aqui mesmo (Broadway) e desenha num canvas — sem depender do player do Safari
     let broadwayCarregado = null;
     function carregarBroadway() {
@@ -3171,6 +3241,7 @@
     async function iniciarCanvasJanelaTV() {
       janelaTV.modo = "canvas";
       janelaTV.sessao = "";
+      diag("modo canvas");
       const v = pegar("videoJanelaTV"), foto = pegar("fotoJanelaTV"), palco = pegar("palcoJanelaTV");
       v.classList.add("escondido"); foto.classList.add("escondido");
       estadoJanelaTV("conectando... (a primeira vez leva uns segundos)");
@@ -3188,7 +3259,8 @@
         canvas.id = "canvasJanelaTV";
         palco.insertBefore(canvas, foto);
         let pendentes = 0, quadros = 0, pulando = false;
-        jogador.onPictureDecoded = function () { pendentes = Math.max(0, pendentes - 1); quadros++; };
+        jogador.onPictureDecoded = function (b, w, h) { pendentes = Math.max(0, pendentes - 1); quadros++;
+          janelaTV.diag.quadros = quadros; janelaTV.diag.w = w; janelaTV.diag.h = h; };
         const qualidade = janelaTV.qualidade === "alta" ? "normal" : janelaTV.qualidade;  // o decodificador do celular é mais fraco
         const r = await fetch(enderecoServidor + "/api/dispositivos/" + encodeURIComponent(janelaTV.aparelho) + "/video?perfil=baseline&qualidade=" + qualidade,
           { headers: { Authorization: "Bearer " + token }, signal: controle.signal, cache: "no-store" });
@@ -3196,9 +3268,13 @@
         janelaTV.sessao = r.headers.get("X-Sessao") || "";
         const leitor = r.body.getReader();
         let resto = new Uint8Array(0), recebeu = 0, t0 = Date.now(), q0 = 0;
+        if (jogador.worker) jogador.worker.onerror = function (e) { diag("worker erro: " + (e.message || "?")); };
         const entregar = function (nal) {  // nal com o código de início (00 00 00 01)
           let i = nal[2] === 1 ? 3 : 4;
           const tipo = nal[i] & 31;
+          janelaTV.diag.nal = janelaTV.diag.nal || {};
+          janelaTV.diag.nal[tipo] = (janelaTV.diag.nal[tipo] || 0) + 1;
+          if (tipo === 7 && !janelaTV.diag.perfil) { janelaTV.diag.perfil = nal[i + 1]; diag("SPS perfil " + nal[i + 1] + (nal[i + 1] !== 66 ? " (não é básico!)" : "")); }
           if (tipo === 5 || tipo === 7 || tipo === 8) pulando = false;
           if (tipo === 1) {
             if (pendentes > 6) pulando = true;  // o celular ficou pra trás: espera o próximo quadro completo
@@ -3212,6 +3288,7 @@
           const parte = await leitor.read();
           if (parte.done || !janelaTV.aberta || janelaTV.modo !== "canvas") break;
           recebeu += parte.value.length;
+          janelaTV.diag.bytes = (janelaTV.diag.bytes || 0) + parte.value.length;
           const dados = new Uint8Array(resto.length + parte.value.length);
           dados.set(resto); dados.set(parte.value, resto.length);
           let inicio = -1, j = 0;
@@ -3237,6 +3314,7 @@
       }
     }
     async function iniciarFotosJanelaTV(motivo) {  // plano B: fotos seguidas, funciona em qualquer navegador
+      diag("modo fotos: " + motivo);
       if (janelaTV.muxer) { try { janelaTV.muxer.destroy(); } catch (e) { /* */ } janelaTV.muxer = null; }
       janelaTV.modo = "fotos";
       janelaTV.sessao = "";
@@ -3342,7 +3420,8 @@
       const palco = pegar("palcoJanelaTV");
       let inicio = null, ultimoMove = 0, ultimoPonto = null;
       const posicao = function (p) {
-        const el = janelaTV.modo === "fotos" ? pegar("fotoJanelaTV") : (janelaTV.modo === "canvas" ? pegar("canvasJanelaTV") : pegar("videoJanelaTV"));
+        const el = janelaTV.modo === "fotos" ? pegar("fotoJanelaTV") : (janelaTV.modo === "canvas" ? pegar("canvasJanelaTV") :
+          (janelaTV.modo === "mjpeg" ? pegar("mjpegJanelaTV") : pegar("videoJanelaTV")));
         if (!el) return { fx: -1, fy: -1, px: p.clientX, py: p.clientY, vw: 0, vh: 0, x: 0, y: 0 };
         const r = el.getBoundingClientRect();
         const lw = el.videoWidth || el.naturalWidth || (el.tagName === "CANVAS" ? el.width : 0) || r.width,

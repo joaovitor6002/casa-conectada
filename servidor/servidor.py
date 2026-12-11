@@ -7639,7 +7639,8 @@ def criar_chave_atalho():
 def rota_atalho():
     """Usado pelo atalho da Siri/Atalhos do iPhone: manda a frase e recebe a resposta pra falar."""
     dados = request.get_json(silent=True) or {}
-    chave = str(dados.get("chave") or request.values.get("chave") or "")
+    dados = {str(k).strip().lower(): v for k, v in dados.items()} if isinstance(dados, dict) else {}  # o iPhone põe maiúscula
+    chave = str(dados.get("chave") or request.values.get("chave") or "").strip()
     texto = str(dados.get("texto") or request.values.get("texto") or "").strip()[:300]
     usuario = ler_json(ARQ_ATALHOS, {}).get(_hash_chave(chave)) if chave else None
     if not usuario or usuario not in ler_usuarios():

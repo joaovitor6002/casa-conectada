@@ -8019,6 +8019,16 @@ def remoto_arquivo(id_disp):
     return jsonify({"ok": True, "caminho": f"Download/{nome}"})
 
 
+@app.route("/casa-acesso.apk")
+def baixar_app_acesso():
+    """O app de Android do acesso remoto (fica na pasta do site)."""
+    caminho = PASTA_SITE / "casa-acesso.apk"
+    if not caminho.is_file():
+        return jsonify({"erro": "O app ainda não está no servidor."}), 404
+    return send_file(caminho, as_attachment=True, download_name="casa-acesso.apk",
+                     mimetype="application/vnd.android.package-archive")
+
+
 @app.route("/baixar/agente.py")
 def baixar_agente():
     """O programa de acesso remoto pra rodar em outro computador (é o mesmo código aberto do GitHub)."""

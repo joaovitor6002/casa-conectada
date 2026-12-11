@@ -3452,21 +3452,39 @@
         setTimeout(function () {  // não apareceu imagem nenhuma: troca pro decodificador próprio
           if (janelaTV.aberta && janelaTV.modo === "video" && !v.videoWidth) { janelaTV.forcarCanvas = true; iniciarJanelaTV(); }
         }, 6000);
-        let config = null, ptsAnt = -1, duracao = 33;
-        const ler = criarLeitorPacotes(function (tipo, a, b, dados) {
-          if (tipo === "sessao") { janelaTV.tamReal = [a, b]; janelaTV.diag.tamReal = a + "x" + b; return; }
-          if (tipo === "config") { config = dados.slice(); return; }
-          if (ptsAnt >= 0 && a > ptsAnt) duracao = Math.min(250, Math.max(5, (a - ptsAnt) / 1000));
-          ptsAnt = a;
-          const quadro = config ? juntarBytes(config, dados) : dados;
-          config = null;
+        let config = null, ptsAnt = -1, duracao = 33, trocando = false, guardados = [];
+        const alimentar = function (quadro, dur) {
           const m = janelaTV.muxer;
-          m.feed({ video: quadro, duration: Math.round(duracao), isLastVideoFrameComplete: true });
+          if (!m) return;
+          m.feed({ video: quadro, duration: dur, isLastVideoFrameComplete: true });
           if (!m.ganchoFila && m.bufferControllers && m.bufferControllers.video && m.bufferControllers.video.sourceBuffer) {
             const bc = m.bufferControllers.video;  // o jMuxer só esvazia a fila no próximo quadro: esvazia assim que o navegador terminar
             m.ganchoFila = true;
             bc.sourceBuffer.addEventListener("updateend", function () { try { bc.doAppend(); } catch (e) { /* */ } });
           }
+        };
+        const trocarMuxer = function () {  // o celular girou: o vídeo mudou de tamanho, começa outro
+          trocando = true; guardados = [];
+          try { janelaTV.muxer.destroy(); } catch (e) { /* */ }
+          janelaTV.muxer = new JMuxer({ node: v, mode: "video", flushingTime: 0, fps: 30, clearBuffer: true, debug: false,
+            onReady: function () { trocando = false; const g = guardados; guardados = []; g.forEach(function (q) { alimentar(q[0], q[1]); }); },
+            onError: function () { estadoJanelaTV("o vídeo engasgou, continuando..."); } });
+          v.play().catch(function () {});
+        };
+        const ler = criarLeitorPacotes(function (tipo, a, b, dados) {
+          if (tipo === "sessao") {
+            const mudou = janelaTV.tamReal && (janelaTV.tamReal[0] !== a || janelaTV.tamReal[1] !== b);
+            janelaTV.tamReal = [a, b]; janelaTV.diag.tamReal = a + "x" + b;
+            if (mudou) { diag("tamanho mudou: " + a + "x" + b); trocarMuxer(); }
+            return;
+          }
+          if (tipo === "config") { config = dados.slice(); return; }
+          if (ptsAnt >= 0 && a > ptsAnt) duracao = Math.min(250, Math.max(5, (a - ptsAnt) / 1000));
+          ptsAnt = a;
+          const quadro = config ? juntarBytes(config, dados) : dados.slice();
+          config = null;
+          if (trocando) { if (guardados.length < 400) guardados.push([quadro, Math.round(duracao)]); return; }
+          alimentar(quadro, Math.round(duracao));
         });
         for (;;) {
           const parte = await leitor.read();

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nome">Casa Conectada Acesso</string>
+    <string name="nome_toques">Casa Conectada (controle remoto)</string>
+    <string name="desc_toques">Deixa quem você autorizou pelo Casa Conectada tocar, rolar e digitar neste celular enquanto vê a tela. Só funciona durante um acesso que você aceitou, e o celular mostra um aviso o tempo todo.</string>
+</resources>

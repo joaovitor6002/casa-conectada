@@ -42,3 +42,9 @@ lista_anuncios.txt
 *.jks
 tv-app/out/
 scrcpy/
+
+# App de Android do acesso remoto: só o código vai pro GitHub
+acesso-android/out/
+acesso-android/casa-acesso.apk
+site-online/casa-acesso.apk
+acesso-android/*.idsig

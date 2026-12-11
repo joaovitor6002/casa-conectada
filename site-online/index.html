@@ -2500,7 +2500,7 @@
         const dados = await api("/api/ia/status");
         pegar("avisoIA").textContent = dados.configurada
           ? ""
-          : "A IA ainda não está ligada: falta a chave de API no arquivo chave_anthropic.txt (o terminal do servidor mostra onde ele fica).";
+          : "A IA ainda não está ligada: falta a chave do Gemini no arquivo chave_gemini.txt, na pasta CasaConectada.";
         pegar("btnChat").disabled = !dados.configurada;
       } catch (erro) { /* a sessão expirada já leva ao login */ }
     }

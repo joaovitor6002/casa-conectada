@@ -82,6 +82,7 @@ ARQUIVOS_SINCRONIZADOS = set(LISTAS_SYNC)
 ARQ_HISTORICO = PASTA_DADOS / "historico.jsonl"
 ARQ_SEGREDO = PASTA_DADOS / "segredo.key"
 ARQ_CHAVE_IA = PASTA_DADOS / "chave_anthropic.txt"
+ARQ_CHAVE_GEMINI = PASTA_DADOS / "chave_gemini.txt"  # chave do Google Gemini (AI Studio)
 PASTA_CAPAS = PASTA_DADOS / "capas"  # fotos de capa dos aparelhos
 
 # Caminho do ADB (pode trocar pela variável de ambiente ADB_PATH)
@@ -100,6 +101,8 @@ PORTA = int(os.environ.get("PORTA", "5000"))
 VALIDADE_TOKEN = 12 * 3600  # o login vale 12 horas
 LIMITE_UPLOAD = 2 * 1024 * 1024 * 1024  # 2 GB por arquivo enviado
 MODELO_IA = os.environ.get("IA_MODELO", "claude-sonnet-5-5")
+# Gemini: tenta o primeiro; se der erro ou demorar, tenta o próximo
+MODELOS_GEMINI = [os.environ.get("IA_MODELO_GEMINI", "gemini-3.6-flash"), "gemini-3.5-flash-lite"]
 
 TECLAS = {
     "BACK": 4,
@@ -262,6 +265,25 @@ def ler_chave_ia():
     except OSError:
         pass
     return ""
+
+
+def ler_chave_gemini():
+    """Chave do Gemini: variável GEMINI_API_KEY ou o arquivo chave_gemini.txt."""
+    chave = os.environ.get("GEMINI_API_KEY", "").strip()
+    if chave:
+        return chave
+    try:
+        for linha in ARQ_CHAVE_GEMINI.read_text(encoding="utf-8").splitlines():
+            linha = linha.strip()
+            if linha and not linha.startswith("#"):
+                return linha
+    except OSError:
+        pass
+    return ""
+
+
+def ia_configurada():
+    return bool(ler_chave_ia() or ler_chave_gemini())
 
 
 def ler_usuarios():
@@ -2422,6 +2444,106 @@ def chamar_claude(mensagens, sistema):
         raise ErroIA("Não consegui falar com a IA. O PC está com internet?")
 
 
+def _esquema_gemini(esquema):
+    """O Gemini aceita só parte do JSON Schema: tira o que ele não entende."""
+    if isinstance(esquema, dict):
+        return {k: _esquema_gemini(v) for k, v in esquema.items() if k not in ("minimum", "maximum")}
+    if isinstance(esquema, list):
+        return [_esquema_gemini(x) for x in esquema]
+    return esquema
+
+
+def chamar_gemini(conteudos, sistema):
+    """Chamada à API do Google Gemini (generateContent), também sem instalar nada."""
+    corpo = json.dumps(
+        {
+            "systemInstruction": {"parts": [{"text": sistema}]},
+            "contents": conteudos,
+            "tools": [{"functionDeclarations": [
+                {"name": f["name"], "description": f["description"], "parameters": _esquema_gemini(f["input_schema"])}
+                for f in FERRAMENTAS]}],
+            "generationConfig": {"maxOutputTokens": 2048},
+        }
+    ).encode("utf-8")
+    ultimo_erro = ErroIA("Não consegui falar com o Gemini.")
+    for modelo in MODELOS_GEMINI:
+        pedido = urllib.request.Request(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent",
+            data=corpo,
+            headers={"content-type": "application/json", "x-goog-api-key": ler_chave_gemini()},
+        )
+        try:
+            with urllib.request.urlopen(pedido, timeout=25) as resposta:
+                return json.load(resposta)
+        except urllib.error.HTTPError as erro:
+            if erro.code in (401, 403):
+                raise ErroIA("A chave do Gemini foi recusada. Confira o arquivo chave_gemini.txt.")
+            if erro.code == 429:
+                ultimo_erro = ErroIA("O Gemini está no limite de uso grátis agora. Tente de novo daqui a pouco.", 429)
+            else:
+                ultimo_erro = ErroIA(f"O Gemini respondeu com erro {erro.code}.")
+        except (urllib.error.URLError, TimeoutError, OSError):
+            ultimo_erro = ErroIA("Não consegui falar com o Gemini. O PC está com internet?")
+    raise ultimo_erro
+
+
+def conversar_claude(mensagens, sistema, executar):
+    for _ in range(8):
+        resposta = chamar_claude(mensagens, sistema)
+        blocos = limpar_blocos(resposta.get("content", []))
+        usos = [b for b in blocos if b["type"] == "tool_use"]
+        if resposta.get("stop_reason") != "tool_use" or not usos:
+            return "".join(b["text"] for b in blocos if b["type"] == "text").strip() or "Pronto."
+        mensagens.append({"role": "assistant", "content": blocos})
+        resultados = []
+        for uso in usos:
+            texto, ok = executar(uso)
+            resultados.append({"type": "tool_result", "tool_use_id": uso["id"], "content": texto, "is_error": not ok})
+        mensagens.append({"role": "user", "content": resultados})
+    return "Parei por segurança depois de várias tentativas."
+
+
+def conversar_gemini(mensagens, sistema, executar):
+    conteudos = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
+                 for m in mensagens]
+    for _ in range(8):
+        resposta = chamar_gemini(conteudos, sistema)
+        candidatos = resposta.get("candidates") or []
+        if not candidatos:
+            raise ErroIA("O Gemini não respondeu esse pedido. Tente escrever de outro jeito.")
+        partes = (candidatos[0].get("content") or {}).get("parts") or []
+        chamadas = [p["functionCall"] for p in partes if isinstance(p.get("functionCall"), dict)]
+        if not chamadas:
+            return "".join(p.get("text", "") for p in partes if not p.get("thought")).strip() or "Pronto."
+        conteudos.append({"role": "model", "parts": partes})  # volta igual (com a assinatura do raciocínio)
+        respostas = []
+        for c in chamadas:
+            texto, ok = executar({"name": c.get("name"), "input": c.get("args") or {}})
+            retorno = {"name": c.get("name"), "response": {"resultado" if ok else "erro": texto}}
+            if c.get("id"):
+                retorno["id"] = c["id"]
+            respostas.append({"functionResponse": retorno})
+        conteudos.append({"role": "user", "parts": respostas})
+    return "Parei por segurança depois de várias tentativas."
+
+
+def conversar_ia(mensagens, usuario):
+    """Manda a conversa pra IA (Claude se tiver a chave, senão Gemini). Devolve (resposta, ações)."""
+    dispositivos = listar_dispositivos_salvos()
+    sistema = montar_sistema(dispositivos, listar_cenas_salvas())
+    acoes = []
+    contadores = {"comandos": 0, "acoes": 0}
+
+    def executar(uso):
+        return executar_ferramenta(uso, dispositivos, acoes, contadores, usuario)
+
+    if ler_chave_ia():
+        texto = conversar_claude(mensagens, sistema, executar)
+    else:
+        texto = conversar_gemini(mensagens, sistema, executar)
+    return texto, acoes
+
+
 def montar_sistema(dispositivos, cenas):
     if dispositivos:
         lista = "\n".join(
@@ -2441,6 +2563,11 @@ def montar_sistema(dispositivos, cenas):
         "aparelhos pela rede.\n"
         f"Aparelhos cadastrados:\n{lista}\n"
         f"Cenas cadastradas: {nomes_cenas}\n"
+        "As pessoas escrevem rápido, com gíria, abreviação e erro de digitação (ex: 'aumenta o som da sala', "
+        "'bota no youtube', 'desliga a tv do quarto'): entenda a intenção. 'Sala' e 'quarto' se referem "
+        "à TV daquele cômodo. Se só existir uma TV, use ela.\n"
+        "Para desligar uma TV use a tecla SLEEP e para ligar use WAKEUP (não use POWER, que só alterna). "
+        "Se uma ação falhar, não diga que fez: diga que falhou e o motivo, em uma frase.\n"
         "Para abrir um app, chame listar_apps antes e use o pacote que aparecer. "
         "Se o pedido não puder ser feito com essas ferramentas, ou citar um aparelho, app "
         "ou cena que não existe, explique com honestidade em vez de tentar. Se houver mais "
@@ -2542,15 +2669,15 @@ def chat_liberado(usuario):
 @app.route("/api/ia/status")
 @exige_login
 def ia_status():
-    return jsonify({"configurada": bool(ler_chave_ia())})
+    return jsonify({"configurada": ia_configurada(), "provedor": "claude" if ler_chave_ia() else ("gemini" if ler_chave_gemini() else "")})
 
 
 @app.route("/api/chat", methods=["POST"])
 @exige_login
 def chat():
-    if not ler_chave_ia():
+    if not ia_configurada():
         return jsonify(
-            {"erro": "A IA ainda não está configurada: falta a chave no arquivo chave_anthropic.txt."}
+            {"erro": "A IA ainda não está configurada: falta a chave no chave_gemini.txt (ou chave_anthropic.txt)."}
         ), 503
     if not chat_liberado(request.usuario):
         return jsonify({"erro": "Calma! Muitas mensagens em 1 minuto."}), 429
@@ -2572,40 +2699,11 @@ def chat():
     if not mensagens or mensagens[-1]["role"] != "user":
         return jsonify({"erro": "mensagem inválida"}), 400
 
-    dispositivos = listar_dispositivos_salvos()
-    sistema = montar_sistema(dispositivos, listar_cenas_salvas())
-    acoes = []
-    contadores = {"comandos": 0, "acoes": 0}
-
     try:
-        for _ in range(8):
-            resposta = chamar_claude(mensagens, sistema)
-            blocos = limpar_blocos(resposta.get("content", []))
-            usos = [b for b in blocos if b["type"] == "tool_use"]
-
-            if resposta.get("stop_reason") != "tool_use" or not usos:
-                texto = "".join(b["text"] for b in blocos if b["type"] == "text").strip()
-                return jsonify({"resposta": texto or "Pronto.", "acoes": acoes})
-
-            mensagens.append({"role": "assistant", "content": blocos})
-            resultados = []
-            for uso in usos:
-                texto, ok = executar_ferramenta(uso, dispositivos, acoes, contadores, request.usuario)
-                resultados.append(
-                    {
-                        "type": "tool_result",
-                        "tool_use_id": uso["id"],
-                        "content": texto,
-                        "is_error": not ok,
-                    }
-                )
-            mensagens.append({"role": "user", "content": resultados})
+        texto, acoes = conversar_ia(mensagens, request.usuario)
     except ErroIA as erro:
         return jsonify({"erro": str(erro)}), erro.status
-
-    return jsonify(
-        {"resposta": "Parei por segurança depois de várias tentativas.", "acoes": acoes}
-    )
+    return jsonify({"resposta": texto, "acoes": acoes})
 
 
 # ---------- Atualizações automáticas ----------
@@ -4188,7 +4286,18 @@ def entender_comando(texto, aparelhos, cenas):
 def rota_falar():
     texto = str((request.get_json(silent=True) or {}).get("texto", ""))[:300]
     aparelhos = listar_dispositivos_salvos()
+    erro_ia = ""
+    if texto.strip() and ia_configurada() and chat_liberado(request.usuario):
+        # com IA ligada, ela entende o pedido (bem melhor que as palavras-chave)
+        try:
+            resposta, acoes = conversar_ia([{"role": "user", "content": texto}], request.usuario)
+            return jsonify({"entendeu": True, "ok": all(a["ok"] for a in acoes), "resposta": resposta,
+                            "acoes": acoes, "ia": True})
+        except ErroIA as erro:
+            erro_ia = str(erro)
     passos, cena, resposta = entender_comando(texto, aparelhos, listar_cenas_salvas())
+    if erro_ia and passos is None and cena is None:
+        resposta = f"{resposta} (A IA não respondeu: {erro_ia})"
     if passos is None and cena is None:
         return jsonify({"entendeu": False, "resposta": resposta})
     if cena is not None:
@@ -4452,7 +4561,7 @@ def apagar_rotina(id_r):
 
 # ---------- Backup automático dos dados da casa ----------
 PASTA_BACKUPS = PASTA_DADOS / "backups"
-FORA_DO_BACKUP = {"segredo.key", "chave_anthropic.txt", "email.json", "atualizacao.json", "tunel.json"}
+FORA_DO_BACKUP = {"segredo.key", "chave_anthropic.txt", "chave_gemini.txt", "email.json", "atualizacao.json", "tunel.json"}
 NOME_BACKUP_RE = re.compile(r"^casa-[0-9_-]+(-[a-z-]+)?\.zip$")
 serializador_backup = URLSafeTimedSerializer(_segredo, salt="casa-backup")
 TIPO_BACKUP_RE = re.compile(r"^casa-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-([a-z-]+))?$")
@@ -6290,8 +6399,12 @@ if __name__ == "__main__" and "--procurar" in sys.argv:
 
 if __name__ == "__main__":
     print(f"Dados e arquivos em: {PASTA_DADOS}")
-    if not ler_chave_ia():
-        print(f"IA desligada: cole sua chave em {ARQ_CHAVE_IA}")
+    if ler_chave_ia():
+        print("IA: Claude (Anthropic)")
+    elif ler_chave_gemini():
+        print("IA: Google Gemini")
+    else:
+        print(f"IA desligada: cole a chave do Gemini em {ARQ_CHAVE_GEMINI}")
     print(f"No PC:             http://localhost:{PORTA}")
     print(f"Em outro aparelho: http://{ip_da_rede()}:{PORTA}  (mesma rede wi-fi)")
     threading.Thread(target=laco_agendador, daemon=True).start()

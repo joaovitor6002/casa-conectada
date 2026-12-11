@@ -506,6 +506,7 @@ for _nome, _tipo in (
     ("icone-192.png", "image/png"),
     ("icone-512.png", "image/png"),
     ("sw.js", "text/javascript"),
+    ("jmuxer.min.js", "text/javascript"),
 ):
     _rota_arquivo_site(_nome, _tipo)
 
@@ -6143,6 +6144,106 @@ def rota_app_avisos(id_disp):
     ok_teste, erro = mensagem_por_app_tv(aparelho["ip"], "Pronto! Os avisos da Casa Conectada vão aparecer aqui no canto.")
     registrar("site", request.usuario, f"App de avisos instalado em {aparelho['nome']}", ok_teste, erro)
     return jsonify({"ok": True, "instalado": True, "funcionando": ok_teste, "erro_teste": erro})
+
+
+# ---------- Tela em tempo real no site (vídeo H.264 do scrcpy-server, tocado no navegador) ----------
+VERSAO_SCRCPY = "5.0.1"
+JAR_TV = "/data/local/tmp/casa-scrcpy-server.jar"
+jar_enviado = set()
+
+
+def _porta_livre():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@app.route("/api/dispositivos/<id_disp>/video")
+@exige_admin
+def video_da_tela(id_disp):
+    """Vídeo ao vivo da tela (H.264 cru). O site toca com Media Source, até no celular."""
+    aparelho = achar_dispositivo(id_disp)
+    if aparelho is None:
+        return jsonify({"erro": "dispositivo não cadastrado"}), 404
+    jar = PASTA_DADOS / "scrcpy" / "scrcpy-server"
+    if not jar.is_file():
+        return jsonify({"erro": f"Falta o scrcpy na pasta {PASTA_DADOS / 'scrcpy'}."}), 400
+    alvo = aparelho["ip"] + ":5555"
+    ok, saida, codigo = adb_executar(aparelho, ["shell", "echo ok"])
+    if not ok:
+        return jsonify({"erro": saida or "O aparelho não respondeu"}), codigo
+    if alvo not in jar_enviado:
+        ok, saida, codigo = adb_executar(aparelho, ["push", str(jar), JAR_TV], limite=60)
+        if not ok:
+            return jsonify({"erro": "Não consegui mandar o programa de vídeo pra TV: " + (saida or "")[:150]}), 502
+        jar_enviado.add(alvo)
+    try:
+        tamanho = max(480, min(1920, int(request.args.get("tamanho", 1280))))
+    except ValueError:
+        tamanho = 1280
+    scid = f"{secrets.randbelow(0x7FFFFFFF):08x}"
+    porta = _porta_livre()
+    subprocess.run([ADB, "-s", alvo, "forward", f"tcp:{porta}", f"localabstract:scrcpy_{scid}"],
+                   capture_output=True, timeout=10, creationflags=SEM_JANELA)
+    proc = subprocess.Popen([ADB, "-s", alvo, "shell",
+                             f"CLASSPATH={JAR_TV} app_process / com.genymobile.scrcpy.Server {VERSAO_SCRCPY} "
+                             f"scid={scid} tunnel_forward=true audio=false control=false cleanup=false raw_stream=true "
+                             f"video_codec=h264 max_size={tamanho} video_bit_rate=4000000 max_fps=30 log_level=warn"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=SEM_JANELA)
+
+    def limpar():
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        subprocess.run([ADB, "-s", alvo, "forward", "--remove", f"tcp:{porta}"], capture_output=True, timeout=10,
+                       creationflags=SEM_JANELA)
+
+    sock, primeiro = None, b""
+    fim = time.time() + 8
+    while time.time() < fim and proc.poll() is None:  # espera o programa da TV começar a mandar vídeo
+        try:
+            sock = socket.create_connection(("127.0.0.1", porta), timeout=3)
+            sock.settimeout(3)
+            primeiro = sock.recv(65536)
+            if primeiro:
+                break
+            sock.close()
+        except OSError:
+            pass
+        sock = None
+        time.sleep(0.3)
+    if not primeiro:
+        erro = ""
+        try:
+            proc.kill()
+            erro = (proc.stderr.read() or b"").decode("utf-8", "replace").strip()[-200:]
+        except OSError:
+            pass
+        limpar()
+        return jsonify({"erro": "A TV não mandou vídeo" + (f": {erro}" if erro else ".")}), 502
+    registrar("site", request.usuario, f"Abriu a tela de {aparelho['nome']} em tempo real no site", True)
+
+    def transmitir():
+        try:
+            yield primeiro
+            sock.settimeout(15)
+            while True:
+                pedaco = sock.recv(65536)
+                if not pedaco:
+                    break
+                yield pedaco
+        except OSError:
+            pass
+        finally:
+            try:
+                sock.close()
+            except OSError:
+                pass
+            limpar()
+
+    return app.response_class(transmitir(), mimetype="video/h264",
+                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 def ip_da_rede():

@@ -14,6 +14,8 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
 import java.util.Locale;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -46,6 +48,7 @@ public class Servico extends Service {
     private ServerSocket socket;
     private TextToSpeech voz;
     private volatile boolean vozPronta = false;
+    private MediaPlayer tocador;
 
     @Override
     public IBinder onBind(Intent i) { return null; }
@@ -124,7 +127,9 @@ public class Servico extends Service {
                     status = 403;
                     resposta = "{\"erro\":\"token\"}";
                 } else if (eFalar) {
-                    if (!falar(j.optString("falar", ""))) { status = 503; resposta = "{\"erro\":\"sem voz\"}"; }
+                    String url = j.optString("url", "");
+                    if (url.length() > 0) tocar(url, j.optString("falar", ""));
+                    else if (!falar(j.optString("falar", ""))) { status = 503; resposta = "{\"erro\":\"sem voz\"}"; }
                 } else if (!podeDesenhar()) {
                     status = 409;
                     resposta = "{\"erro\":\"sem permissao de aparecer por cima\"}";
@@ -134,7 +139,7 @@ public class Servico extends Service {
                     if (j.optBoolean("falar", false)) falar(j.optString("mensagem", ""));
                 }
             } else {
-                resposta = "{\"app\":\"casa-conectada-avisos\",\"versao\":2,\"pode_desenhar\":" + podeDesenhar()
+                resposta = "{\"app\":\"casa-conectada-avisos\",\"versao\":3,\"pode_desenhar\":" + podeDesenhar()
                            + ",\"voz\":" + vozPronta + "}";
             }
             byte[] b = resposta.getBytes("UTF-8");
@@ -148,6 +153,27 @@ public class Servico extends Service {
         } finally {
             try { c.close(); } catch (Exception e) { }
         }
+    }
+
+    /** Toca o áudio da voz natural (feito pelo servidor); se falhar, usa a voz do Android. */
+    private void tocar(final String url, final String texto) {
+        principal.post(new Runnable() {
+            public void run() {
+                try {
+                    if (tocador != null) { tocador.release(); tocador = null; }
+                    final MediaPlayer m = new MediaPlayer();
+                    tocador = m;
+                    m.setAudioStreamType(AudioManager.STREAM_MUSIC);
+                    m.setDataSource(url);
+                    m.setOnPreparedListener(new MediaPlayer.OnPreparedListener() { public void onPrepared(MediaPlayer mp) { mp.start(); } });
+                    m.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                        public void onCompletion(MediaPlayer mp) { mp.release(); if (tocador == mp) tocador = null; } });
+                    m.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                        public boolean onError(MediaPlayer mp, int a, int b) { mp.release(); if (tocador == mp) tocador = null; falar(texto); return true; } });
+                    m.prepareAsync();
+                } catch (Exception e) { falar(texto); }
+            }
+        });
     }
 
     private boolean falar(String texto) {

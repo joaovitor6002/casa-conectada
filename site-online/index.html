@@ -408,6 +408,8 @@
     .janela-tv .jtv-topo { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #1D2D50; }
     .janela-tv .jtv-topo strong { flex: 1; color: var(--destaque); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .janela-tv .jtv-topo button, .janela-tv .jtv-teclas button { padding: 8px 12px; font-size: 15px; }
+    .janela-tv .jtv-topo select { width: auto; margin: 0; padding: 7px 8px; font-size: 14px; border-radius: 8px; }
+    .janela-tv video, .janela-tv img { touch-action: none; }
     .janela-tv .jtv-palco { position: relative; background: #000; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; touch-action: none; }
     .janela-tv video, .janela-tv img { width: 100%; height: 100%; max-height: 70vh; object-fit: contain; display: block; user-select: none; -webkit-user-drag: none; cursor: crosshair; }
     .janela-tv .jtv-estado { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 999px; pointer-events: none; }
@@ -418,6 +420,31 @@
     .janela-tv.cheia video, .janela-tv.cheia img { max-height: none; }
     .janela-tv .escondido { display: none !important; }
     .tela-viva .info-viva { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 999px; }
+
+    /* ===== Mais respiro entre as coisas ===== */
+    .painel { padding: 24px; margin-bottom: 28px; border-radius: 16px; border: 1px solid #22325A; }
+    .painel h3 { font-size: 18px; margin-bottom: 14px; letter-spacing: .2px; }
+    .painel h4 { color: #E6ECFF; font-size: 15px; }
+    .painel > .detalhe, .painel > p { line-height: 1.6; }
+    .detalhe { line-height: 1.55; }
+    .linha-botoes { gap: 12px; align-items: center; }
+    .linha-botoes + .linha-botoes, .linha-chat + .linha-botoes { margin-top: 12px; }
+    button { padding: 11px 18px; border-radius: 10px; }
+    .botao-mini { padding: 7px 12px; border-radius: 8px; }
+    .titulo-secao { margin-bottom: 28px; }
+    .grade { gap: 24px; }
+    .linha-chat { gap: 10px; }
+    @media (min-width: 1100px) {
+      #secControle:not(.escondido) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 28px; align-items: start; }
+      #secControle > .painel.largo { grid-column: 1 / -1; }
+      #secControle > button { justify-self: start; }
+      #secControle > * { grid-column: 1 / -1; }
+      #secControle > .painel { grid-column: auto; }
+    }
+    @media (max-width: 700px) {
+      .painel { padding: 18px; margin-bottom: 20px; }
+      .titulo-secao { margin-bottom: 20px; }
+    }
   </style>
 </head>
 <body>
@@ -630,7 +657,7 @@
             </div>
             <p id="avisoParear" class="detalhe" style="margin-top:8px">Fica ligado até o celular reiniciar. Depois é só repetir.</p>
           </div>
-          <div class="painel so-admin">
+          <div class="painel so-admin largo">
             <h3>🖥️ Ver e mexer na tela</h3>
             <p class="detalhe" style="margin-bottom:10px">Tempo real: abre a tela da TV (ou do celular) numa janela, com botão de tela cheia (celular e PC). Toque na imagem pra tocar na TV, arraste pra rolar e use os botões ou o teclado pra navegar. Vídeo protegido (Netflix, Prime) aparece preto.</p>
             <div class="linha-botoes">
@@ -1344,6 +1371,10 @@
     <div class="jtv-caixa" id="caixaJanelaTV">
       <div class="jtv-topo">
         <strong id="tituloJanelaTV">Tela da TV</strong>
+        <select id="qualidadeJanelaTV" title="Qualidade do vídeo">
+          <option value="rapida">⚡ Rápida</option><option value="normal">Normal</option><option value="alta">✨ Alta</option>
+        </select>
+        <button class="cinza" id="btnTextoJanelaTV" title="Digitar um texto na TV">⌨️</button>
         <button class="cinza" id="btnTeclasJanelaTV" title="Mostrar ou esconder os botões">🎮</button>
         <button class="cinza" id="btnCheiaJanelaTV" title="Tela cheia">⛶</button>
         <button class="cinza" id="btnFecharJanelaTV" title="Fechar">✕</button>
@@ -2988,11 +3019,14 @@
         pegar("parCodigo").value = "";
       } catch (erro) { pegar("avisoParear").textContent = erro.message; }
     });
-    // ---------- Janela da tela em tempo real (vídeo de verdade, celular e PC) ----------
-    const janelaTV = { aberta: false, aparelho: null, parar: null, muxer: null, modo: "" };
+    // ---------- Janela da tela em tempo real (tipo AnyDesk: vídeo + toque direto) ----------
+    if (!window.MediaSource && window.ManagedMediaSource) window.MediaSource = window.ManagedMediaSource;  // iPhone (iOS 17.1+)
+    const janelaTV = { aberta: false, aparelho: null, parar: null, muxer: null, modo: "", sessao: "", fila: [], enviando: false,
+                       qualidade: (function () { try { return localStorage.getItem("qualidade_tela") || "normal"; } catch (e) { return "normal"; } })() };
     function estadoJanelaTV(t) { pegar("estadoJanelaTV").textContent = t; }
     function fecharJanelaTV() {
       janelaTV.aberta = false;
+      janelaTV.sessao = "";
       if (janelaTV.parar) { try { janelaTV.parar(); } catch (e) { /* */ } janelaTV.parar = null; }
       if (janelaTV.muxer) { try { janelaTV.muxer.destroy(); } catch (e) { /* */ } janelaTV.muxer = null; }
       const v = pegar("videoJanelaTV");
@@ -3000,6 +3034,7 @@
       if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
       pegar("janelaTV").classList.add("escondido");
       pegar("janelaTV").classList.remove("cheia");
+      document.body.style.overflow = "";
     }
     function abrirJanelaTV() {
       if (!atual) return;
@@ -3008,53 +3043,69 @@
       janelaTV.aberta = true;
       janelaTV.aparelho = atual.id;
       pegar("tituloJanelaTV").textContent = (ICONES[atual.tipo] || "📺") + " " + atual.nome;
+      pegar("qualidadeJanelaTV").value = janelaTV.qualidade;
       pegar("janelaTV").classList.remove("escondido");
-      if (window.JMuxer && window.MediaSource && MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E"')) iniciarVideoJanelaTV();
-      else iniciarFotosJanelaTV("Seu navegador não toca o vídeo direto, mostrando fotos.");
+      document.body.style.overflow = "hidden";
+      iniciarJanelaTV();
+    }
+    function iniciarJanelaTV() {
+      if (janelaTV.parar) { try { janelaTV.parar(); } catch (e) { /* */ } janelaTV.parar = null; }
+      if (janelaTV.muxer) { try { janelaTV.muxer.destroy(); } catch (e) { /* */ } janelaTV.muxer = null; }
+      const ms = window.MediaSource;
+      if (window.JMuxer && ms && ms.isTypeSupported && ms.isTypeSupported('video/mp4; codecs="avc1.42E01E"')) iniciarVideoJanelaTV();
+      else iniciarFotosJanelaTV("Este navegador não toca o vídeo ao vivo (no iPhone precisa do iOS 17.1 ou mais novo). Mostrando fotos.");
     }
     async function iniciarVideoJanelaTV() {
       janelaTV.modo = "video";
+      janelaTV.sessao = "";
       const v = pegar("videoJanelaTV"), foto = pegar("fotoJanelaTV");
+      v.disableRemotePlayback = true;
       v.classList.remove("escondido"); foto.classList.add("escondido");
       estadoJanelaTV("conectando... (a primeira vez leva uns segundos)");
-      const largura = Math.max(window.screen.width, window.screen.height) * (window.devicePixelRatio || 1);
-      const tamanho = largura >= 1700 ? 1280 : largura >= 1100 ? 1024 : 800;
       const controle = new AbortController();
       janelaTV.parar = function () { controle.abort(); };
-      let recebeu = 0, ultimoTempo = Date.now(), quadros = 0;
+      let recebeu = 0, ultimoTempo = Date.now(), quadros0 = 0;
       try {
-        const r = await fetch(enderecoServidor + "/api/dispositivos/" + encodeURIComponent(janelaTV.aparelho) + "/video?tamanho=" + tamanho,
+        const r = await fetch(enderecoServidor + "/api/dispositivos/" + encodeURIComponent(janelaTV.aparelho) + "/video?qualidade=" + janelaTV.qualidade,
           { headers: { Authorization: "Bearer " + token }, signal: controle.signal, cache: "no-store" });
         if (!r.ok) { let e = {}; try { e = await r.json(); } catch (x) { /* */ } throw new Error(e.erro || "Erro " + r.status); }
         if (!r.body || !r.body.getReader) throw new Error("navegador sem suporte a vídeo contínuo");
-        janelaTV.muxer = new JMuxer({ node: v, mode: "video", flushingTime: 0, fps: 30, clearBuffer: true, debug: false,
+        janelaTV.sessao = r.headers.get("X-Sessao") || "";
+        janelaTV.muxer = new JMuxer({ node: v, mode: "video", flushingTime: 0, fps: 60, clearBuffer: true, debug: false, maxDelay: 300,
           onError: function () { estadoJanelaTV("o vídeo engasgou, continuando..."); } });
         const leitor = r.body.getReader();
-        const relogio = setInterval(function () {  // segura o atraso perto de zero (pula pro fim do que já chegou)
+        const relogio = setInterval(function () {  // mantém o atraso perto de zero
           if (!janelaTV.aberta || janelaTV.modo !== "video") { clearInterval(relogio); return; }
           try {
             if (v.buffered.length) {
               const fim = v.buffered.end(v.buffered.length - 1);
-              if (fim - v.currentTime > 0.35) v.currentTime = fim - 0.05;
+              const atraso = fim - v.currentTime;
+              if (atraso > 1.0) { v.currentTime = fim - 0.05; v.playbackRate = 1; }
+              else if (atraso > 0.25) v.playbackRate = 1.25;  // acelera um pouco em vez de pular (fica liso)
+              else v.playbackRate = 1;
             }
             if (v.paused) v.play().catch(function () {});
           } catch (e) { /* */ }
           const agora = Date.now();
           if (agora - ultimoTempo >= 1000) {
-            estadoJanelaTV("● tempo real · " + Math.round(recebeu * 8 / 1000 / ((agora - ultimoTempo) / 1000)) + " kbit/s");
+            const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality().totalVideoFrames : 0;
+            const fps = q ? Math.round((q - quadros0) * 1000 / (agora - ultimoTempo)) : 0;
+            quadros0 = q;
+            estadoJanelaTV("● ao vivo" + (fps ? " · " + fps + " qps" : "") + " · " + Math.round(recebeu * 8 / 1000 / ((agora - ultimoTempo) / 1000)) + " kbit/s"
+              + (janelaTV.sessao ? " · toque rápido" : ""));
             recebeu = 0; ultimoTempo = agora;
           }
-        }, 250);
+        }, 200);
         v.play().catch(function () {});
         for (;;) {
           const parte = await leitor.read();
           if (parte.done) break;
           if (!janelaTV.aberta || !janelaTV.muxer) break;
-          recebeu += parte.value.length; quadros++;
+          recebeu += parte.value.length;
           janelaTV.muxer.feed({ video: parte.value });
         }
         clearInterval(relogio);
-        if (janelaTV.aberta && janelaTV.modo === "video") iniciarFotosJanelaTV("O vídeo parou. Mostrando fotos (aperte ✕ e abra de novo pra tentar o vídeo).");
+        if (janelaTV.aberta && janelaTV.modo === "video") { estadoJanelaTV("reconectando..."); setTimeout(function () { if (janelaTV.aberta) iniciarJanelaTV(); }, 800); }
       } catch (erro) {
         if (!janelaTV.aberta || erro.name === "AbortError") return;
         iniciarFotosJanelaTV("Sem vídeo (" + erro.message + "). Mostrando fotos.");
@@ -3063,6 +3114,7 @@
     async function iniciarFotosJanelaTV(motivo) {  // plano B: fotos seguidas, funciona em qualquer navegador
       if (janelaTV.muxer) { try { janelaTV.muxer.destroy(); } catch (e) { /* */ } janelaTV.muxer = null; }
       janelaTV.modo = "fotos";
+      janelaTV.sessao = "";
       const v = pegar("videoJanelaTV"), foto = pegar("fotoJanelaTV");
       v.classList.add("escondido"); foto.classList.remove("escondido");
       estadoJanelaTV(motivo);
@@ -3078,13 +3130,37 @@
           const velho = foto.src;
           foto.src = url;
           if (velho.indexOf("blob:") === 0) setTimeout(function () { URL.revokeObjectURL(velho); }, 2000);
-          estadoJanelaTV("● fotos ao vivo");
+          estadoJanelaTV("● fotos (modo lento)");
         } catch (erro) {
           estadoJanelaTV(erro.message);
           await new Promise(function (ok) { setTimeout(ok, 2000); });
         }
-        await new Promise(function (ok) { setTimeout(ok, 120); });
+        await new Promise(function (ok) { setTimeout(ok, 100); });
       }
+    }
+    // Manda eventos pelo canal rápido (em lotes, sem esperar um terminar pra mandar o próximo lote)
+    function controleRapido(eventos) {
+      if (!janelaTV.sessao) return false;
+      janelaTV.fila = janelaTV.fila.concat(eventos);
+      if (janelaTV.enviando) return true;
+      janelaTV.enviando = true;
+      (async function () {
+        while (janelaTV.fila.length && janelaTV.sessao) {
+          const lote = janelaTV.fila.splice(0, 60);
+          try {
+            const r = await fetch(enderecoServidor + "/api/controle-rapido/" + janelaTV.sessao, { method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ eventos: lote }) });
+            if (r.status === 410) janelaTV.sessao = "";
+          } catch (e) { /* tenta o próximo */ }
+        }
+        janelaTV.enviando = false;
+      })();
+      return true;
+    }
+    function teclaJanelaTV(nome) {
+      if (!(atual && atual.id === janelaTV.aparelho)) return;
+      if (navigator.vibrate) navigator.vibrate(10);
+      if (!controleRapido([{ t: "tecla", k: nome }])) enviar(nome);
     }
     function alternarTelaCheiaTV() {
       const j = pegar("janelaTV");
@@ -3108,52 +3184,82 @@
     pegar("btnFecharJanelaTV").addEventListener("click", fecharJanelaTV);
     pegar("btnCheiaJanelaTV").addEventListener("click", alternarTelaCheiaTV);
     pegar("btnTeclasJanelaTV").addEventListener("click", function () { pegar("janelaTV").classList.toggle("sem-teclas"); });
-    pegar("janelaTV").querySelectorAll("[data-jtv]").forEach(function (b) {
-      b.addEventListener("click", function () { if (atual && atual.id === janelaTV.aparelho) enviar(b.dataset.jtv); });
+    pegar("qualidadeJanelaTV").addEventListener("change", function () {
+      janelaTV.qualidade = this.value;
+      try { localStorage.setItem("qualidade_tela", this.value); } catch (e) { /* */ }
+      if (janelaTV.aberta) iniciarJanelaTV();
     });
-    document.addEventListener("keydown", function (e) {  // teclado do PC com a janela aberta
+    pegar("btnTextoJanelaTV").addEventListener("click", function () {
+      const t = prompt("Texto pra digitar na TV (com um campo de texto aberto nela):");
+      if (!t) return;
+      if (!controleRapido([{ t: "texto", v: t }])) postar("/api/texto", { id: janelaTV.aparelho, texto: t }).catch(function (e) { estadoJanelaTV(e.message); });
+    });
+    pegar("janelaTV").querySelectorAll("[data-jtv]").forEach(function (b) {
+      b.addEventListener("click", function () { teclaJanelaTV(b.dataset.jtv); });
+    });
+    const CODIGOS_TECLADO = { Enter: 66, Backspace: 67, Tab: 61, Delete: 112, Home: 3, PageUp: 92, PageDown: 93 };
+    document.addEventListener("keydown", function (e) {  // teclado do PC com a janela aberta: vira teclado da TV
       if (!janelaTV.aberta) return;
       if (e.ctrlKey || e.altKey || e.metaKey) return;
-      if (e.key === "Escape" && !document.fullscreenElement) { fecharJanelaTV(); e.preventDefault(); e.stopImmediatePropagation(); return; }
-      const cmd = TECLAS_TECLADO[e.key];
+      if (e.key === "Escape") {
+        if (!document.fullscreenElement) fecharJanelaTV();
+        e.preventDefault(); e.stopImmediatePropagation(); return;
+      }
       e.stopImmediatePropagation();
-      if (!cmd || e.key === "Escape") return;
-      e.preventDefault();
-      if (atual && atual.id === janelaTV.aparelho) enviar(cmd);
+      const setas = { ArrowUp: "DPAD_UP", ArrowDown: "DPAD_DOWN", ArrowLeft: "DPAD_LEFT", ArrowRight: "DPAD_RIGHT" };
+      if (setas[e.key]) { e.preventDefault(); teclaJanelaTV(setas[e.key]); return; }
+      if (janelaTV.sessao && CODIGOS_TECLADO[e.key]) { e.preventDefault(); controleRapido([{ t: "keycode", k: CODIGOS_TECLADO[e.key] }]); return; }
+      if (janelaTV.sessao && e.key.length === 1) { e.preventDefault(); controleRapido([{ t: "texto", v: e.key }]); return; }
+      const cmd = TECLAS_TECLADO[e.key];
+      if (cmd) { e.preventDefault(); teclaJanelaTV(cmd); }
     }, true);
-    (function toquesNaJanelaTV() {  // toque e arrastar na imagem viram toque na TV, igual AnyDesk
+    (function toquesNaJanelaTV() {  // dedo/mouse na imagem = dedo na tela da TV, em tempo real
       const palco = pegar("palcoJanelaTV");
-      let inicio = null;
-      const posicao = function (e) {
+      let inicio = null, ultimoMove = 0, ultimoPonto = null;
+      const posicao = function (p) {
         const el = janelaTV.modo === "fotos" ? pegar("fotoJanelaTV") : pegar("videoJanelaTV");
         const r = el.getBoundingClientRect();
         const lw = el.videoWidth || el.naturalWidth || r.width, lh = el.videoHeight || el.naturalHeight || r.height;
         const esc = Math.min(r.width / lw, r.height / lh);  // object-fit: contain deixa faixa preta nos lados
         const w = lw * esc, h = lh * esc, x0 = r.left + (r.width - w) / 2, y0 = r.top + (r.height - h) / 2;
-        const p = e.changedTouches ? e.changedTouches[0] : e;
-        return { x: (p.clientX - x0) / w, y: (p.clientY - y0) / h, px: p.clientX, py: p.clientY, t: Date.now() };
+        const fx = (p.clientX - x0) / w, fy = (p.clientY - y0) / h;
+        return { fx: fx, fy: fy, px: p.clientX, py: p.clientY, vw: lw, vh: lh,
+                 x: Math.round(Math.max(0, Math.min(1, fx)) * lw), y: Math.round(Math.max(0, Math.min(1, fy)) * lh) };
       };
-      const comecar = function (e) {
+      const evento = function (t, p) { return { t: t, x: p.x, y: p.y, w: p.vw, h: p.vh }; };
+      palco.addEventListener("pointerdown", function (e) {
         if (e.target.closest && e.target.closest("button")) return;
-        if (e.touches && e.touches.length > 1) { inicio = null; return; }
-        inicio = posicao(e); e.preventDefault();
-      };
+        if (!janelaTV.aberta) return;
+        const p = posicao(e);
+        if (p.fx < 0 || p.fx > 1 || p.fy < 0 || p.fy > 1) return;  // tocou na faixa preta
+        e.preventDefault();
+        try { palco.setPointerCapture(e.pointerId); } catch (x) { /* */ }
+        inicio = p; ultimoPonto = p;
+        if (janelaTV.sessao && janelaTV.modo === "video") controleRapido([evento("down", p)]);
+      });
+      palco.addEventListener("pointermove", function (e) {
+        if (!inicio || !janelaTV.sessao || janelaTV.modo !== "video") return;
+        const agora = Date.now();
+        if (agora - ultimoMove < 16) return;
+        ultimoMove = agora;
+        ultimoPonto = posicao(e);
+        controleRapido([evento("move", ultimoPonto)]);
+      });
       const terminar = async function (e) {
-        if (!inicio || !janelaTV.aberta) return;
-        const fim = posicao(e);
-        const ini = inicio; inicio = null;
-        if (ini.x < 0 || ini.x > 1 || ini.y < 0 || ini.y > 1) return;  // tocou na faixa preta
+        if (!inicio || !janelaTV.aberta) { inicio = null; return; }
+        const fim = posicao(e), ini = inicio;
+        inicio = null;
+        if (navigator.vibrate) navigator.vibrate(8);
+        if (janelaTV.sessao && janelaTV.modo === "video") { controleRapido([evento("up", fim.vw ? fim : ultimoPonto)]); return; }
         const lim = function (n) { return Math.max(0, Math.min(1, n)); };
         const arrastou = Math.hypot(fim.px - ini.px, fim.py - ini.py) > 20;
-        const corpo = arrastou ? { tipo: "arrastar", x1: ini.x, y1: ini.y, x2: lim(fim.x), y2: lim(fim.y) } : { x: ini.x, y: ini.y };
-        if (navigator.vibrate) navigator.vibrate(10);
+        const corpo = arrastou ? { tipo: "arrastar", x1: ini.fx, y1: ini.fy, x2: lim(fim.fx), y2: lim(fim.fy) } : { x: ini.fx, y: ini.fy };
         try { await postar("/api/dispositivos/" + encodeURIComponent(janelaTV.aparelho) + "/toque", corpo); }
         catch (erro) { estadoJanelaTV(erro.message); }
       };
-      palco.addEventListener("mousedown", comecar);
-      palco.addEventListener("mouseup", terminar);
-      palco.addEventListener("touchstart", comecar, { passive: false });
-      palco.addEventListener("touchend", terminar);
+      palco.addEventListener("pointerup", terminar);
+      palco.addEventListener("pointercancel", terminar);
+      palco.addEventListener("contextmenu", function (e) { e.preventDefault(); if (janelaTV.aberta) teclaJanelaTV("BACK"); });  // botão direito = voltar
     })();
 
     // ---------- Busca de filmes, modo cinema e lembretes ----------

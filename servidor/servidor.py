@@ -6504,10 +6504,14 @@ def _porta_livre():
         return s.getsockname()[1]
 
 
+sessoes_controle = {}  # sessao -> {"sock": socket do controle do scrcpy, "trava": Lock, "aparelho": id}
+QUALIDADES_VIDEO = {"rapida": (720, 2_000_000), "normal": (1280, 5_000_000), "alta": (1920, 10_000_000)}
+
+
 @app.route("/api/dispositivos/<id_disp>/video")
 @exige_admin
 def video_da_tela(id_disp):
-    """Vídeo ao vivo da tela (H.264 cru). O site toca com Media Source, até no celular."""
+    """Vídeo ao vivo da tela (H.264 cru) + canal de controle rápido do scrcpy (toques sem atraso)."""
     aparelho = achar_dispositivo(id_disp)
     if aparelho is None:
         return jsonify({"erro": "dispositivo não cadastrado"}), 404
@@ -6523,18 +6527,22 @@ def video_da_tela(id_disp):
         if not ok:
             return jsonify({"erro": "Não consegui mandar o programa de vídeo pra TV: " + (saida or "")[:150]}), 502
         jar_enviado.add(alvo)
+    tamanho, taxa = QUALIDADES_VIDEO.get(request.args.get("qualidade", ""), QUALIDADES_VIDEO["normal"])
     try:
-        tamanho = max(480, min(1920, int(request.args.get("tamanho", 1280))))
+        tamanho = max(480, min(1920, int(request.args.get("tamanho", tamanho))))
     except ValueError:
-        tamanho = 1280
+        pass
+    com_controle = request.args.get("controle", "1") != "0"
     scid = f"{secrets.randbelow(0x7FFFFFFF):08x}"
     porta = _porta_livre()
     subprocess.run([ADB, "-s", alvo, "forward", f"tcp:{porta}", f"localabstract:scrcpy_{scid}"],
                    capture_output=True, timeout=10, creationflags=SEM_JANELA)
     proc = subprocess.Popen([ADB, "-s", alvo, "shell",
                              f"CLASSPATH={JAR_TV} app_process / com.genymobile.scrcpy.Server {VERSAO_SCRCPY} "
-                             f"scid={scid} tunnel_forward=true audio=false control=false cleanup=false raw_stream=true "
-                             f"video_codec=h264 max_size={tamanho} video_bit_rate=4000000 max_fps=30 log_level=warn"],
+                             f"scid={scid} tunnel_forward=true audio=false control={'true' if com_controle else 'false'} "
+                             f"cleanup=false raw_stream=true video_codec=h264 max_size={tamanho} video_bit_rate={taxa} "
+                             f"max_fps=60 stay_awake=false clipboard_autosync=false log_level=warn "
+                             f"video_codec_options=i-frame-interval:int=2"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=SEM_JANELA)
 
     def limpar():
@@ -6545,22 +6553,32 @@ def video_da_tela(id_disp):
         subprocess.run([ADB, "-s", alvo, "forward", "--remove", f"tcp:{porta}"], capture_output=True, timeout=10,
                        creationflags=SEM_JANELA)
 
-    sock, primeiro = None, b""
-    fim = time.time() + 8
-    while time.time() < fim and proc.poll() is None:  # espera o programa da TV começar a mandar vídeo
-        try:
-            sock = socket.create_connection(("127.0.0.1", porta), timeout=3)
-            sock.settimeout(3)
-            primeiro = sock.recv(65536)
-            if primeiro:
-                break
-            sock.close()
-        except OSError:
-            pass
-        sock = None
-        time.sleep(0.3)
+    # espera o programa da TV abrir o "socket" dele (senão a ordem das conexões se perde)
+    fim = time.time() + 10
+    while time.time() < fim and proc.poll() is None:
+        r = subprocess.run([ADB, "-s", alvo, "shell", f"grep -c scrcpy_{scid} /proc/net/unix"], capture_output=True,
+                           text=True, timeout=5, creationflags=SEM_JANELA)
+        if r.stdout.strip() not in ("", "0"):
+            break
+        time.sleep(0.25)
+    sock = ctrl = None
+    primeiro = b""
+    try:
+        sock = socket.create_connection(("127.0.0.1", porta), timeout=5)
+        if com_controle:
+            ctrl = socket.create_connection(("127.0.0.1", porta), timeout=5)
+        sock.settimeout(8)
+        primeiro = sock.recv(65536)
+    except OSError:
+        primeiro = b""
     if not primeiro:
         erro = ""
+        for s_ in (sock, ctrl):
+            try:
+                if s_:
+                    s_.close()
+            except OSError:
+                pass
         try:
             proc.kill()
             erro = (proc.stderr.read() or b"").decode("utf-8", "replace").strip()[-200:]
@@ -6568,28 +6586,92 @@ def video_da_tela(id_disp):
             pass
         limpar()
         return jsonify({"erro": "A TV não mandou vídeo" + (f": {erro}" if erro else ".")}), 502
+    sessao = secrets.token_hex(8)
+    if ctrl is not None:
+        ctrl.settimeout(None)
+        sessoes_controle[sessao] = {"sock": ctrl, "trava": threading.Lock(), "aparelho": id_disp}
+
+        def esvaziar():  # a TV às vezes manda coisas pelo controle (área de transferência): só descarta
+            try:
+                while ctrl.recv(4096):
+                    pass
+            except OSError:
+                pass
+        threading.Thread(target=esvaziar, daemon=True).start()
     registrar("site", request.usuario, f"Abriu a tela de {aparelho['nome']} em tempo real no site", True)
 
     def transmitir():
         try:
             yield primeiro
-            sock.settimeout(15)
+            sock.settimeout(None)  # tela parada pode ficar muito tempo sem mandar nada: não desiste
             while True:
-                pedaco = sock.recv(65536)
+                pedaco = sock.recv(131072)
                 if not pedaco:
                     break
                 yield pedaco
         except OSError:
             pass
         finally:
-            try:
-                sock.close()
-            except OSError:
-                pass
+            sessoes_controle.pop(sessao, None)
+            for s_ in (sock, ctrl):
+                try:
+                    if s_:
+                        s_.close()
+                except OSError:
+                    pass
             limpar()
 
-    return app.response_class(transmitir(), mimetype="video/h264",
-                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    resposta = app.response_class(transmitir(), mimetype="video/h264",
+                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no",
+                                           "X-Sessao": sessao if ctrl is not None else "",
+                                           "Access-Control-Expose-Headers": "X-Sessao"})
+    return resposta
+
+
+@app.route("/api/controle-rapido/<sessao>", methods=["POST"])
+@exige_admin
+def controle_rapido(sessao):
+    """Toques, arrastos, teclas e texto direto pelo canal do scrcpy (sem abrir o adb a cada toque)."""
+    s_ = sessoes_controle.get(sessao)
+    if s_ is None:
+        return jsonify({"erro": "sessão encerrada"}), 410
+    eventos = (request.get_json(silent=True) or {}).get("eventos") or []
+    pacote = b""
+    for e in eventos[:60]:
+        tipo = e.get("t")
+        try:
+            if tipo in ("down", "move", "up"):
+                acao = {"down": 0, "up": 1, "move": 2}[tipo]
+                w, h = int(e["w"]), int(e["h"])
+                x, y = max(0, min(w - 1, int(e["x"]))), max(0, min(h - 1, int(e["y"])))
+                pressao = 0 if tipo == "up" else 0xFFFF
+                # INJECT_TOUCH_EVENT: tipo, ação, ponteiro, x, y, largura, altura, pressão, botão da ação, botões
+                pacote += struct.pack(">BBqiiHHHii", 2, acao, -2, x, y, w, h, pressao, 0, 0)  # -2 = dedo
+            elif tipo == "tecla":
+                codigo = TECLAS.get(str(e.get("k")))
+                if codigo is None:
+                    continue
+                for acao in (0, 1):  # aperta e solta
+                    pacote += struct.pack(">BBiii", 0, acao, codigo, 0, 0)
+            elif tipo == "keycode":
+                codigo = int(e.get("k"))
+                if not 0 < codigo < 400:
+                    continue
+                for acao in (0, 1):
+                    pacote += struct.pack(">BBiii", 0, acao, codigo, 0, 0)
+            elif tipo == "texto":
+                t = str(e.get("v", ""))[:300].encode("utf-8")
+                pacote += struct.pack(">BI", 1, len(t)) + t
+        except (KeyError, ValueError, TypeError, struct.error):
+            continue
+    if pacote:
+        try:
+            with s_["trava"]:
+                s_["sock"].sendall(pacote)
+        except OSError:
+            sessoes_controle.pop(sessao, None)
+            return jsonify({"erro": "sessão encerrada"}), 410
+    return jsonify({"ok": True})
 
 
 # ---------- Tempo de TV, limite de uso, alarme na TV e relatório da semana ----------
@@ -6644,7 +6726,7 @@ def disparar_alarme(alarme):
     alvo_volume = max(1, min(30, int(alarme.get("volume", 10) or 10)))
     executar_passo({"tipo": "acordar", "dispositivo_id": tv["id"]}, aparelhos, "alarme", "alarme")
     time.sleep(6)
-    tocar_volume(tv, 1)
+    tocar_volume(tv, 3)
     clima = cache_clima.get("dados") or {}
     partes = [f"Bom dia! São {datetime.now().strftime('%H:%M')}."]
     if clima.get("temp") is not None:
@@ -6654,10 +6736,13 @@ def disparar_alarme(alarme):
         executar_passo({"tipo": "app", "dispositivo_id": tv["id"], "pacote": alarme["app"]}, aparelhos, "alarme", "alarme")
         time.sleep(4)
     mostrar_mensagem(tv, " ".join(partes))
-    falar_na_tv(tv, " ".join(partes).replace("°", " graus"))
-    for nivel in range(2, alvo_volume + 1):  # aumenta devagar, pra acordar sem susto
-        time.sleep(15)
+    fala = " ".join(partes).replace("°", " graus").replace("máx.", "máxima de").replace("%", " por cento")
+    threading.Thread(target=gerar_voz, args=(re.sub(r"[^\w\s,.!?:()-]", "", fala),), daemon=True).start()  # já prepara a voz
+    for nivel in range(4, alvo_volume + 1):  # sobe o volume devagar, pra acordar sem susto
+        time.sleep(3)
         tocar_volume(tv, nivel)
+    time.sleep(1)
+    falar_na_tv(tv, re.sub(r"[^\w\s,.!?:()-]", "", fala), pode_cast=True)  # fala já com o volume no ponto
     registrar("alarme", "alarme", f"Alarme das {alarme.get('hora')} na {tv['nome']}", True)
 
 
@@ -6889,14 +6974,19 @@ def disparar_lembrete(l):
             notificar(texto + f" (não consegui mostrar na {tv['nome']}: {erro})", "lembrete", l.get("usuario") or "admin", "")
 
 
-VERSAO_APP_AVISOS = 2  # versão do tv-avisos.apk que vem junto com o site
+VERSAO_APP_AVISOS = 3  # versão do tv-avisos.apk que vem junto com o site
 
 
 def atualizar_apps_das_tvs():
     """Quando o site traz uma versão nova do app de avisos (ex: com voz), atualiza nas TVs que já têm o app."""
     time.sleep(60)
-    if not ARQ_APK_AVISOS.is_file():
-        return
+    while True:
+        if ARQ_APK_AVISOS.is_file():
+            _atualizar_apps_uma_vez()
+        time.sleep(30 * 60)  # TV que estava desligada é atualizada quando ligar
+
+
+def _atualizar_apps_uma_vez():
     for tv in [d for d in listar_dispositivos_salvos() if d.get("tipo") == "tv"]:
         try:
             ok, saida, _ = adb_executar(tv, ["shell", f"dumpsys package {PACOTE_AVISOS_TV} | grep -m1 versionCode"], limite=15)
@@ -6939,16 +7029,73 @@ def laco_lembretes():
             print("Lembrete:", erro)
 
 
-def falar_na_tv(aparelho, texto):
-    """Fala o texto pela caixa de som da TV (precisa do app de avisos com voz)."""
+cache_voz = {}  # chave -> WAV (as últimas frases faladas)
+serializador_voz = URLSafeTimedSerializer(_segredo, salt="casa-voz")
+MODELOS_VOZ = ["gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview"]
+
+
+def gerar_voz(texto):
+    """Voz natural do Gemini (WAV). Devolve a chave no cache ou "" se não deu."""
+    texto = str(texto).strip()[:400]
+    if not texto or not ler_chave_gemini():
+        return ""
+    chave = hashlib.sha256(texto.encode()).hexdigest()[:16]
+    if chave in cache_voz:
+        return chave
+    corpo = json.dumps({
+        "contents": [{"parts": [{"text": "Fale em português do Brasil, com voz calma e simpática: " + texto}]}],
+        "generationConfig": {"responseModalities": ["AUDIO"],
+                             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Kore"}}}},
+    }).encode()
+    for modelo in MODELOS_VOZ:
+        try:
+            pedido = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent",
+                                            data=corpo, headers={"content-type": "application/json",
+                                                                 "x-goog-api-key": ler_chave_gemini()})
+            with urllib.request.urlopen(pedido, timeout=30) as r:
+                d = json.load(r)
+            parte = next(p_ for p_ in d["candidates"][0]["content"]["parts"] if p_.get("inlineData"))["inlineData"]
+            audio = base64.b64decode(parte["data"])
+            if not audio.startswith(b"RIFF"):  # PCM cru (16 bits, 24 kHz, mono): põe o cabeçalho WAV
+                taxa = int((re.search(r"rate=(\d+)", parte.get("mimeType", "")) or [0, 24000])[1])
+                audio = (b"RIFF" + struct.pack("<I", 36 + len(audio)) + b"WAVEfmt " +
+                         struct.pack("<IHHIIHH", 16, 1, 1, taxa, taxa * 2, 2, 16) + b"data" + struct.pack("<I", len(audio)) + audio)
+            if len(cache_voz) > 30:
+                cache_voz.pop(next(iter(cache_voz)))
+            cache_voz[chave] = audio
+            return chave
+        except Exception as erro:  # tenta o próximo modelo; sem voz natural, a TV usa a voz dela
+            print("Voz do Gemini:", erro)
+    return ""
+
+
+@app.route("/voz/<token>")
+def audio_da_voz(token):
     try:
-        corpo = json.dumps({"token": token_avisos_tv(), "falar": str(texto)[:300]}, ensure_ascii=True).encode()
+        chave = serializador_voz.loads(token, max_age=900).get("h", "")
+    except (BadSignature, SignatureExpired):
+        return jsonify({"erro": "link expirado"}), 403
+    if chave not in cache_voz:
+        return jsonify({"erro": "áudio não encontrado"}), 404
+    return app.response_class(cache_voz[chave], mimetype="audio/wav")
+
+
+def falar_na_tv(aparelho, texto, pode_cast=False):
+    """Fala pela caixa de som da TV: voz natural do Gemini tocada pelo app de avisos (ou a voz da própria TV)."""
+    chave = gerar_voz(texto)
+    url = f"http://{ip_da_rede()}:{PORTA}/voz/" + serializador_voz.dumps({"h": chave}) if chave else ""
+    try:
+        corpo = json.dumps({"token": token_avisos_tv(), "falar": str(texto)[:300], "url": url}, ensure_ascii=True).encode()
         pedido = urllib.request.Request(f"http://{aparelho['ip']}:7979/falar", data=corpo,
                                         headers={"content-type": "application/json"})
         with urllib.request.urlopen(pedido, timeout=4) as r:
-            return r.status == 200
+            if r.status == 200:
+                return True
     except Exception:
-        return False
+        pass
+    if pode_cast and url:  # sem o app: toca o áudio pelo Chromecast da TV
+        return cast_midia(aparelho["ip"], url, "audio/wav", "Casa Conectada")[0]
+    return False
 
 
 def modo_cinema(tv_id, usuario):
@@ -7355,7 +7502,12 @@ def laco_codigo_novo():
         try:
             agora = arquivo.stat().st_mtime
             py_compile.compile(str(arquivo), doraise=True)
-        except (OSError, py_compile.PyCompileError) as erro:
+            teste = subprocess.run([sys.executable, str(arquivo), "--checar"], capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace", timeout=90, creationflags=SEM_JANELA,
+                                   env=dict(os.environ, CASA_RELIGA=""))
+            if teste.returncode != 0:
+                raise ValueError((teste.stdout + teste.stderr).strip()[-300:])
+        except (OSError, ValueError, subprocess.TimeoutExpired, py_compile.PyCompileError) as erro:
             print("Código novo com erro, continuo no antigo:", erro)
             visto = agora
             continue
@@ -7543,7 +7695,25 @@ if __name__ == "__main__" and "--procurar" in sys.argv:
         print("Os IPs do site já estavam certos.")
     sys.exit(0)
 
+def checar_codigo():
+    """Confere se tudo que o início do servidor usa existe (pra não religar com código quebrado)."""
+    fonte = Path(__file__).read_text(encoding="utf-8")
+    bloco = fonte[fonte.rindex('if __name__ == "__main__":'):]
+    faltando = [n for n in re.findall(r"target=([A-Za-z_]\w*)", bloco) if n not in globals()]
+    if faltando:
+        print("Falta no código:", ", ".join(faltando))
+        sys.exit(1)
+    with app.test_client() as c:
+        if c.get("/").status_code >= 500:
+            print("A página inicial deu erro")
+            sys.exit(1)
+    print("Código OK")
+    sys.exit(0)
+
+
 if __name__ == "__main__":
+    if "--checar" in sys.argv:
+        checar_codigo()
     print(f"Dados e arquivos em: {PASTA_DADOS}")
     if ler_chave_ia():
         print("IA: Claude (Anthropic)")

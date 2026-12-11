@@ -4046,7 +4046,7 @@ def ler_temperaturas():
         try:  # zona térmica da placa (Windows 8 ou mais novo, não precisa de administrador)
             r = subprocess.run(["powershell", "-NoProfile", "-Command",
                                 "(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation).HighPrecisionTemperature"],
-                               capture_output=True, text=True, timeout=6, creationflags=SEM_JANELA)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=6, creationflags=SEM_JANELA)
             valores = [int(l) for l in r.stdout.split() if l.strip().isdigit()]
             if valores:
                 temps["placa"] = round(max(valores) / 10 - 273.15, 1)
@@ -4137,7 +4137,7 @@ def executar_no_pc(acao, texto=""):
     }
     try:
         if acao in comandos:
-            r = subprocess.run(comandos[acao], capture_output=True, text=True, timeout=10, creationflags=SEM_JANELA)
+            r = subprocess.run(comandos[acao], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, creationflags=SEM_JANELA)
             if r.returncode != 0 and acao != "cancelar":
                 return False, (r.stderr or r.stdout or "o Windows recusou").strip()[:200]
             return True, "ok"
@@ -5241,8 +5241,8 @@ def processo_vivo(pid):
     try:
         if sys.platform == "win32":
             r = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/FO", "CSV", "/NH"], capture_output=True,
-                               text=True, timeout=8, creationflags=SEM_JANELA)
-            return "cloudflared" in r.stdout.lower()
+                               timeout=8, creationflags=SEM_JANELA)
+            return b"cloudflared" in (r.stdout or b"").lower()  # o Windows responde em outra codificação: compara bytes
         os.kill(int(pid), 0)
         return True
     except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -5971,7 +5971,7 @@ def executar_no_linux(acao):
     if acao not in comandos:
         return False, "Isso não existe na placa (só desligar, reiniciar e cancelar)."
     try:
-        r = subprocess.run(comandos[acao], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(comandos[acao], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
     except (OSError, subprocess.TimeoutExpired) as erro:
         return False, str(erro)[:200]
     if r.returncode != 0 and acao != "cancelar":
@@ -6688,7 +6688,7 @@ def abrir_scrcpy(aparelho, tamanho, taxa, opcoes_codec, com_controle, sessao):
     fim = time.time() + 10  # espera o programa da TV abrir o "socket" dele (senão a ordem das conexões se perde)
     while time.time() < fim and proc.poll() is None:
         r = subprocess.run([ADB, "-s", alvo, "shell", f"grep -c scrcpy_{scid} /proc/net/unix"], capture_output=True,
-                           text=True, timeout=5, creationflags=SEM_JANELA)
+                           text=True, encoding="utf-8", errors="replace", timeout=5, creationflags=SEM_JANELA)
         if r.stdout.strip() not in ("", "0"):
             break
         time.sleep(0.25)

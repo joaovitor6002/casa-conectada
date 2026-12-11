@@ -851,6 +851,16 @@
           <h2 class="titulo-secao">Cenas</h2>
           <p class="detalhe" style="margin-bottom:14px">Uma cena junta vários passos num clique, como "modo cinema". Acompanhe o andamento na aba Histórico.</p>
           <p id="avisoCenas" class="detalhe" style="min-height:20px;margin-bottom:10px"></p>
+          <div class="painel so-admin">
+            <h3>⚡ Cenas prontas</h3>
+            <p class="detalhe" style="margin-bottom:12px">Um toque cria a cena já montada pras suas TVs (depois dá pra apagar ou pôr horário).</p>
+            <div class="linha-botoes">
+              <button class="cinza" data-pronta="dormir">🌙 Hora de dormir</button>
+              <button class="cinza" data-pronta="sair">🚪 Saí de casa</button>
+              <button class="cinza" data-pronta="cinema">🍿 Cinema</button>
+              <button class="cinza" data-pronta="bomdia">☀️ Bom dia</button>
+            </div>
+          </div>
           <div id="listaCenas"></div>
 
           <div class="painel so-admin">
@@ -1286,6 +1296,23 @@
               </div>
             </div>
             <p id="avisoCelular" class="detalhe" style="min-height:20px;margin-top:10px"></p>
+          </div>
+          <div class="painel">
+            <h3>🗣️ Atalho da Siri (iPhone)</h3>
+            <p class="detalhe" style="margin-bottom:10px">Fale "E aí Siri, Casa" e peça o que quiser: "desliga a TV da sala", "o servidor tá quente?". A resposta é falada.</p>
+            <button id="btnChaveAtalho">Criar meu atalho</button>
+            <div id="passosAtalho" class="escondido" style="margin-top:12px">
+              <ol class="detalhe" style="padding-left:18px;line-height:1.8">
+                <li>Abra o app <strong>Atalhos</strong> no iPhone › <strong>+</strong> (novo atalho) › renomeie pra <strong>Casa</strong>.</li>
+                <li>Adicione <strong>Ditar Texto</strong> (idioma Português).</li>
+                <li>Adicione <strong>Obter Conteúdo do URL</strong>: URL abaixo, Método <strong>POST</strong>, Corpo <strong>JSON</strong> com dois campos: <strong>texto</strong> = Texto Ditado, e <strong>chave</strong> = a chave abaixo.</li>
+                <li>Adicione <strong>Obter Valor do Dicionário</strong> › chave <strong>resposta</strong>.</li>
+                <li>Adicione <strong>Falar Texto</strong> (Valor do Dicionário). Pronto!</li>
+              </ol>
+              <p class="detalhe">URL (em casa, no Wi-Fi):</p><p class="endereco-fora" id="urlAtalho"></p>
+              <p class="detalhe" id="urlAtalhoForaTxt">De fora de casa (muda quando o servidor religa; o /link no Telegram mostra o atual):</p><p class="endereco-fora" id="urlAtalhoFora"></p>
+              <p class="detalhe">Chave (é uma senha: não mostre pra ninguém):</p><p class="endereco-fora" id="chaveAtalho"></p>
+            </div>
           </div>
           <div class="painel so-admin">
             <h3>🤖 Bot do Telegram</h3>
@@ -3869,6 +3896,28 @@
       try { await postar("/api/servidor/reiniciar", {}); alert("Reiniciando... a página vai recarregar."); setTimeout(function () { location.reload(); }, 9000); }
       catch (erro) { alert(erro.message); }
     });
+    // ---------- Atalho da Siri e cenas prontas ----------
+    pegar("btnChaveAtalho").addEventListener("click", async function () {
+      if (pegar("chaveAtalho").textContent && !confirm("Criar uma chave nova? O atalho antigo para de funcionar.")) return;
+      try {
+        const d = await postar("/api/eu/atalho", {});
+        pegar("urlAtalho").textContent = d.casa;
+        pegar("urlAtalhoFora").textContent = d.fora || "(acesso de fora desligado)";
+        pegar("chaveAtalho").textContent = d.chave;
+        pegar("passosAtalho").classList.remove("escondido");
+        pegar("btnChaveAtalho").textContent = "Criar outra chave";
+      } catch (erro) { alert(erro.message); }
+    });
+    document.querySelectorAll("[data-pronta]").forEach(function (b) {
+      b.addEventListener("click", async function () {
+        try {
+          const c = await postar("/api/cenas/prontas", { modelo: b.dataset.pronta });
+          pegar("avisoCenas").textContent = "✅ Cena \"" + c.nome + "\" criada. Toque nela pra rodar, ou ponha um horário.";
+          carregarCenas();
+        } catch (erro) { pegar("avisoCenas").textContent = erro.message; }
+      });
+    });
+
     // ---------- Bot do Telegram ----------
     async function carregarTelegram(dados) {
       try {
@@ -4670,7 +4719,24 @@
     // 🎤 no Início: só aparece onde o navegador libera o microfone (no PC por localhost, ou https)
     (function microfoneCasa() {
       const Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!Reconhecimento || !window.isSecureContext) return;
+      if (!Reconhecimento || !window.isSecureContext) {
+        if (!window.isSecureContext && /iPhone|Android|iPad/i.test(navigator.userAgent)) {
+          setTimeout(async function () {
+            try {
+              const f = await api("/api/fora");
+              if (f.url) {
+                const dica = pegar("respostaCasa");
+                dica.innerHTML = "";
+                dica.appendChild(document.createTextNode("🎤 Pra falar com a casa por voz no celular, abra pelo endereço seguro: "));
+                const a = document.createElement("a"); a.href = f.url; a.textContent = f.url; a.style.color = "#8FB8FF";
+                dica.appendChild(a);
+                dica.classList.remove("escondido", "erro");
+              }
+            } catch (e) { /* só administrador vê o endereço */ }
+          }, 3000);
+        }
+        return;
+      }
       const botao = pegar("btnMicCasa");
       botao.classList.remove("escondido");
       let ouvindo = null;

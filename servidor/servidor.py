@@ -4815,7 +4815,7 @@ def apagar_rotina(id_r):
 
 # ---------- Backup automático dos dados da casa ----------
 PASTA_BACKUPS = PASTA_DADOS / "backups"
-FORA_DO_BACKUP = {"segredo.key", "chave_anthropic.txt", "chave_gemini.txt", "telegram.json", "email.json", "atualizacao.json", "tunel.json"}
+FORA_DO_BACKUP = {"segredo.key", "chave_anthropic.txt", "chave_gemini.txt", "telegram.json", "atalhos.json", "email.json", "atualizacao.json", "tunel.json"}
 NOME_BACKUP_RE = re.compile(r"^casa-[0-9_-]+(-[a-z-]+)?\.zip$")
 serializador_backup = URLSafeTimedSerializer(_segredo, salt="casa-backup")
 TIPO_BACKUP_RE = re.compile(r"^casa-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-([a-z-]+))?$")
@@ -7377,6 +7377,129 @@ def telegram_botao(consulta, token):
         pass
 
 
+# ---------- Atalho da Siri, cenas prontas e túnel que se religa sozinho ----------
+ARQ_ATALHOS = PASTA_DADOS / "atalhos.json"  # {sha256(chave): usuario}
+uso_atalho = {}
+
+
+def _hash_chave(chave):
+    return hashlib.sha256(("casa-atalho:" + chave).encode()).hexdigest()
+
+
+@app.route("/api/eu/atalho", methods=["POST"])
+@exige_login
+def criar_chave_atalho():
+    """Gera a chave do atalho da Siri (a antiga para de funcionar)."""
+    chave = secrets.token_urlsafe(18)
+    with trava_arquivos:
+        atalhos = {h: u for h, u in ler_json(ARQ_ATALHOS, {}).items() if u != request.usuario}
+        atalhos[_hash_chave(chave)] = request.usuario
+        salvar_json(ARQ_ATALHOS, atalhos, carimbar=False)
+    registrar("site", request.usuario, "Criou a chave do atalho da Siri", True)
+    return jsonify({"chave": chave, "casa": f"http://{ip_da_rede()}:{PORTA}/api/atalho",
+                    "fora": (estado_tunel.get("url") + "/api/atalho") if estado_tunel.get("url") else ""})
+
+
+@app.route("/api/atalho", methods=["POST", "GET"])
+def rota_atalho():
+    """Usado pelo atalho da Siri/Atalhos do iPhone: manda a frase e recebe a resposta pra falar."""
+    dados = request.get_json(silent=True) or {}
+    chave = str(dados.get("chave") or request.values.get("chave") or "")
+    texto = str(dados.get("texto") or request.values.get("texto") or "").strip()[:300]
+    usuario = ler_json(ARQ_ATALHOS, {}).get(_hash_chave(chave)) if chave else None
+    if not usuario or usuario not in ler_usuarios():
+        time.sleep(1)
+        return jsonify({"resposta": "Chave do atalho inválida. Gere outra no site, em Mais, sua conta."}), 403
+    agora = time.time()
+    recentes = [t for t in uso_atalho.get(usuario, []) if agora - t < 60]
+    if len(recentes) >= 15:
+        return jsonify({"resposta": "Calma, muitos pedidos em um minuto."}), 429
+    uso_atalho[usuario] = recentes + [agora]
+    if not texto:
+        return jsonify({"resposta": "Não ouvi o pedido. Tente de novo."})
+    aparelhos = listar_dispositivos_salvos()
+    if ia_configurada():
+        try:
+            resposta, _acoes = conversar_ia([{"role": "user", "content": texto}], usuario)
+            return jsonify({"resposta": texto_para_falar(resposta)})
+        except ErroIA:
+            pass
+    passos, cena, resposta = entender_comando(texto, aparelhos, listar_cenas_salvas())
+    if cena is not None:
+        iniciar_cena(cena, "siri", usuario)
+    for passo in passos or []:
+        executar_passo(passo, aparelhos, "siri", usuario)
+    return jsonify({"resposta": resposta})
+
+
+def _tv_principal(tvs):
+    return next((t for t in tvs if "sala" in sem_acento(t["nome"])), tvs[0])
+
+
+MODELOS_CENA = {
+    "dormir": "Hora de dormir 🌙",
+    "sair": "Saí de casa 🚪",
+    "cinema": "Cinema 🍿",
+    "bomdia": "Bom dia ☀️",
+}
+
+
+@app.route("/api/cenas/prontas", methods=["POST"])
+@exige_admin
+def criar_cena_pronta():
+    modelo = str((request.get_json(silent=True) or {}).get("modelo", ""))
+    aparelhos = listar_dispositivos_salvos()
+    tvs = [d for d in aparelhos if d.get("tipo") == "tv"]
+    if modelo not in MODELOS_CENA:
+        return jsonify({"erro": "Modelo desconhecido."}), 400
+    if not tvs:
+        return jsonify({"erro": "Cadastre uma TV primeiro."}), 400
+    principal = _tv_principal(tvs)
+    if modelo == "dormir":
+        passos = [{"tipo": "mensagem", "dispositivo_id": t["id"], "texto": "Boa noite! 🌙 A TV desliga em 30 segundos."} for t in tvs]
+        passos += [{"tipo": "esperar", "segundos": 30}]
+        passos += [{"tipo": "comando", "dispositivo_id": t["id"], "comando": "SLEEP", "repetir": 1} for t in tvs]
+    elif modelo == "sair":
+        passos = [{"tipo": "comando", "dispositivo_id": t["id"], "comando": "SLEEP", "repetir": 1} for t in tvs]
+    elif modelo == "cinema":
+        passos = [{"tipo": "comando", "dispositivo_id": t["id"], "comando": "VOLUME_DOWN", "repetir": 10}
+                  for t in tvs if t["id"] != principal["id"]]
+        passos += [{"tipo": "acordar", "dispositivo_id": principal["id"]}, {"tipo": "esperar", "segundos": 5},
+                   {"tipo": "mensagem", "dispositivo_id": principal["id"], "texto": "🎬 Sessão de cinema começando! Pega a pipoca 🍿"}]
+    else:
+        passos = [{"tipo": "acordar", "dispositivo_id": principal["id"]}, {"tipo": "esperar", "segundos": 8},
+                  {"tipo": "comando", "dispositivo_id": principal["id"], "comando": "VOLUME_DOWN", "repetir": 10},
+                  {"tipo": "comando", "dispositivo_id": principal["id"], "comando": "VOLUME_UP", "repetir": 5},
+                  {"tipo": "mensagem", "dispositivo_id": principal["id"], "texto": "Bom dia! ☀️ Tenha um ótimo dia."}]
+    passos, erro = validar_passos(passos[:20], aparelhos)
+    if passos is None:
+        return jsonify({"erro": erro}), 400
+    nome = MODELOS_CENA[modelo]
+    with trava_arquivos:
+        cenas = ler_json(ARQ_CENAS, [])
+        if any(c["nome"].lower() == nome.lower() for c in cenas):
+            return jsonify({"erro": f"A cena \"{nome}\" já existe."}), 409
+        if len(cenas) >= 30:
+            return jsonify({"erro": "Limite de 30 cenas."}), 400
+        nova = {"id": secrets.token_hex(4), "nome": nome, "passos": passos}
+        cenas.append(nova)
+        salvar_json(ARQ_CENAS, cenas)
+    registrar("site", request.usuario, f"Criou a cena pronta \"{nome}\"", True)
+    return jsonify(nova), 201
+
+
+def laco_tunel():
+    """Se o acesso de fora estiver ligado e o túnel cair, liga de novo (e o link novo vai pro Telegram)."""
+    time.sleep(90)
+    while True:
+        try:
+            if ler_json(ARQ_TUNEL, {}).get("ligado") and not (estado_tunel["proc"] and estado_tunel["proc"].poll() is None):
+                ligar_tunel()
+        except Exception as erro:
+            print("Túnel:", erro)
+        time.sleep(60)
+
+
 # ---------- Bot do Telegram ----------
 # Você cria o bot no @BotFather, cola o token no site e manda /start CODIGO pro bot.
 # Depois é só escrever pra ele ("desliga a TV da sala") de qualquer lugar.
@@ -7475,6 +7598,11 @@ def responder_telegram(chat_id, texto, nome):
     if t.startswith("/controle"):
         telegram_controle(chat_id, t)
         return ""
+    if t in ("/link", "/endereco"):
+        url = estado_tunel.get("url") or ""
+        casa = f"http://{ip_da_rede()}:{PORTA}"
+        return (f"🏠 Em casa (Wi-Fi): {casa}\n" + (f"🌍 De qualquer lugar (seguro, com microfone): {url}" if url else
+                "🌍 O acesso de fora está desligado (ligue no site, em Mais › Acesso de fora)."))
     if t in ("/lembretes",):
         itens = [l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict) and l.get("usuario") == usuario]
         return "Seus lembretes:\n" + "\n".join(descrever_lembrete(l) for l in sorted(itens, key=lambda l: l["quando"])) \
@@ -7485,7 +7613,8 @@ def responder_telegram(chat_id, texto, nome):
     if t in ("/ajuda", "/help"):
         return ("Escreva ou mande áudio do seu jeito, ex: \"desliga a TV da sala\", \"abaixa o som\", "
                 "\"me lembra amanhã às 7 de levar o carregador\", \"passa o filme Vingadores na sala\".\n"
-                "/controle controle remoto com botões · /lembretes seus lembretes · /tvs aparelhos · /sair sair do bot.")
+                "/controle controle remoto com botões · /lembretes seus lembretes · /link endereço do site · /tvs aparelhos · "
+                "/sair sair do bot.")
     if t.startswith("/"):
         return "Não conheço esse comando. Mande /ajuda."
     if not chat_liberado("telegram:" + usuario):
@@ -7794,6 +7923,7 @@ if __name__ == "__main__":
     threading.Thread(target=laco_lembretes, daemon=True).start()
     threading.Thread(target=atualizar_apps_das_tvs, daemon=True).start()
     threading.Thread(target=laco_codigo_novo, daemon=True).start()
+    threading.Thread(target=laco_tunel, daemon=True).start()
     if config_bloqueador()["ligado"]:
         threading.Thread(target=ligar_bloqueador, daemon=True).start()
     if ler_json(ARQ_TUNEL, {}).get("ligado"):

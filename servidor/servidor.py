@@ -1347,6 +1347,8 @@ def porta_aberta(ip, porta, limite=0.7):
 
 
 def aparelho_respondendo(d):
+    if d.get("agente") and d["id"] in globals().get("agentes_vivos", {}):
+        return True
     portas = PORTAS_STATUS.get(d.get("tipo"), PORTAS_STATUS["outro"])
     return any(porta_aberta(d["ip"], p) for p in portas)
 
@@ -6962,8 +6964,9 @@ def video_da_tela(id_disp):
     tamanho, taxa, opcoes = parametros_video()
     sessao = secrets.token_hex(8)
     formato = "pacotes" if request.args.get("formato") == "pacotes" else "cru"
-    s, erro, codigo = abrir_scrcpy(aparelho, tamanho, taxa, opcoes, request.args.get("controle", "1") != "0", sessao,
-                                   formato=formato)
+    s, erro, codigo = abrir_fonte(aparelho, tamanho, taxa, opcoes, request.args.get("controle", "1") != "0", sessao,
+                                  formato=formato, qualidade=request.args.get("qualidade", "rapida"),
+                                  usuario=request.usuario, monitor=request.args.get("monitor", 0))
     if s is None:
         registrar("site", request.usuario, f"Tela ao vivo de {aparelho['nome']}", False, erro)
         diag_tela_servidor(sessao=sessao, modo="video", erro=erro)
@@ -7145,7 +7148,9 @@ def _rodar_sessao_jpeg(sessao, aparelho, tamanho, taxa, usuario):
             threading.Thread(target=instalar_ffmpeg, daemon=True).start()
             estado["erro"] = "O servidor ainda está preparando o conversor de vídeo (1 a 2 minutos). Tente de novo já já."
             return
-    s, erro, _codigo = abrir_scrcpy(aparelho, tamanho, taxa, "i-frame-interval:int=2", True, sessao, formato="pacotes")
+    s, erro, _codigo = abrir_fonte(aparelho, tamanho, taxa, "i-frame-interval:int=2", True, sessao, formato="pacotes",
+                                   qualidade=estado.get("qualidade", "rapida"), usuario=usuario,
+                                   monitor=estado.get("monitor", 0))
     if s is None:
         estado["erro"] = erro
         diag_tela_servidor(sessao=sessao, modo="imagens", erro=erro)
@@ -7289,7 +7294,8 @@ def iniciar_tela_rapida(id_disp):
     tamanho = min(tamanho, 1280)
     sessao = secrets.token_hex(8)
     sessoes_jpeg[sessao] = {"quadro": b"", "n": 0, "visto": time.time(), "erro": "", "parar": None,
-                            "evento": threading.Condition(), "aparelho": id_disp}
+                            "evento": threading.Condition(), "aparelho": id_disp,
+                            "qualidade": request.args.get("qualidade", "rapida"), "monitor": request.args.get("monitor", 0)}
     threading.Thread(target=_rodar_sessao_jpeg, args=(sessao, aparelho, tamanho, taxa, request.usuario), daemon=True).start()
     return jsonify({"sessao": sessao})
 
@@ -7354,6 +7360,15 @@ def controle_rapido(sessao):
     if s_ is None:
         return jsonify({"erro": "sessão encerrada"}), 410
     eventos = (request.get_json(silent=True) or {}).get("eventos") or []
+    if s_.get("agente"):
+        lista = eventos_para_agente(eventos, s_.get("tam"))
+        if lista:
+            try:
+                s_["agente"].enviar({"t": "eventos", "sessao": sessao, "eventos": lista})
+            except (OSError, ConnectionError):
+                sessoes_controle.pop(sessao, None)
+                return jsonify({"erro": "sessão encerrada"}), 410
+        return jsonify({"ok": True})
     pacote = b""
     for e in eventos[:60]:
         tipo = e.get("t")
@@ -7399,6 +7414,627 @@ def controle_rapido(sessao):
     return jsonify({"ok": True})
 
 
+# ---------- Acesso remoto: o programa da Casa Conectada nos computadores e celulares ("agentes") ----------
+import queue  # noqa: E402
+import agente as agente_mod  # noqa: E402
+
+ARQ_AGENTES = PASTA_DADOS / "agentes.json"  # id do aparelho -> {"token": hash, "so": ..., "desde": ...}
+ARQ_ACESSO_REMOTO = PASTA_DADOS / "acesso_remoto.json"  # deste computador: {"sem_pedir": bool}
+# computador/celular: (lado maior, bits por segundo, quadros por segundo)
+QUALIDADES_AGENTE = {"fluida": (960, 2_500_000, 30), "rapida": (1280, 4_000_000, 30),
+                     "normal": (1600, 6_000_000, 30), "alta": (1920, 10_000_000, 30)}
+agentes_vivos = {}  # id do aparelho -> AgenteVivo
+codigos_pareamento = {}  # "123456" -> {"id", "nome", "tipo", "expira", "por"}
+tentativas_codigo = {}
+trava_agentes = threading.Lock()
+
+
+class FilaVideo:
+    """Imita um socket pra quem assiste o vídeo de um agente. Se quem assiste ficar pra trás
+    (internet lenta), joga fora o atrasado e recomeça do próximo quadro inteiro."""
+
+    def __init__(self, pedir_chave):
+        self.q = queue.Queue()
+        self.bytes = 0
+        self.pulando = False
+        self.pedir_chave = pedir_chave
+        self.trava = threading.Lock()
+
+    def colocar(self, pacote):
+        if pacote is None:
+            self.q.put(None)
+            return
+        inteiro = bool(pacote[0] & 0xE0)  # sessão, configuração ou quadro-chave
+        with self.trava:
+            if self.bytes > 6_000_000:
+                while True:
+                    try:
+                        if self.q.get_nowait() is None:
+                            self.q.put(None)
+                            break
+                    except queue.Empty:
+                        break
+                self.bytes, self.pulando = 0, True
+                try:
+                    self.pedir_chave()
+                except (OSError, ConnectionError):
+                    pass
+            if self.pulando:
+                if not inteiro:
+                    return
+                self.pulando = False
+            self.bytes += len(pacote)
+        self.q.put(pacote)
+
+    def recv(self, _n=0, espera=None):
+        try:
+            b = self.q.get(timeout=espera)
+        except queue.Empty:
+            return None
+        if b is None:
+            self.q.put(None)
+            return b""
+        with self.trava:
+            self.bytes -= len(b)
+        return b
+
+    def settimeout(self, _t):
+        pass
+
+
+class AgenteVivo:
+    def __init__(self, ws, id_aparelho, ola, ip):
+        self.ws, self.id, self.ola, self.ip = ws, id_aparelho, ola, ip
+        self.desde = self.visto = time.time()
+        self.pendentes = {}  # sessão -> {"evento", "resposta", "fila"}
+        self.filas = {}  # sessão -> FilaVideo
+        self.respostas = {}  # pedido -> {"evento", "msg"}
+        self.status = {}
+        self.ultimo_fim = ""
+        self.trava = threading.Lock()
+
+    def enviar(self, obj):
+        self.ws.enviar_json(obj)
+
+    def perguntar(self, msg, espera=8):
+        pedido = secrets.token_hex(6)
+        caixa = {"evento": threading.Event(), "msg": None}
+        self.respostas[pedido] = caixa
+        try:
+            self.enviar({**msg, "pedido": pedido})
+            caixa["evento"].wait(espera)
+        finally:
+            self.respostas.pop(pedido, None)
+        return caixa["msg"]
+
+    def tratar(self, msg):
+        t = msg.get("t")
+        sessao = str(msg.get("sessao", ""))
+        if t in ("aceito", "recusado"):
+            p = self.pendentes.pop(sessao, None)
+            if p is None:
+                if t == "aceito":
+                    self.enviar({"t": "parar", "sessao": sessao})
+                return
+            if t == "aceito":
+                with self.trava:
+                    for sid, fila in list(self.filas.items()):  # um de cada vez: a sessão velha acaba
+                        fila.colocar(None)
+                        self.filas.pop(sid, None)
+                    self.filas[sessao] = p["fila"]
+            p["resposta"] = msg
+            p["evento"].set()
+        elif t == "fim":
+            self.ultimo_fim = str(msg.get("motivo", ""))[:200]
+            fila = self.filas.pop(sessao, None)
+            if fila:
+                fila.colocar(None)
+            diag_tela_servidor(sessao=sessao, modo="agente", aparelho=self.id, motivo=self.ultimo_fim)
+        elif t == "sessao_info":
+            diag_tela_servidor(sessao=sessao, modo="agente", aparelho=self.id,
+                               **{k: msg.get(k) for k in ("codificador", "tela", "video")})
+        elif t == "status":
+            self.status = {k: v for k, v in msg.items() if k != "t"}
+        elif msg.get("pedido") in self.respostas:
+            caixa = self.respostas[msg["pedido"]]
+            caixa["msg"] = msg
+            caixa["evento"].set()
+
+
+def prova_da_casa(nonce):
+    return hmac.new(_K_MAC, b"agente:" + str(nonce).encode(), hashlib.sha256).hexdigest()
+
+
+def _hash_token(token):
+    return hashlib.sha256(str(token).encode()).hexdigest()
+
+
+def autenticar_agente(ola, nonce, ip_remoto):
+    """Devolve (aparelho, token_novo, erro, esquecer)."""
+    ip = ip_valido(str(ola.get("ip", ""))) or (ip_remoto if ip_remoto and not ip_remoto.startswith("127.") else "")
+    so = str(ola.get("so", ""))[:20]
+    modelo = str(ola.get("modelo", ""))[:60]
+    if ola.get("casa"):  # outro servidor da casa (ou este mesmo): prova com a chave da casa
+        if not hmac.compare_digest(str(ola["casa"]), prova_da_casa(nonce)):
+            return None, "", "chave da casa diferente", False
+        host = re.sub(r"[^\w\-. ]", "", str(ola.get("host", "")))[:40] or "computador"
+        with trava_arquivos:
+            lista = ler_json(ARQ_DISPOSITIVOS, [])
+            d = next((x for x in lista if x.get("agente_host") == host), None)
+            if d is None and ip:
+                d = next((x for x in lista if x.get("ip") == ip and x.get("tipo") in ("notebook", "servidor")), None)
+            if d is None:
+                d = {"id": "pc-" + secrets.token_hex(4), "nome": f"Notebook {host}"[:40], "tipo": "notebook",
+                     "ip": ip or "127.0.0.1", "mac": ""}
+                lista.append(d)
+            d.update(agente="casa", agente_host=host, so=so, modelo=modelo or d.get("modelo", ""))
+            if ip:
+                d["ip"] = ip
+            salvar_json(ARQ_DISPOSITIVOS, lista)
+        return d, "", "", False
+    agentes = ler_json(ARQ_AGENTES, {})
+    if ola.get("token"):
+        id_ = str(ola.get("id", ""))
+        reg = agentes.get(id_)
+        if not reg or not hmac.compare_digest(reg.get("token", ""), _hash_token(ola["token"])):
+            return None, "", "Este aparelho foi tirado do site. Adicione de novo em Acesso remoto.", True
+        d = achar_dispositivo(id_)
+        if d is None:
+            return None, "", "O aparelho foi apagado do site. Adicione de novo em Acesso remoto.", True
+        with trava_arquivos:
+            lista = ler_json(ARQ_DISPOSITIVOS, [])
+            for x in lista:
+                if x.get("id") == id_:
+                    x.update(so=so, modelo=modelo or x.get("modelo", ""), agente="app")
+                    if ip:
+                        x["ip"] = ip
+                    d = x
+            salvar_json(ARQ_DISPOSITIVOS, lista)
+        return d, "", "", False
+    codigo = re.sub(r"\D", "", str(ola.get("codigo", "")))
+    agora = time.time()
+    tentativas = [t for t in tentativas_codigo.get(ip_remoto, []) if agora - t < 600]
+    if len(tentativas) >= 10:
+        return None, "", "Muitas tentativas. Espere 10 minutos.", False
+    tentativas_codigo[ip_remoto] = tentativas + [agora]
+    c = codigos_pareamento.get(codigo)
+    if not c or c["expira"] < agora:
+        return None, "", "Código errado ou vencido. Gere outro no site (Acesso remoto > Adicionar aparelho).", False
+    codigos_pareamento.pop(codigo, None)
+    token = secrets.token_urlsafe(32)
+    with trava_arquivos:
+        lista = ler_json(ARQ_DISPOSITIVOS, [])
+        d = next((x for x in lista if c.get("id") and x.get("id") == c["id"]), None)
+        if d is None:
+            d = {"id": secrets.token_hex(4), "nome": (c.get("nome") or modelo or "Aparelho")[:40],
+                 "tipo": c.get("tipo") or ("celular" if so == "android" else "notebook"), "ip": ip or "", "mac": ""}
+            lista.append(d)
+        d.update(agente="app", so=so, modelo=modelo or d.get("modelo", ""))
+        if ip:
+            d["ip"] = ip
+        salvar_json(ARQ_DISPOSITIVOS, lista)
+        agentes = ler_json(ARQ_AGENTES, {})
+        agentes[d["id"]] = {"token": _hash_token(token), "so": so, "modelo": modelo, "desde": int(agora)}
+        salvar_json(ARQ_AGENTES, agentes)
+    registrar("site", c.get("por", ""), f"Acesso remoto: {d['nome']} foi adicionado", True)
+    return d, token, "", False
+
+
+def atender_agente(ws, ip_remoto):
+    ws.sock.settimeout(20)
+    nonce = secrets.token_hex(16)
+    ws.enviar_json({"t": "desafio", "nonce": nonce, "servidor": socket.gethostname()})
+    _op, dados = ws.receber()
+    ola = json.loads(dados)
+    aparelho, token, erro, esquecer = autenticar_agente(ola, nonce, ip_remoto)
+    if aparelho is None:
+        ws.enviar_json({"t": "recusado", "erro": erro, "esquecer": esquecer})
+        return
+    ag = AgenteVivo(ws, aparelho["id"], ola, ip_remoto)
+    with trava_agentes:
+        antigo = agentes_vivos.get(aparelho["id"])
+        agentes_vivos[aparelho["id"]] = ag
+    if antigo:
+        antigo.ws.fechar()
+    resposta = {"t": "bem_vindo", "id": aparelho["id"], "nome": aparelho["nome"]}
+    if token:
+        resposta["token"] = token
+    ws.enviar_json(resposta)
+    ws.sock.settimeout(90)
+    try:
+        while True:
+            op, dados = ws.receber()
+            ag.visto = time.time()
+            if op == 2:
+                if dados[:1] == b"\x01" and len(dados) > 9:
+                    fila = ag.filas.get(dados[1:9].hex())
+                    if fila:
+                        fila.colocar(dados[9:])
+                continue
+            try:
+                msg = json.loads(dados)
+            except ValueError:
+                continue
+            if isinstance(msg, dict):
+                ag.tratar(msg)
+    finally:
+        with trava_agentes:
+            if agentes_vivos.get(aparelho["id"]) is ag:
+                del agentes_vivos[aparelho["id"]]
+        for fila in list(ag.filas.values()):
+            fila.colocar(None)
+        for p in list(ag.pendentes.values()):
+            p["resposta"] = {"t": "recusado", "motivo": "O aparelho desconectou."}
+            p["evento"].set()
+
+
+@app.route("/api/agente", websocket=True)  # o Werkzeug só deixa WebSocket entrar em rota marcada
+def rota_agente():
+    """O programa da Casa Conectada nos aparelhos liga aqui (WebSocket) e fica esperando pedidos."""
+    sock = request.environ.get("werkzeug.socket")
+    chave = request.headers.get("Sec-WebSocket-Key", "")
+    if sock is None or not chave or "websocket" not in request.headers.get("Upgrade", "").lower():
+        return jsonify({"erro": "Aqui é só pro programa da Casa Conectada (WebSocket)."}), 400
+    sock.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                  f"Sec-WebSocket-Accept: {agente_mod.aceite_ws(chave)}\r\n\r\n").encode())
+    ws = agente_mod.ConexaoWS(sock)
+    ip = request.headers.get("CF-Connecting-IP") or request.remote_addr or ""
+    try:
+        atender_agente(ws, ip)
+    except (ConnectionError, OSError, ValueError):
+        pass
+    finally:
+        ws.fechar()
+
+    class FimWS(app.response_class):
+        def __call__(self, *a, **k):
+            raise ConnectionError("WebSocket terminou")  # o servidor do Flask entende e só fecha
+    return FimWS()
+
+
+def nome_de_usuario(usuario):
+    info = ler_usuarios().get(usuario) or {}
+    return (info.get("nome") or usuario or "Alguém")[:40]
+
+
+def ajustar_ponto(x, y, w, h, real):
+    """Ponto mandado pelo site (no tamanho que o navegador viu) -> no tamanho real do vídeo."""
+    w, h = max(1, int(w)), max(1, int(h))
+    x, y = max(0, min(w - 1, int(x))), max(0, min(h - 1, int(y)))
+    if real and (w, h) != tuple(real):
+        if 0 <= w - real[0] < 16 and 0 <= h - real[1] < 16:
+            x, y = min(x, real[0] - 1), min(y, real[1] - 1)
+        else:
+            x, y = min(real[0] - 1, round(x * real[0] / w)), min(real[1] - 1, round(y * real[1] / h))
+        w, h = real
+    return x, y, w, h
+
+
+def abrir_agente(aparelho, qualidade, sessao, usuario, monitor=0):
+    ag = agentes_vivos.get(aparelho["id"])
+    if ag is None:
+        return None, ("Esse aparelho está sem o programa da Casa Conectada ligado "
+                      "(ou está desligado / fora da rede)."), 502
+    tamanho, taxa, fps = QUALIDADES_AGENTE.get(qualidade, QUALIDADES_AGENTE["rapida"])
+    t0 = time.time()
+    fila = FilaVideo(lambda: ag.enviar({"t": "idr"}))
+    espera = {"evento": threading.Event(), "resposta": None, "fila": fila}
+    ag.pendentes[sessao] = espera
+    try:
+        ag.enviar({"t": "iniciar", "sessao": sessao, "quem": nome_de_usuario(usuario), "tamanho": tamanho,
+                   "taxa": taxa, "fps": fps, "monitor": int(monitor or 0)})
+    except (OSError, ConnectionError):
+        ag.pendentes.pop(sessao, None)
+        return None, "O aparelho acabou de desconectar.", 502
+    if not espera["evento"].wait(45):
+        ag.pendentes.pop(sessao, None)
+        return None, "Ninguém aceitou o acesso no aparelho a tempo (o pedido aparece na tela dele).", 504
+    resposta = espera["resposta"] or {}
+    if resposta.get("t") != "aceito":
+        return None, str(resposta.get("motivo") or "O acesso foi recusado no aparelho."), 403
+    t_aceito = time.time() - t0
+    primeiro = fila.recv(espera=15)
+    if not primeiro:
+        ag.filas.pop(sessao, None)
+        try:
+            ag.enviar({"t": "parar", "sessao": sessao})
+        except (OSError, ConnectionError):
+            pass
+        return None, "O aparelho aceitou, mas não mandou a imagem. " + ag.ultimo_fim, 502
+    tam = None
+    if primeiro[0] & 0x80 and len(primeiro) >= 12:
+        tam = (int.from_bytes(primeiro[4:8], "big"), int.from_bytes(primeiro[8:12], "big"))
+    avisos = deque(maxlen=20)
+    sessoes_controle[sessao] = {"agente": ag, "trava": threading.Lock(), "aparelho": aparelho["id"], "tam": tam,
+                                "avisos": avisos}
+
+    def fechar():
+        sessoes_controle.pop(sessao, None)
+        f = ag.filas.pop(sessao, None)
+        if f:
+            f.colocar(None)
+        try:
+            ag.enviar({"t": "parar", "sessao": sessao})
+        except (OSError, ConnectionError):
+            pass
+    return {"sock": fila, "primeiro": b"h264" + primeiro, "fechar": fechar, "controle": True, "tam": tam,
+            "avisos": avisos, "tempos": {"aceito": round(t_aceito, 2), "primeiro": round(time.time() - t0, 2)}}, "", 200
+
+
+def abrir_fonte(aparelho, tamanho, taxa, opcoes, com_controle, sessao, formato="pacotes", qualidade="rapida",
+                usuario="", monitor=0):
+    """Vídeo ao vivo de qualquer aparelho: TV pelo ADB (scrcpy) ou computador/celular pelo programa da casa."""
+    if aparelho.get("agente"):
+        if formato == "cru":
+            return None, "Recarregue a página (o site está numa versão antiga).", 400
+        return abrir_agente(aparelho, qualidade, sessao, usuario, monitor)
+    return abrir_scrcpy(aparelho, tamanho, taxa, opcoes, com_controle, sessao, formato=formato)
+
+
+TIPOS_EVENTO_AGENTE = {"down", "move", "up", "mouse", "roda", "pctecla", "texto", "atalho", "tecla", "keycode"}
+
+
+def eventos_para_agente(eventos, real):
+    lista = []
+    for e in eventos[:80]:
+        if not isinstance(e, dict) or e.get("t") not in TIPOS_EVENTO_AGENTE:
+            continue
+        try:
+            t = e["t"]
+            if t in ("down", "move", "up", "mouse"):
+                x, y, w, h = ajustar_ponto(e["x"], e["y"], e["w"], e["h"], real)
+                ev = {"t": t, "x": x, "y": y, "w": w, "h": h}
+                if t == "mouse":
+                    ev.update(a=str(e.get("a", "move"))[:5], b=int(e.get("b", 0)))
+            elif t == "roda":
+                ev = {"t": t, "dy": max(-2400, min(2400, int(e.get("dy", 0)))), "dx": max(-2400, min(2400, int(e.get("dx", 0))))}
+            elif t == "pctecla":
+                ev = {"t": t, "code": str(e.get("code", ""))[:30], "key": str(e.get("key", ""))[:8], "down": bool(e.get("down"))}
+            elif t == "texto":
+                ev = {"t": t, "v": str(e.get("v", ""))[:500]}
+            elif t == "atalho":
+                ev = {"t": t, "nome": str(e.get("nome", ""))[:30]}
+            else:
+                ev = {"t": t, "k": str(e.get("k", ""))[:30]}
+            lista.append(ev)
+        except (KeyError, ValueError, TypeError):
+            continue
+    return lista
+
+
+def alvos_do_agente():
+    """Pra quais servidores da casa o programa deste computador liga (ele mesmo + os outros)."""
+    eu = ip_da_rede()
+    alvos = [f"http://127.0.0.1:{PORTA}"]
+    cfg = config_atualiza()
+    for url in (cfg.get("hub_url", ""), cfg.get("origem", "")):
+        url = (url or "").rstrip("/")
+        if url and eu not in url and url not in alvos:
+            alvos.append(url)
+    for ip in list(contatos_sync):
+        url = f"http://{ip}:{PORTA}"
+        if ip != eu and url not in alvos:
+            alvos.append(url)
+    return alvos
+
+
+conexoes_agente_local = {}
+
+
+def laco_agente_local():
+    """Este computador também aparece no Acesso remoto (mostra a tela dele quando alguém pede e o dono deixa)."""
+    time.sleep(4)
+
+    def sem_pedir():
+        return bool(ler_json(ARQ_ACESSO_REMOTO, {}).get("sem_pedir"))
+
+    def ao_config(msg):
+        if "sem_pedir" in msg:
+            salvar_json(ARQ_ACESSO_REMOTO, {"sem_pedir": bool(msg["sem_pedir"])})
+    while True:
+        try:
+            info = agente_mod.info_deste_computador()
+            info["ip"] = ip_da_rede()
+            for url in alvos_do_agente():
+                if url not in conexoes_agente_local:
+                    c = agente_mod.ConexaoAgente(url, {"tipo": "casa", "prova": prova_da_casa}, info,
+                                                 {"sem_pedir": sem_pedir, "ao_config": ao_config})
+                    conexoes_agente_local[url] = c
+                    threading.Thread(target=c.rodar_para_sempre, daemon=True).start()
+        except Exception as erro:
+            print("Acesso remoto (este computador):", erro)
+        time.sleep(60)
+
+
+def aparelho_remoto_info(d):
+    ag = agentes_vivos.get(d["id"])
+    via = "agente" if d.get("agente") else ("adb" if d.get("tipo") in ("tv", "celular") and d.get("so") not in ("ios", "android") else "")
+    online = bool(ag) if via == "agente" else (aparelho_respondendo(d) if via == "adb" else False)
+    info = {"id": d["id"], "nome": d.get("nome", ""), "tipo": d.get("tipo", "outro"), "ip": d.get("ip", ""),
+            "so": d.get("so") or ("android" if via == "adb" else ""), "modelo": d.get("modelo", ""), "via": via,
+            "online": online, "agente": d.get("agente", ""), "sem_pedir": bool(d.get("sem_pedir"))}
+    if ag:
+        info["recursos"] = ag.ola.get("recursos", [])
+        info["monitores"] = ag.ola.get("monitores", [])
+        info["status"] = ag.status
+        info["versao"] = ag.ola.get("versao", "")
+    elif via == "adb":
+        info["recursos"] = ["tela", "toque", "teclas", "texto", "arquivos"]
+    return info
+
+
+@app.route("/api/remoto/aparelhos")
+@exige_admin
+def remoto_aparelhos():
+    lista = listar_dispositivos_salvos()
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        infos = list(pool.map(aparelho_remoto_info, lista))
+    return jsonify({"aparelhos": infos, "endereco": f"{ip_da_rede()}:{PORTA}",
+                    "fora": estado_tunel.get("url", "") if tunel_rodando() else "",
+                    "apk": (PASTA_SITE / "casa-acesso.apk").is_file()})
+
+
+@app.route("/api/remoto/parear", methods=["POST"])
+@exige_admin
+def remoto_parear():
+    d = request.get_json(silent=True) or {}
+    id_ = str(d.get("id", ""))
+    if id_ and achar_dispositivo(id_) is None:
+        return jsonify({"erro": "Aparelho não encontrado."}), 404
+    nome = str(d.get("nome", "")).strip()[:40]
+    tipo = str(d.get("tipo", "celular"))
+    if tipo not in TIPOS:
+        tipo = "celular"
+    agora = time.time()
+    for k in [k for k, v in codigos_pareamento.items() if v["expira"] < agora]:
+        codigos_pareamento.pop(k, None)
+    codigo = f"{secrets.randbelow(1_000_000):06d}"
+    codigos_pareamento[codigo] = {"id": id_, "nome": nome, "tipo": tipo, "expira": agora + 900, "por": request.usuario}
+    return jsonify({"codigo": codigo, "expira_em": 900, "endereco": f"{ip_da_rede()}:{PORTA}",
+                    "fora": estado_tunel.get("url", "") if tunel_rodando() else ""})
+
+
+@app.route("/api/remoto/<id_disp>/esquecer", methods=["POST"])
+@exige_admin
+def remoto_esquecer(id_disp):
+    with trava_arquivos:
+        agentes = ler_json(ARQ_AGENTES, {})
+        agentes.pop(id_disp, None)
+        salvar_json(ARQ_AGENTES, agentes)
+        lista = ler_json(ARQ_DISPOSITIVOS, [])
+        for x in lista:
+            if x.get("id") == id_disp:
+                for k in ("agente", "agente_host", "sem_pedir"):
+                    x.pop(k, None)
+        salvar_json(ARQ_DISPOSITIVOS, lista)
+    ag = agentes_vivos.pop(id_disp, None)
+    if ag:
+        ag.ws.fechar()
+    registrar("site", request.usuario, f"Acesso remoto: tirou o aparelho {id_disp}", True)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/remoto/<id_disp>/sem-pedir", methods=["POST"])
+@exige_admin
+def remoto_sem_pedir(id_disp):
+    """Só pros computadores da casa (com o Casa Conectada): entrar sem precisar aceitar na tela."""
+    ligado = bool((request.get_json(silent=True) or {}).get("ligado"))
+    d = achar_dispositivo(id_disp)
+    if d is None or d.get("agente") != "casa":
+        return jsonify({"erro": "Isso só vale pros computadores da casa. No celular, quem decide é o dono."}), 400
+    ag = agentes_vivos.get(id_disp)
+    if ag is None:
+        return jsonify({"erro": "O computador está desligado ou sem o Casa Conectada aberto."}), 502
+    ag.enviar({"t": "config", "sem_pedir": ligado})
+    with trava_arquivos:
+        lista = ler_json(ARQ_DISPOSITIVOS, [])
+        for x in lista:
+            if x.get("id") == id_disp:
+                x["sem_pedir"] = ligado
+        salvar_json(ARQ_DISPOSITIVOS, lista)
+    registrar("site", request.usuario, f"Acesso remoto sem pedir em {d['nome']}: {'ligado' if ligado else 'desligado'}", True)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/remoto/<id_disp>/area", methods=["GET", "POST"])
+@exige_admin
+def remoto_area(id_disp):
+    """Área de transferência (copiar e colar) entre o site e o aparelho."""
+    d = achar_dispositivo(id_disp)
+    if d is None:
+        return jsonify({"erro": "Aparelho não encontrado."}), 404
+    ag = agentes_vivos.get(id_disp)
+    if request.method == "GET":
+        if ag is None:
+            return jsonify({"erro": "Pra pegar o que está copiado, o aparelho precisa do programa da Casa Conectada."}), 400
+        r = ag.perguntar({"t": "copiar"})
+        if r is None:
+            return jsonify({"erro": "O aparelho não respondeu."}), 504
+        return jsonify({"texto": r.get("texto", "")})
+    dados = request.get_json(silent=True) or {}
+    texto = str(dados.get("texto", ""))[:100000]
+    if ag is not None:
+        r = ag.perguntar({"t": "colar", "texto": texto, "e_colar": bool(dados.get("colar"))})
+        if not r or not r.get("ok"):
+            return jsonify({"erro": "Não consegui colocar o texto no aparelho."}), 502
+        return jsonify({"ok": True})
+    for sessao, s_ in list(sessoes_controle.items()):  # TV com a tela ao vivo aberta: manda pela área de transferência do scrcpy
+        if s_.get("aparelho") == id_disp and not s_.get("agente"):
+            t = texto.encode("utf-8")[:260000]
+            pacote = struct.pack(">BQBI", 9, 0, 1 if dados.get("colar") else 0, len(t)) + t
+            try:
+                with s_["trava"]:
+                    s_["sock"].sendall(pacote)
+                return jsonify({"ok": True})
+            except OSError:
+                pass
+    ok, saida, codigo = adb_executar(d, ["shell", "input", "text", texto[:300].replace(" ", "%s")])
+    return (jsonify({"ok": True}), 200) if ok else (jsonify({"erro": saida}), codigo)
+
+
+@app.route("/api/remoto/<id_disp>/arquivo", methods=["POST"])
+@exige_admin
+def remoto_arquivo(id_disp):
+    """Manda um arquivo do site pro aparelho (vai pra pasta Downloads dele)."""
+    d = achar_dispositivo(id_disp)
+    arq = request.files.get("arquivo")
+    if d is None or arq is None:
+        return jsonify({"erro": "Faltou o aparelho ou o arquivo."}), 400
+    nome = agente_mod.nome_seguro(arq.filename or "arquivo")
+    ag = agentes_vivos.get(id_disp)
+    if ag is not None:
+        fid = secrets.token_hex(8)
+        try:
+            ag.enviar({"t": "arquivo", "id": fid, "nome": nome})
+            total = 0
+            while True:
+                pedaco = arq.stream.read(256 * 1024)
+                if not pedaco:
+                    break
+                total += len(pedaco)
+                ag.ws.enviar_bin(b"\x02" + bytes.fromhex(fid) + pedaco)
+            r = ag.perguntar({"t": "arquivo_fim", "id": fid}, espera=30)
+        except (OSError, ConnectionError):
+            return jsonify({"erro": "O aparelho desconectou no meio do envio."}), 502
+        if not r or not r.get("ok"):
+            return jsonify({"erro": "O aparelho não confirmou que recebeu."}), 502
+        registrar("site", request.usuario, f"Mandou o arquivo {nome} para {d['nome']}", True)
+        return jsonify({"ok": True, "caminho": r.get("caminho", ""), "tamanho": total})
+    if d.get("tipo") not in ("tv", "celular"):
+        return jsonify({"erro": "Esse aparelho não está conectado."}), 502
+    pasta = PASTA_DADOS / "envios_tmp"
+    pasta.mkdir(exist_ok=True)
+    tmp = pasta / f"{secrets.token_hex(6)}-{secure_filename(nome) or 'arquivo'}"
+    try:
+        arq.save(tmp)
+        ok, saida, codigo = adb_executar(d, ["push", str(tmp), f"/sdcard/Download/{nome}"], limite=600)
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+    if not ok:
+        return jsonify({"erro": "A TV não recebeu: " + str(saida)[:150]}), codigo
+    registrar("site", request.usuario, f"Mandou o arquivo {nome} para {d['nome']}", True)
+    return jsonify({"ok": True, "caminho": f"Download/{nome}"})
+
+
+@app.route("/baixar/agente.py")
+def baixar_agente():
+    """O programa de acesso remoto pra rodar em outro computador (é o mesmo código aberto do GitHub)."""
+    return send_file(PASTA / "agente.py", as_attachment=True, download_name="agente.py", mimetype="text/x-python")
+
+
+@app.route("/api/remoto/<id_disp>/monitores")
+@exige_admin
+def remoto_monitores(id_disp):
+    ag = agentes_vivos.get(id_disp)
+    if ag is None:
+        return jsonify({"lista": []})
+    r = ag.perguntar({"t": "monitores"}, espera=5)
+    return jsonify({"lista": (r or {}).get("lista") or ag.ola.get("monitores", [])})
+
+
 # ---------- Teste da tela ao vivo (o Claude pede criando o arquivo teste_tela.pedido na pasta de dados) ----------
 ARQ_PEDIDO_TESTE = PASTA_DADOS / "teste_tela.pedido"
 
@@ -7416,6 +8052,39 @@ def teste_tela_ao_vivo():
         pedido = json.loads(ARQ_PEDIDO_TESTE.read_text(encoding="utf-8") or "{}")
     except (OSError, ValueError):
         pass
+    if pedido.get("agente"):  # mede a captura + vídeo deste computador (não mexe em nada nele)
+        r["agentes_vivos"] = {k: {"ip": v.ip, "so": v.ola.get("so"), "desde": round(time.time() - v.desde)} for k, v in agentes_vivos.items()}
+        r["conexoes_locais"] = {u: c.estado for u, c in conexoes_agente_local.items()}
+        try:
+            import av
+            tela = (agente_mod.TelaReal or agente_mod.TelaTeste)(0)
+            ow, oh = agente_mod.tamanho_saida(tela.w, tela.h, int(pedido.get("tamanho", 1280)))
+            cod = agente_mod.Codificador(ow, oh, 30, 4_000_000)
+            r["tela"], r["video"], r["codificador"] = [tela.w, tela.h], [ow, oh], cod.nome
+            tempos, tamanhos = [], []
+            fim = time.time() + float(pedido.get("segundos", 3))
+            while time.time() < fim:
+                t0 = time.time()
+                bruto = tela.capturar()
+                t1 = time.time()
+                q = agente_mod.quadro_de_bgra(av, bruto, tela.w, tela.h, ow, oh)
+                t2 = time.time()
+                pk = cod.codificar(q, not tempos)
+                t3 = time.time()
+                tempos.append((t1 - t0, t2 - t1, t3 - t2))
+                tamanhos.append(sum(len(d) for d, _k in pk))
+            tela.fechar()
+            n = len(tempos)
+            r["quadros"] = n
+            r["qps_max"] = round(n / sum(sum(t) for t in tempos), 1)
+            r["ms_captura_conversao_codificacao"] = [round(sum(t[i] for t in tempos) / n * 1000, 1) for i in range(3)]
+            r["kb_por_quadro"] = round(sum(tamanhos) / n / 1024, 1)
+            r["monitores"] = agente_mod.listar_monitores()
+        except Exception as e:
+            import traceback
+            r["erro_agente"] = repr(e)
+            r["rastro"] = traceback.format_exc()[-1200:]
+        return r
     tvs = [d for d in lista if d.get("tipo") == "tv" and d.get("serial")]
     tv = next((d for d in tvs if pedido.get("tv", "quarto") in d.get("nome", "").lower()), tvs[0] if tvs else None)
     if tv is None:
@@ -9096,6 +9765,8 @@ if __name__ == "__main__":
     threading.Thread(target=laco_codigo_novo, daemon=True).start()
     threading.Thread(target=laco_tunel, daemon=True).start()
     threading.Thread(target=laco_teste_tela, daemon=True).start()
+    if sys.platform == "win32" or os.environ.get("CASA_AGENTE_TESTE"):
+        threading.Thread(target=laco_agente_local, daemon=True).start()
     if not achar_ffmpeg():  # pra tela ao vivo no iPhone
         threading.Thread(target=instalar_ffmpeg, daemon=True).start()
     if not tem_av():  # decodificador sem atraso pra tela ao vivo no celular

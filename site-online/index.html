@@ -421,6 +421,41 @@
     .janela-tv.cheia .jtv-caixa { width: 100%; height: 100%; border: none; border-radius: 0; }
     .janela-tv.cheia video, .janela-tv.cheia img { max-height: none; }
     .janela-tv .escondido { display: none !important; }
+    .janela-tv .jtv-topo { overflow-x: auto; scrollbar-width: thin; }
+    .janela-tv .jtv-topo button { flex: 0 0 auto; font-size: 13px; padding: 8px 10px; }
+    .janela-tv .jtv-topo strong { flex: 1 0 90px; }
+    .janela-tv .jtv-topo button.gravando { background: #c0392b; color: #fff; }
+    .janela-tv .jtv-pop { background: #16223F; border-bottom: 1px solid #3A4B73; padding: 10px; }
+    .janela-tv .jtv-pop textarea { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+    .janela-tv .jtv-pop .linha-botoes { gap: 6px; }
+    .janela-tv .jtv-palco.soltando { outline: 3px dashed var(--destaque); outline-offset: -6px; }
+    .janela-tv[data-alvo="pc"] video, .janela-tv[data-alvo="pc"] img, .janela-tv[data-alvo="pc"] canvas { cursor: default; }
+    .janela-tv .jtv-aviso { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); background: rgba(20,33,61,.94); color: #fff; font-size: 13px; padding: 7px 14px; border-radius: 999px; pointer-events: none; max-width: 90%; text-align: center; }
+    @media (max-width: 700px) {
+      .janela-tv { padding: 6px; }
+      .janela-tv .jtv-topo { flex-wrap: wrap; overflow: visible; gap: 5px; padding: 6px; }
+      .janela-tv .jtv-topo strong { flex: 1 0 40%; }
+      .janela-tv .jtv-topo button { font-size: 12px; padding: 6px 8px; }
+      .janela-tv .jtv-teclas button { padding: 7px 10px; font-size: 13px; }
+    }
+    .teclado-oculto { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; font-size: 16px; }
+    .grade-remoto { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 16px; }
+    .cartao-remoto { background: #1D2D50; border: 1px solid #22325A; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .cartao-remoto.online { border-color: #2E7D5B; }
+    .cartao-remoto .cr-topo { display: flex; align-items: center; gap: 12px; }
+    .cartao-remoto .cr-ico { width: 40px; height: 40px; border-radius: 10px; background: #14213D; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+    .cartao-remoto .cr-ico svg { width: 22px; height: 22px; }
+    .cartao-remoto .cr-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .cartao-remoto .cr-texto strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cartao-remoto .cr-texto small { color: #AEB9D6; font-size: 12px; }
+    .cartao-remoto .cr-status { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: #2A3658; color: #AEB9D6; }
+    .cartao-remoto.online .cr-status { background: #1E5B43; color: #B9F3D6; }
+    .cartao-remoto .cr-det { font-size: 13px; }
+    .cartao-remoto .cr-opcao { font-size: 13px; color: #AEB9D6; display: flex; align-items: center; gap: 6px; }
+    .cartao-remoto .cr-opcao input { width: auto; margin: 0; }
+    .codigo-grande { font-size: 40px; font-weight: 800; letter-spacing: 6px; color: var(--destaque); margin: 14px 0 4px; font-variant-numeric: tabular-nums; }
+    ol.passos { padding-left: 20px; color: #D6DEF2; line-height: 1.6; }
+    ol.passos code { background: #14213D; padding: 1px 6px; border-radius: 6px; word-break: break-all; }
     .tela-viva .info-viva { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 999px; }
 
     /* ===== Mais respiro entre as coisas ===== */
@@ -605,6 +640,7 @@
 
       <nav class="menu">
         <button class="aba ativa" data-aba="dispositivos"><span class="ico"><i data-icone="casa"></i></span>Início</button>
+        <button class="aba so-admin" data-aba="remoto"><span class="ico"><i data-icone="tela"></i></span>Remoto</button>
         <button class="aba" data-aba="cenas"><span class="ico"><i data-icone="brilho"></i></span>Cenas</button>
         <button class="aba" data-aba="arquivos"><span class="ico"><i data-icone="pasta"></i></span>Arquivos</button>
         <button class="aba" data-aba="mais"><span class="ico"><i data-icone="menu"></i></span>Mais</button>
@@ -687,6 +723,32 @@
         </section>
 
         <!-- Controle remoto -->
+        <!-- Acesso remoto (tipo AnyDesk) -->
+        <section id="secRemoto" class="escondido">
+          <h2 class="titulo-secao">Acesso remoto</h2>
+          <p class="detalhe" style="margin-bottom:14px">Veja e controle a tela das TVs, computadores e celulares da casa, como no AnyDesk. Computador e celular sempre pedem permissão na tela deles antes de começar (no seu computador dá pra deixar entrar sem pedir).</p>
+          <div class="linha-botoes" style="margin-bottom:16px">
+            <button id="btnAddRemoto">Adicionar aparelho</button>
+            <button class="cinza" id="btnAtualizarRemoto">Atualizar</button>
+          </div>
+          <div class="painel escondido" id="painelParear">
+            <h3>Adicionar um celular ou computador</h3>
+            <label for="parearAparelho">Qual aparelho?</label>
+            <select id="parearAparelho"></select>
+            <div id="parearNovo">
+              <input id="parearNome" placeholder="Nome (ex: Celular da mãe)" maxlength="40" autocomplete="off">
+              <select id="parearTipo"><option value="celular">Celular ou tablet Android</option><option value="notebook">Computador Windows</option></select>
+            </div>
+            <div class="linha-botoes"><button id="btnGerarCodigo">Gerar código</button><button class="cinza" id="btnFecharParear">Fechar</button></div>
+            <div id="parearResultado" class="escondido">
+              <div class="codigo-grande" id="parearCodigo">000 000</div>
+              <p class="detalhe" id="parearValidade"></p>
+              <ol class="passos" id="parearPassos"></ol>
+            </div>
+          </div>
+          <div class="grade-remoto" id="listaRemoto"></div>
+        </section>
+
         <section id="secControle" class="escondido">
           <h2 class="titulo-secao" id="tituloControle">Controle</h2>
           <div class="painel so-celular">
@@ -1480,18 +1542,76 @@
         <select id="qualidadeJanelaTV" title="Qualidade do vídeo">
           <option value="fluida">Fluida</option><option value="rapida">Rápida</option><option value="normal">Nítida</option><option value="alta">Alta (lenta)</option>
         </select>
-        <button class="cinza" id="btnTextoJanelaTV" title="Digitar um texto na TV">⌨️</button>
-        <button class="cinza" id="btnTeclasJanelaTV" title="Mostrar ou esconder os botões">🎮</button>
-        <button class="cinza" id="btnCheiaJanelaTV" title="Tela cheia">⛶</button>
-        <button class="cinza" id="btnFecharJanelaTV" title="Fechar">✕</button>
+        <select id="monitorJanelaTV" class="escondido" title="Qual tela do computador"></select>
+        <button class="cinza" id="btnTecladoJanelaTV" title="Abrir o teclado pra digitar no aparelho">Teclado</button>
+        <button class="cinza" id="btnTextoJanelaTV" title="Digitar um texto inteiro no aparelho">Texto</button>
+        <button class="cinza" id="btnAreaJanelaTV" title="Copiar e colar entre aqui e o aparelho">Copiar/colar</button>
+        <button class="cinza" id="btnArquivoJanelaTV" title="Mandar arquivos pro aparelho (ou arraste pra cima da tela)">Arquivo</button>
+        <button class="cinza" id="btnAtalhosJanelaTV" data-alvos="pc" title="Teclas especiais do computador">Teclas</button>
+        <button class="cinza" id="btnFotoJanelaTV" title="Salvar uma foto da tela">Foto</button>
+        <button class="cinza" id="btnGravarJanelaTV" title="Gravar a tela num vídeo">Gravar</button>
+        <button class="cinza" id="btnTeclasJanelaTV" title="Mostrar ou esconder os botões de baixo">Botões</button>
+        <button class="cinza" id="btnCheiaJanelaTV" title="Tela cheia">Tela cheia</button>
+        <button class="cinza" id="btnFecharJanelaTV" title="Fechar">Fechar</button>
       </div>
+      <div class="jtv-pop escondido" id="painelAreaJTV">
+        <textarea id="textoAreaJTV" rows="3" placeholder="Escreva aqui pra mandar, ou pegue o que está copiado no aparelho"></textarea>
+        <div class="linha-botoes">
+          <button class="botao-mini" id="btnAreaColar" title="Põe o texto onde está o cursor no aparelho">Colar lá</button>
+          <button class="botao-mini cinza" id="btnAreaMandar" title="Só copia (no aparelho, é só colar)">Copiar lá</button>
+          <button class="botao-mini cinza" id="btnAreaPegar" data-alvos="pc android">Pegar de lá</button>
+          <button class="botao-mini cinza" id="btnAreaAqui">Copiar aqui</button>
+        </div>
+        <p class="detalhe" id="avisoAreaJTV"></p>
+      </div>
+      <div class="jtv-pop escondido" id="painelAtalhosJTV">
+        <div class="linha-botoes">
+          <button class="botao-mini cinza" data-atalho="win">Iniciar (Win)</button>
+          <button class="botao-mini cinza" data-atalho="alt_tab">Alt+Tab</button>
+          <button class="botao-mini cinza" data-atalho="ctrl_shift_esc">Gerenciador de tarefas</button>
+          <button class="botao-mini cinza" data-atalho="alt_f4">Fechar janela (Alt+F4)</button>
+          <button class="botao-mini cinza" data-atalho="win_d">Área de trabalho</button>
+          <button class="botao-mini cinza" data-atalho="win_e">Explorador</button>
+          <button class="botao-mini cinza" data-atalho="win_r">Executar</button>
+          <button class="botao-mini cinza" data-atalho="win_tab">Janelas</button>
+          <button class="botao-mini cinza" data-atalho="print">Print Screen</button>
+          <button class="botao-mini cinza" data-atalho="ctrl_a">Ctrl+A</button>
+          <button class="botao-mini cinza" data-atalho="ctrl_c">Ctrl+C</button>
+          <button class="botao-mini cinza" data-atalho="ctrl_v">Ctrl+V</button>
+          <button class="botao-mini cinza" data-atalho="ctrl_z">Ctrl+Z</button>
+          <button class="botao-mini cinza" data-atalho="bloquear">Bloquear o PC</button>
+        </div>
+        <p class="detalhe">Ctrl+Alt+Del não dá pra mandar (o Windows não deixa); use o Gerenciador de tarefas.</p>
+      </div>
+      <input type="file" id="arquivoJTV" multiple class="escondido">
+      <input id="entradaTecladoJTV" class="teclado-oculto" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Teclado do aparelho">
       <div class="jtv-palco" id="palcoJanelaTV">
         <video id="videoJanelaTV" muted autoplay playsinline disablepictureinpicture></video>
         <img id="fotoJanelaTV" class="escondido" alt="Tela da TV">
         <img id="mjpegJanelaTV" class="escondido" alt="Tela da TV ao vivo">
         <span class="jtv-estado" id="estadoJanelaTV">conectando...</span>
+        <span class="jtv-aviso escondido" id="avisoJanelaTV"></span>
       </div>
-      <div class="jtv-teclas">
+      <div class="jtv-teclas" data-alvos="pc">
+        <button class="cinza" data-pctecla="Escape">Esc</button>
+        <button class="cinza" data-pctecla="Tab">Tab</button>
+        <button class="cinza" data-pcatalho="win">Win</button>
+        <button class="cinza" data-pcatalho="alt_tab">Alt+Tab</button>
+        <button class="cinza" data-pcatalho="ctrl_c">Copiar</button>
+        <button class="cinza" data-pcatalho="ctrl_v">Colar</button>
+        <button class="cinza" data-pctecla="Backspace">Apagar</button>
+        <button data-pctecla="Enter">Enter</button>
+      </div>
+      <div class="jtv-teclas" data-alvos="android">
+        <button class="cinza" data-jtv="BACK">Voltar</button>
+        <button data-jtv="HOME">Início</button>
+        <button class="cinza" data-jtv="APP_SWITCH">Apps</button>
+        <button class="cinza" data-jtv="NOTIFICATION">Notificações</button>
+        <button class="cinza" data-jtv="VOLUME_DOWN">Vol −</button>
+        <button class="cinza" data-jtv="VOLUME_UP">Vol +</button>
+        <button class="cinza" data-jtv="POWER">Energia</button>
+      </div>
+      <div class="jtv-teclas" data-alvos="tv">
         <button class="cinza" data-jtv="BACK">Voltar</button>
         <button class="cinza" data-jtv="HOME">Início</button>
         <button class="cinza" data-jtv="DPAD_LEFT">←</button>
@@ -1513,6 +1633,7 @@
     // ---------- Ícones desenhados (no lugar dos emojis) ----------
     const ICONE_TIPO = { tv: "tv", notebook: "notebook", celular: "celular", servidor: "servidor", outro: "tomada" };
     const CAMINHOS_ICONE = {
+      tela: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
       casa: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
       brilho: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>',
       pasta: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -1564,7 +1685,8 @@
       dispositivos: "secDispositivos", cenas: "secCenas", arquivos: "secArquivos",
       assistente: "secAssistente", historico: "secHistorico", usuarios: "secUsuarios",
       atualizacoes: "secAtualizacoes", conta: "secConta", mais: "secMais", enviar: "secEnviar", servidores: "secServidores", rede: "secRede",
-      backup: "secBackup", internet: "secInternet", bloqueador: "secBloqueador", fora: "secFora", nuvem: "secNuvem"
+      backup: "secBackup", internet: "secInternet", bloqueador: "secBloqueador", fora: "secFora", nuvem: "secNuvem",
+      remoto: "secRemoto"
     };
 
     // O site é servido pelo próprio servidor, então o endereço é o mesmo da página.
@@ -1663,6 +1785,7 @@
       if (nome === "bloqueador") carregarBloqueador();
       if (nome === "fora") carregarFora();
       if (nome === "nuvem") carregarNuvem();
+      if (nome === "remoto") carregarRemoto();
     }
 
     document.querySelectorAll(".aba").forEach(function (b) {
@@ -3179,6 +3302,13 @@
     function estadoJanelaTV(t) { pegar("estadoJanelaTV").textContent = t; }
     function fecharJanelaTV() {
       if (janelaTV.aberta) { diag("fechou"); enviarDiag(); }
+      if (gravacaoJTV.rec) { try { gravacaoJTV.rec.stop(); } catch (e) { /* */ } }
+      if (janelaTV.alvo === "pc" && janelaTV.sessao) {  // solta as teclas que ficaram apertadas
+        const soltar = Object.keys(pcJTV.apertadas).map(function (c) { return { t: "pctecla", code: c, key: "", down: false }; });
+        if (soltar.length) controleRapido(soltar);
+      }
+      pcJTV.apertadas = {};
+      try { pegar("entradaTecladoJTV").blur(); } catch (e) { /* */ }
       janelaTV.aberta = false;
       janelaTV.sessao = "";
       if (janelaTV.parar) { try { janelaTV.parar(); } catch (e) { /* */ } janelaTV.parar = null; }
@@ -3201,11 +3331,30 @@
       janelaTV.relogioDiag = setInterval(function () { if (janelaTV.aberta) enviarDiag(); else clearInterval(janelaTV.relogioDiag); }, 4000);
       pegar("tituloJanelaTV").textContent = atual.nome;
       pegar("qualidadeJanelaTV").value = janelaTV.qualidade;
+      if (!janelaTV.info || janelaTV.info.id !== atual.id) janelaTV.info = (remoto.lista || []).find(function (a) { return a.id === atual.id; }) || null;
+      janelaTV.alvo = alvoDe(janelaTV.info || atual);
+      janelaTV.monitor = 0;
+      const j = pegar("janelaTV");
+      j.dataset.alvo = janelaTV.alvo;
+      j.querySelectorAll("[data-alvos]").forEach(function (el) { el.classList.toggle("escondido", el.dataset.alvos.split(" ").indexOf(janelaTV.alvo) < 0); });
+      ["painelAreaJTV", "painelAtalhosJTV"].forEach(function (id) { pegar(id).classList.add("escondido"); });
+      const mons = (janelaTV.info && janelaTV.info.monitores) || [];
+      const selMon = pegar("monitorJanelaTV");
+      selMon.innerHTML = "";
+      mons.forEach(function (m) { selMon.appendChild(new Option("Tela " + (m.n + 1) + (m.principal ? " (principal)" : "") + " " + m.w + "x" + m.h, m.n)); });
+      selMon.classList.toggle("escondido", !(janelaTV.alvo === "pc" && mons.length > 1));
+      pegar("btnAreaPegar").classList.toggle("escondido", janelaTV.alvo === "tv");
       pegar("janelaTV").classList.remove("escondido");
       document.body.style.overflow = "hidden";
       iniciarJanelaTV();
     }
     function iniciarJanelaTV() {
+      clearTimeout(janelaTV.avisoEspera);
+      if (janelaTV.alvo && janelaTV.alvo !== "tv") {
+        janelaTV.avisoEspera = setTimeout(function () {
+          if (janelaTV.aberta && !janelaTV.sessao) estadoJanelaTV(janelaTV.info && janelaTV.info.sem_pedir ? "conectando..." : "esperando aceitarem no aparelho (a pergunta aparece na tela dele)...");
+        }, 1500);
+      }
       if (janelaTV.parar) { try { janelaTV.parar(); } catch (e) { /* */ } janelaTV.parar = null; }
       if (janelaTV.muxer) { try { janelaTV.muxer.destroy(); } catch (e) { /* */ } janelaTV.muxer = null; }
       const c = pegar("canvasJanelaTV"); if (c) c.remove();
@@ -3265,7 +3414,7 @@
       janelaTV.parar = function () { controle.abort(); };
       let recebeu = 0, ultimoTempo = Date.now(), quadros0 = 0;
       try {
-        const r = await fetch(enderecoServidor + "/api/dispositivos/" + encodeURIComponent(janelaTV.aparelho) + "/video?formato=pacotes&qualidade=" + janelaTV.qualidade,
+        const r = await fetch(enderecoServidor + "/api/dispositivos/" + encodeURIComponent(janelaTV.aparelho) + "/video?formato=pacotes&qualidade=" + janelaTV.qualidade + "&monitor=" + (janelaTV.monitor || 0),
           { headers: { Authorization: "Bearer " + token }, signal: controle.signal, cache: "no-store" });
         if (!r.ok) { let e = {}; try { e = await r.json(); } catch (x) { /* */ } throw new Error(e.erro || "Erro " + r.status); }
         if (!r.body || !r.body.getReader) throw new Error("navegador sem suporte a vídeo contínuo");
@@ -3350,7 +3499,7 @@
         img.classList.add("escondido");
       };
       try {
-        const d = await postar("/api/dispositivos/" + encodeURIComponent(janelaTV.aparelho) + "/tela-rapida?qualidade=" + (janelaTV.qualidade === "alta" ? "normal" : janelaTV.qualidade), {});
+        const d = await postar("/api/dispositivos/" + encodeURIComponent(janelaTV.aparelho) + "/tela-rapida?qualidade=" + (janelaTV.qualidade === "alta" ? "normal" : janelaTV.qualidade) + "&monitor=" + (janelaTV.monitor || 0), {});
         sessao = d.sessao;
         let n = 0, quadros = 0, t0 = Date.now(), q0 = 0, velho = "";
         while (ligado && janelaTV.aberta && janelaTV.modo === "mjpeg") {
@@ -3487,7 +3636,7 @@
         jogador.onPictureDecoded = function (b, w, h) { pendentes = Math.max(0, pendentes - 1); quadros++;
           janelaTV.diag.quadros = quadros; janelaTV.diag.w = w; janelaTV.diag.h = h; };
         const qualidade = janelaTV.qualidade === "alta" ? "normal" : janelaTV.qualidade;  // o decodificador do celular é mais fraco
-        const r = await fetch(enderecoServidor + "/api/dispositivos/" + encodeURIComponent(janelaTV.aparelho) + "/video?formato=pacotes&perfil=baseline&qualidade=" + qualidade,
+        const r = await fetch(enderecoServidor + "/api/dispositivos/" + encodeURIComponent(janelaTV.aparelho) + "/video?formato=pacotes&perfil=baseline&qualidade=" + qualidade + "&monitor=" + (janelaTV.monitor || 0),
           { headers: { Authorization: "Bearer " + token }, signal: controle.signal, cache: "no-store" });
         if (!r.ok) { let e = {}; try { e = await r.json(); } catch (x) { /* */ } throw new Error(e.erro || "Erro " + r.status); }
         janelaTV.sessao = r.headers.get("X-Sessao") || "";
@@ -3587,6 +3736,290 @@
         await new Promise(function (ok) { setTimeout(ok, 100); });
       }
     }
+    // ---------- Acesso remoto (tipo AnyDesk): lista, adicionar aparelho ----------
+    const remoto = { lista: [], endereco: "", fora: "", temApk: false, relogio: null, esperandoId: null, qtdAntes: 0 };
+    const NOMES_SO = { windows: "Windows", android: "Android", linux: "Linux", darwin: "Mac", ios: "iPhone" };
+    function alvoDe(a) { return a && a.agente ? (a.so === "android" ? "android" : "pc") : "tv"; }
+    async function carregarRemoto() {
+      const caixa = pegar("listaRemoto");
+      if (!remoto.lista.length) caixa.textContent = "Procurando os aparelhos...";
+      try {
+        const d = await api("/api/remoto/aparelhos");
+        remoto.lista = d.aparelhos; remoto.endereco = d.endereco; remoto.fora = d.fora; remoto.temApk = d.apk;
+        desenharRemoto();
+      } catch (e) { caixa.textContent = e.message; }
+    }
+    function desenharRemoto() {
+      const caixa = pegar("listaRemoto");
+      caixa.innerHTML = "";
+      const ordem = remoto.lista.slice().sort(function (a, b) { return (b.online - a.online) || (!!b.via - !!a.via) || a.nome.localeCompare(b.nome); });
+      ordem.forEach(function (a) {
+        const c = criar("div", "cartao-remoto" + (a.online ? " online" : ""));
+        const topo = criar("div", "cr-topo");
+        const ico = criar("span", "cr-ico"); ico.innerHTML = icone(ICONE_TIPO[a.tipo] || "tomada");
+        topo.appendChild(ico);
+        const tx = criar("div", "cr-texto");
+        tx.appendChild(criar("strong", "", a.nome));
+        const so = [NOMES_SO[a.so] || a.so, a.modelo].filter(Boolean).join(" · ");
+        tx.appendChild(criar("small", "", so || (a.via ? "" : "Sem o programa da casa")));
+        topo.appendChild(tx);
+        topo.appendChild(criar("span", "cr-status", a.online ? "Online" : "Off-line"));
+        c.appendChild(topo);
+        let aviso = "";
+        if (a.so === "ios") aviso = "A Apple não deixa nenhum app ver ou controlar a tela do iPhone (nem o AnyDesk consegue).";
+        else if (!a.via) aviso = "Pra ver a tela, falta instalar o programa da Casa Conectada nele.";
+        else if (!a.online && a.via === "agente") aviso = a.so === "android" ? "O app está fechado ou o celular está fora da rede." : "O computador está desligado ou sem o Casa Conectada aberto.";
+        else if (!a.online) aviso = "A TV está desligada ou sem a depuração pela rede.";
+        else if (a.status && a.status.controle === false) aviso = "Só dá pra ver: o controle (acessibilidade) está desligado no celular.";
+        if (a.online && a.status && a.status.bateria != null) aviso = ("Bateria " + a.status.bateria + "%" + (a.status.carregando ? " (carregando)" : "") + ". " + aviso).trim();
+        if (aviso) c.appendChild(criar("p", "detalhe cr-det", aviso));
+        const linha = criar("div", "linha-botoes");
+        const b = criar("button", "", a.via ? "Conectar" : "Instalar o programa");
+        if (a.via && !a.online) b.disabled = true;
+        if (a.so === "ios") b.classList.add("escondido");
+        b.addEventListener("click", function () { if (!a.via) abrirPareamento(a.id); else abrirJanelaRemota(a); });
+        linha.appendChild(b);
+        if (a.agente) {
+          const tirar = criar("button", "cinza botao-mini", "Tirar do acesso");
+          let armado = false;
+          tirar.addEventListener("click", async function () {
+            if (!armado) { armado = true; tirar.textContent = "Confirmar?"; setTimeout(function () { armado = false; tirar.textContent = "Tirar do acesso"; }, 4000); return; }
+            try { await postar("/api/remoto/" + encodeURIComponent(a.id) + "/esquecer", {}); carregarRemoto(); } catch (e) { alert(e.message); }
+          });
+          linha.appendChild(tirar);
+        }
+        c.appendChild(linha);
+        if (a.agente === "casa") {
+          const l = criar("label", "cr-opcao");
+          const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = !!a.sem_pedir; chk.disabled = !a.online;
+          chk.addEventListener("change", async function () {
+            try { await postar("/api/remoto/" + encodeURIComponent(a.id) + "/sem-pedir", { ligado: chk.checked }); a.sem_pedir = chk.checked; }
+            catch (e) { chk.checked = !chk.checked; alert(e.message); }
+          });
+          l.appendChild(chk); l.appendChild(document.createTextNode(" Entrar sem pedir permissão (é seu computador)"));
+          c.appendChild(l);
+        }
+        caixa.appendChild(c);
+      });
+      if (!ordem.length) caixa.textContent = "Nenhum aparelho ainda. Toque em Adicionar aparelho.";
+      if (remoto.esperandoId !== null) {  // esperando o aparelho novo entrar depois do código
+        const chegou = remoto.lista.find(function (a) { return a.agente === "app" && a.online && (remoto.esperandoId ? a.id === remoto.esperandoId : true); });
+        if (chegou && (remoto.esperandoId || remoto.lista.length > remoto.qtdAntes)) {
+          pegar("parearValidade").textContent = "Pronto! " + chegou.nome + " já está conectado.";
+          remoto.esperandoId = null;
+          clearInterval(remoto.relogio);
+        }
+      }
+    }
+    function ajustarParearNovo() { pegar("parearNovo").classList.toggle("escondido", !!pegar("parearAparelho").value); }
+    function abrirPareamento(idPre) {
+      const p = pegar("painelParear");
+      p.classList.remove("escondido");
+      const sel = pegar("parearAparelho");
+      sel.innerHTML = "";
+      sel.appendChild(new Option("Um aparelho novo", ""));
+      remoto.lista.filter(function (a) { return a.tipo !== "tv"; }).forEach(function (a) {
+        sel.appendChild(new Option(a.nome + (a.agente ? " (conectar de novo)" : ""), a.id));
+      });
+      sel.value = idPre && remoto.lista.some(function (a) { return a.id === idPre && a.tipo !== "tv"; }) ? idPre : "";
+      ajustarParearNovo();
+      pegar("parearResultado").classList.add("escondido");
+      p.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    async function gerarCodigoRemoto() {
+      const id = pegar("parearAparelho").value;
+      const escolhido = remoto.lista.find(function (a) { return a.id === id; });
+      const tipo = escolhido ? (escolhido.tipo === "notebook" || escolhido.tipo === "servidor" ? "notebook" : "celular") : pegar("parearTipo").value;
+      let d;
+      try { d = await postar("/api/remoto/parear", { id: id, nome: pegar("parearNome").value, tipo: tipo }); }
+      catch (e) { alert(e.message); return; }
+      pegar("parearResultado").classList.remove("escondido");
+      pegar("parearCodigo").textContent = d.codigo.slice(0, 3) + " " + d.codigo.slice(3);
+      const passos = pegar("parearPassos");
+      passos.innerHTML = "";
+      const item = function (html) { const li = document.createElement("li"); li.innerHTML = html; passos.appendChild(li); };
+      const end = "<b>" + d.endereco + "</b>" + (d.fora ? " (fora de casa: <b>" + d.fora.replace(/^https?:\/\//, "") + "</b>)" : "");
+      if (tipo === "celular") {
+        item(remoto.temApk ? 'No celular, abra este site e toque em <a href="casa-acesso.apk" download>Baixar o app (Android)</a>.' : "O app de Android ainda não está no servidor.");
+        item("Abra o arquivo baixado e instale (se pedir, deixe instalar apps desta fonte).");
+        item("Abra o app <b>Casa Conectada Acesso</b>, digite o endereço " + end + " e o código acima.");
+        item("Pra poder tocar e digitar no celular pelo site, toque em <b>Ativar controle</b> no app e ligue a Casa Conectada em Acessibilidade.");
+        item("A cada acesso, o celular avisa e pergunta se pode mostrar a tela. É só tocar em <b>Começar agora</b>.");
+      } else {
+        item("Computador com o Casa Conectada instalado aparece aqui sozinho, sem código.");
+        item('Em outro computador: baixe o <a href="baixar/agente.py" download>agente.py</a>, instale o Python e rode <code>pip install av</code>.');
+        item("Depois rode: <code>python agente.py --servidor " + d.endereco + " --codigo " + d.codigo + "</code> e deixe a janela aberta.");
+      }
+      let resta = d.expira_em;
+      remoto.esperandoId = id || "";
+      remoto.qtdAntes = remoto.lista.length;
+      clearInterval(remoto.relogio);
+      const tique = function () {
+        resta -= 1;
+        if (resta <= 0) { pegar("parearValidade").textContent = "O código venceu. Gere outro."; clearInterval(remoto.relogio); remoto.esperandoId = null; return; }
+        if (remoto.esperandoId !== null) pegar("parearValidade").textContent = "Vale por mais " + Math.floor(resta / 60) + ":" + String(resta % 60).padStart(2, "0") + ". Esperando o aparelho conectar...";
+        if (resta % 5 === 0 && abaAtual === "remoto") carregarRemoto();
+      };
+      tique();
+      remoto.relogio = setInterval(tique, 1000);
+    }
+    pegar("btnAddRemoto").addEventListener("click", function () { abrirPareamento(""); });
+    pegar("btnAtualizarRemoto").addEventListener("click", carregarRemoto);
+    pegar("btnGerarCodigo").addEventListener("click", gerarCodigoRemoto);
+    pegar("btnFecharParear").addEventListener("click", function () { pegar("painelParear").classList.add("escondido"); clearInterval(remoto.relogio); remoto.esperandoId = null; });
+    pegar("parearAparelho").addEventListener("change", ajustarParearNovo);
+    function abrirJanelaRemota(a) {
+      atual = aparelhos.find(function (x) { return x.id === a.id; }) || { id: a.id, nome: a.nome, tipo: a.tipo, agente: a.agente, so: a.so };
+      atual.agente = a.agente; atual.so = a.so;
+      janelaTV.info = a;
+      abrirJanelaTV();
+    }
+
+    // ---------- Janela de acesso: ferramentas (copiar/colar, arquivos, foto, gravar, teclas do PC) ----------
+    function elementoTelaJTV() {
+      const m = janelaTV.modo;
+      return m === "fotos" ? pegar("fotoJanelaTV") : m === "canvas" ? pegar("canvasJanelaTV") : m === "mjpeg" ? pegar("mjpegJanelaTV") : pegar("videoJanelaTV");
+    }
+    function tamanhoElemento(el) { return el ? [el.videoWidth || el.naturalWidth || el.width || 0, el.videoHeight || el.naturalHeight || el.height || 0] : [0, 0]; }
+    function nomeArquivoJTV(prefixo, ext) {
+      const d = new Date(), z = function (n) { return String(n).padStart(2, "0"); };
+      return prefixo + "-" + (atual ? atual.nome : "tela").replace(/[^\w\- ]+/g, "") + "-" + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + "-" + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()) + "." + ext;
+    }
+    function avisoJTV(texto) {  // recado rápido por cima da tela (some sozinho)
+      const a = pegar("avisoJanelaTV");
+      a.textContent = texto; a.classList.remove("escondido");
+      clearTimeout(janelaTV.relogioAviso);
+      janelaTV.relogioAviso = setTimeout(function () { a.classList.add("escondido"); }, 4500);
+    }
+    function baixarBlob(blob, nome) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    }
+    function fotoJTV() {
+      const el = elementoTelaJTV(), t = tamanhoElemento(el);
+      if (!t[0]) { avisoJTV("Ainda sem imagem pra fotografar"); return; }
+      const c = document.createElement("canvas"); c.width = t[0]; c.height = t[1];
+      try { c.getContext("2d").drawImage(el, 0, 0, t[0], t[1]); } catch (e) { estadoJanelaTV("não deu pra tirar a foto"); return; }
+      c.toBlob(function (b) { if (b) { baixarBlob(b, nomeArquivoJTV("foto", "png")); avisoJTV("Foto salva nos downloads"); } }, "image/png");
+    }
+    const gravacaoJTV = { rec: null, partes: [], laco: null };
+    function gravarJTV() {
+      const botao = pegar("btnGravarJanelaTV");
+      if (gravacaoJTV.rec) { gravacaoJTV.rec.stop(); return; }
+      const c = document.createElement("canvas"), ctx = c.getContext("2d");
+      const desenhar = function () {
+        const el = elementoTelaJTV(), t = tamanhoElemento(el);
+        if (!t[0]) return;
+        if (c.width !== t[0] || c.height !== t[1]) { c.width = t[0]; c.height = t[1]; }
+        try { ctx.drawImage(el, 0, 0, t[0], t[1]); } catch (e) { /* */ }
+      };
+      const tipo = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"].find(function (t) { return window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t); });
+      if (!c.captureStream || !tipo) { avisoJTV("Este navegador não consegue gravar a tela"); return; }
+      desenhar();
+      gravacaoJTV.laco = setInterval(desenhar, 50);
+      gravacaoJTV.partes = [];
+      gravacaoJTV.rec = new MediaRecorder(c.captureStream(20), { mimeType: tipo, videoBitsPerSecond: 4000000 });
+      gravacaoJTV.rec.ondataavailable = function (e) { if (e.data && e.data.size) gravacaoJTV.partes.push(e.data); };
+      gravacaoJTV.rec.onstop = function () {
+        clearInterval(gravacaoJTV.laco);
+        if (gravacaoJTV.partes.length) baixarBlob(new Blob(gravacaoJTV.partes, { type: tipo }), nomeArquivoJTV("gravacao", tipo.indexOf("mp4") >= 0 ? "mp4" : "webm"));
+        gravacaoJTV.rec = null;
+        botao.textContent = "Gravar"; botao.classList.remove("gravando");
+      };
+      gravacaoJTV.rec.start(1000);
+      avisoJTV("Gravando. Toque em Parar gravação pra salvar o vídeo");
+      botao.textContent = "Parar gravação"; botao.classList.add("gravando");
+    }
+    function enviarArquivosJTV(arquivos) {
+      if (!atual || !arquivos || !arquivos.length) return;
+      const id = atual.id;
+      Array.prototype.forEach.call(arquivos, function (arq) {
+        const fd = new FormData(); fd.append("arquivo", arq, arq.name);
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", enderecoServidor + "/api/remoto/" + encodeURIComponent(id) + "/arquivo");
+        xhr.setRequestHeader("Authorization", "Bearer " + token);
+        xhr.upload.onprogress = function (e) { if (e.lengthComputable) avisoJTV("Mandando " + arq.name + ": " + Math.round(e.loaded * 100 / e.total) + "%"); };
+        xhr.onload = function () {
+          let d = {}; try { d = JSON.parse(xhr.responseText); } catch (e) { /* */ }
+          avisoJTV(xhr.status === 200 ? arq.name + " chegou. Está em " + (d.caminho || "Downloads") : (d.erro || "Não deu pra mandar " + arq.name));
+        };
+        xhr.onerror = function () { avisoJTV("A conexão caiu mandando " + arq.name); };
+        xhr.send(fd);
+      });
+    }
+    async function areaJTV(acao) {
+      if (!atual) return;
+      const aviso = pegar("avisoAreaJTV"), caixa = pegar("textoAreaJTV");
+      aviso.textContent = "...";
+      try {
+        if (acao === "pegar") {
+          const d = await api("/api/remoto/" + encodeURIComponent(atual.id) + "/area");
+          caixa.value = d.texto || "";
+          aviso.textContent = d.texto ? "Veio o que estava copiado lá." : "Não tem nada copiado lá.";
+        } else if (acao === "aqui") {
+          try { await navigator.clipboard.writeText(caixa.value); aviso.textContent = "Copiado aqui."; }
+          catch (e) { caixa.select(); document.execCommand("copy"); aviso.textContent = "Copiado aqui."; }
+        } else {
+          await postar("/api/remoto/" + encodeURIComponent(atual.id) + "/area", { texto: caixa.value, colar: acao === "colar" });
+          aviso.textContent = acao === "colar" ? "Colado lá." : "Copiado lá (é só colar no aparelho).";
+        }
+      } catch (e) { aviso.textContent = e.message; }
+    }
+    function alternarPopJTV(id) {
+      ["painelAreaJTV", "painelAtalhosJTV"].forEach(function (p) { if (p !== id) pegar(p).classList.add("escondido"); });
+      pegar(id).classList.toggle("escondido");
+    }
+    function teclaRemotaJTV(nome) {  // Backspace / Enter vindos do teclado do celular
+      if (janelaTV.alvo === "pc") controleRapido([{ t: "pctecla", code: nome, key: "", down: true }, { t: "pctecla", code: nome, key: "", down: false }]);
+      else controleRapido([{ t: "keycode", k: nome === "Enter" ? 66 : 67 }]);
+    }
+    pegar("btnFotoJanelaTV").addEventListener("click", fotoJTV);
+    pegar("btnGravarJanelaTV").addEventListener("click", gravarJTV);
+    pegar("btnArquivoJanelaTV").addEventListener("click", function () { pegar("arquivoJTV").click(); });
+    pegar("arquivoJTV").addEventListener("change", function () { enviarArquivosJTV(this.files); this.value = ""; });
+    pegar("btnAreaJanelaTV").addEventListener("click", function () { alternarPopJTV("painelAreaJTV"); });
+    pegar("btnAtalhosJanelaTV").addEventListener("click", function () { alternarPopJTV("painelAtalhosJTV"); });
+    pegar("btnAreaMandar").addEventListener("click", function () { areaJTV("mandar"); });
+    pegar("btnAreaColar").addEventListener("click", function () { areaJTV("colar"); });
+    pegar("btnAreaPegar").addEventListener("click", function () { areaJTV("pegar"); });
+    pegar("btnAreaAqui").addEventListener("click", function () { areaJTV("aqui"); });
+    pegar("painelAtalhosJTV").querySelectorAll("[data-atalho]").forEach(function (b) {
+      b.addEventListener("click", function () { controleRapido([{ t: "atalho", nome: b.dataset.atalho }]); });
+    });
+    pegar("janelaTV").querySelectorAll("[data-pctecla]").forEach(function (b) {
+      b.addEventListener("click", function () { teclaRemotaJTV(b.dataset.pctecla); });
+    });
+    pegar("janelaTV").querySelectorAll("[data-pcatalho]").forEach(function (b) {
+      b.addEventListener("click", function () { controleRapido([{ t: "atalho", nome: b.dataset.pcatalho }]); });
+    });
+    pegar("monitorJanelaTV").addEventListener("change", function () { janelaTV.monitor = Number(this.value) || 0; if (janelaTV.aberta) iniciarJanelaTV(); });
+    (function tecladoDoCelular() {  // campo escondido: abre o teclado do celular e manda o que for digitado
+      const ent = pegar("entradaTecladoJTV");
+      ent.value = " ";
+      pegar("btnTecladoJanelaTV").addEventListener("click", function () { ent.value = " "; ent.focus(); });
+      ent.addEventListener("input", function () {
+        const v = ent.value;
+        if (!janelaTV.aberta) { ent.value = " "; return; }
+        if (v.length < 1) teclaRemotaJTV("Backspace");
+        else if (v.length > 1) {
+          const novo = v.charAt(0) === " " ? v.slice(1) : v;
+          if (novo) controleRapido([{ t: "texto", v: novo }]);
+        }
+        ent.value = " ";
+      });
+      ent.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); teclaRemotaJTV("Enter"); } });
+    })();
+    (function arrastarArquivos() {
+      const palco = pegar("palcoJanelaTV");
+      palco.addEventListener("dragover", function (e) { if (janelaTV.aberta) { e.preventDefault(); palco.classList.add("soltando"); } });
+      palco.addEventListener("dragleave", function () { palco.classList.remove("soltando"); });
+      palco.addEventListener("drop", function (e) { e.preventDefault(); palco.classList.remove("soltando"); if (e.dataTransfer) enviarArquivosJTV(e.dataTransfer.files); });
+    })();
+    // computador: mouse de verdade (botões, rodinha, passar por cima) e dedo vira mouse (toque = clique, segurar = botão direito, 2 dedos = rolar)
+    const pcJTV = { toques: {}, inicio: null, arrastando: false, rolando: false, longo: null, ultimoMove: 0, ultimaY: 0, apertadas: {} };
+    function evMouseJTV(a, b, p) { return { t: "mouse", a: a, b: b, x: p.x, y: p.y, w: p.vw, h: p.vh }; }
+    function mediaYJTV() { const ys = Object.keys(pcJTV.toques).map(function (k) { return pcJTV.toques[k].y; }); return ys.reduce(function (s, y) { return s + y; }, 0) / Math.max(1, ys.length); }
     // Manda eventos pelo canal rápido (em lotes, sem esperar um terminar pra mandar o próximo lote)
     function controleRapido(eventos) {
       if (!janelaTV.sessao) return false;
@@ -3647,8 +4080,28 @@
       b.addEventListener("click", function () { teclaJanelaTV(b.dataset.jtv); });
     });
     const CODIGOS_TECLADO = { Enter: 66, Backspace: 67, Tab: 61, Delete: 112, Home: 3, PageUp: 92, PageDown: 93 };
-    document.addEventListener("keydown", function (e) {  // teclado do PC com a janela aberta: vira teclado da TV
+    function digitandoNaJanela(e) { return e.target && e.target.closest && (e.target.closest("#painelAreaJTV") || e.target.id === "entradaTecladoJTV"); }
+    document.addEventListener("keyup", function (e) {
+      if (!janelaTV.aberta || janelaTV.alvo !== "pc" || !janelaTV.sessao || digitandoNaJanela(e)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      delete pcJTV.apertadas[e.code];
+      controleRapido([{ t: "pctecla", code: e.code, key: e.key, down: false }]);
+    }, true);
+    window.addEventListener("blur", function () {  // trocou de janela: solta tudo que estava apertado no PC
+      if (!janelaTV.aberta || janelaTV.alvo !== "pc" || !janelaTV.sessao) return;
+      const soltar = Object.keys(pcJTV.apertadas).map(function (c) { return { t: "pctecla", code: c, key: "", down: false }; });
+      pcJTV.apertadas = {};
+      if (soltar.length) controleRapido(soltar);
+    });
+    document.addEventListener("keydown", function (e) {  // teclado do PC com a janela aberta: vira teclado da TV (ou do computador)
       if (!janelaTV.aberta) return;
+      if (digitandoNaJanela(e)) return;
+      if (janelaTV.alvo === "pc" && janelaTV.sessao) {  // tudo vai pro computador, até o Esc (pra sair use o botão Fechar)
+        e.preventDefault(); e.stopImmediatePropagation();
+        pcJTV.apertadas[e.code] = true;
+        controleRapido([{ t: "pctecla", code: e.code, key: e.key, down: true }]);
+        return;
+      }
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.key === "Escape") {
         if (!document.fullscreenElement) fecharJanelaTV();
@@ -3686,10 +4139,58 @@
         if (p.fx < 0 || p.fx > 1 || p.fy < 0 || p.fy > 1) return;  // tocou na faixa preta
         e.preventDefault();
         try { palco.setPointerCapture(e.pointerId); } catch (x) { /* */ }
+        if (janelaTV.alvo === "pc") {
+          if (!janelaTV.sessao) return;
+          if (e.pointerType === "mouse") { controleRapido([evMouseJTV("down", e.button, p)]); return; }
+          pcJTV.toques[e.pointerId] = { x: e.clientX, y: e.clientY };
+          if (Object.keys(pcJTV.toques).length >= 2) {  // dois dedos: rolar
+            clearTimeout(pcJTV.longo);
+            if (pcJTV.arrastando && pcJTV.inicio) controleRapido([evMouseJTV("up", 0, pcJTV.inicio.p)]);
+            pcJTV.rolando = true; pcJTV.arrastando = false; pcJTV.inicio = null; pcJTV.ultimaY = mediaYJTV();
+            return;
+          }
+          pcJTV.inicio = { p: p, cx: e.clientX, cy: e.clientY };
+          pcJTV.rolando = false; pcJTV.arrastando = false;
+          controleRapido([evMouseJTV("move", 0, p)]);
+          clearTimeout(pcJTV.longo);
+          pcJTV.longo = setTimeout(function () {  // segurou: botão direito
+            if (pcJTV.inicio && !pcJTV.arrastando && !pcJTV.rolando) {
+              controleRapido([evMouseJTV("down", 2, pcJTV.inicio.p), evMouseJTV("up", 2, pcJTV.inicio.p)]);
+              if (navigator.vibrate) navigator.vibrate(25);
+              pcJTV.inicio = null;
+            }
+          }, 550);
+          return;
+        }
         inicio = p; ultimoPonto = p;
         if (janelaTV.sessao && janelaTV.modo !== "fotos") controleRapido([evento("down", p)]);
       });
       palco.addEventListener("pointermove", function (e) {
+        if (janelaTV.alvo === "pc" && janelaTV.aberta && janelaTV.sessao) {
+          const agora = Date.now();
+          if (e.pointerType === "mouse") {
+            if (agora - pcJTV.ultimoMove < 16) return;
+            pcJTV.ultimoMove = agora;
+            const p = posicao(e);
+            if (p.fx >= 0 && p.fx <= 1 && p.fy >= 0 && p.fy <= 1) controleRapido([evMouseJTV("move", 0, p)]);
+            return;
+          }
+          if (!pcJTV.toques[e.pointerId]) return;
+          pcJTV.toques[e.pointerId] = { x: e.clientX, y: e.clientY };
+          if (pcJTV.rolando) {
+            const y = mediaYJTV(), dy = pcJTV.ultimaY - y;
+            if (Math.abs(dy) > 6) { controleRapido([{ t: "roda", dy: Math.round(dy * 4), dx: 0 }]); pcJTV.ultimaY = y; }
+            return;
+          }
+          if (!pcJTV.inicio) return;
+          if (!pcJTV.arrastando && Math.hypot(e.clientX - pcJTV.inicio.cx, e.clientY - pcJTV.inicio.cy) > 12) {
+            clearTimeout(pcJTV.longo);
+            pcJTV.arrastando = true;
+            controleRapido([evMouseJTV("down", 0, pcJTV.inicio.p)]);
+          }
+          if (pcJTV.arrastando && agora - pcJTV.ultimoMove >= 16) { pcJTV.ultimoMove = agora; controleRapido([evMouseJTV("move", 0, posicao(e))]); }
+          return;
+        }
         if (!inicio || !janelaTV.sessao || janelaTV.modo === "fotos") return;
         const agora = Date.now();
         if (agora - ultimoMove < 16) return;
@@ -3698,6 +4199,20 @@
         controleRapido([evento("move", ultimoPonto)]);
       });
       const terminar = async function (e) {
+        if (janelaTV.alvo === "pc") {
+          if (!janelaTV.aberta || !janelaTV.sessao) return;
+          const p = posicao(e);
+          if (e.pointerType === "mouse") { controleRapido([evMouseJTV("up", e.button, p)]); return; }
+          delete pcJTV.toques[e.pointerId];
+          clearTimeout(pcJTV.longo);
+          if (pcJTV.rolando) { if (!Object.keys(pcJTV.toques).length) pcJTV.rolando = false; return; }
+          if (!pcJTV.inicio) return;
+          if (pcJTV.arrastando) controleRapido([evMouseJTV("up", 0, p)]);
+          else controleRapido([evMouseJTV("down", 0, pcJTV.inicio.p), evMouseJTV("up", 0, pcJTV.inicio.p)]);
+          if (navigator.vibrate) navigator.vibrate(8);
+          pcJTV.inicio = null; pcJTV.arrastando = false;
+          return;
+        }
         if (!inicio || !janelaTV.aberta) { inicio = null; return; }
         const fim = posicao(e), ini = inicio;
         inicio = null;
@@ -3711,7 +4226,13 @@
       };
       palco.addEventListener("pointerup", terminar);
       palco.addEventListener("pointercancel", terminar);
-      palco.addEventListener("contextmenu", function (e) { e.preventDefault(); if (janelaTV.aberta) teclaJanelaTV("BACK"); });  // botão direito = voltar
+      palco.addEventListener("contextmenu", function (e) { e.preventDefault(); if (janelaTV.aberta && janelaTV.alvo !== "pc") teclaJanelaTV("BACK"); });  // botão direito = voltar (no PC vai como botão direito)
+      palco.addEventListener("wheel", function (e) {  // rodinha do mouse
+        if (!janelaTV.aberta || !janelaTV.sessao || janelaTV.alvo !== "pc") return;
+        e.preventDefault();
+        const fator = e.deltaMode === 1 ? 40 : (e.deltaMode === 2 ? 800 : 1);
+        controleRapido([{ t: "roda", dy: Math.round(e.deltaY * fator * 1.2), dx: Math.round(e.deltaX * fator * 1.2) }]);
+      }, { passive: false });
     })();
 
     // ---------- Busca de filmes, modo cinema e lembretes ----------

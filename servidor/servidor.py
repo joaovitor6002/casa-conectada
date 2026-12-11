@@ -6069,11 +6069,19 @@ def rota_app_avisos(id_disp):
     if not ok:
         return jsonify({"erro": saida or "A TV não respondeu"}), codigo
     instalado = PACOTE_AVISOS_TV in (saida or "")
-    if acao != "instalar":
+    if acao not in ("instalar", "liberar"):
         return jsonify({"ok": True, "instalado": instalado})
-    if not ARQ_APK_AVISOS.exists():
+    if acao == "liberar" and not instalado:
+        return jsonify({"erro": "O app ainda não está instalado nessa TV."}), 400
+    if acao == "instalar" and not ARQ_APK_AVISOS.exists():
         return jsonify({"erro": "Falta o arquivo tv-avisos.apk na pasta do site."}), 500
-    ok, saida, codigo = adb_executar(aparelho, ["install", "-r", str(ARQ_APK_AVISOS)], limite=120)
+    if acao == "instalar":
+        # sem_verificacao: só quando o dono pede (desliga a pergunta do Play Protect para instalações pelo ADB nessa TV)
+        if (request.get_json(silent=True) or {}).get("sem_verificacao"):
+            adb_executar(aparelho, ["shell", "settings put global verifier_verify_adb_installs 0"])
+        ok, saida, codigo = adb_executar(aparelho, ["install", "-r", str(ARQ_APK_AVISOS)], limite=120)
+    else:
+        ok, saida, codigo = True, "Success", 200
     if (not ok or "Success" not in (saida or "")) and "enough space" in (saida or ""):
         # memória da TV cheia: limpa o cache dos apps (só arquivos temporários, nada salvo) e tenta de novo
         adb_executar(aparelho, ["shell", "pm trim-caches 64G"], limite=60)

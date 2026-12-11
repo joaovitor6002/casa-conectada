@@ -3452,7 +3452,7 @@
       } catch (erro) { pegar("avisoTg").textContent = erro.message; }
     }
     pegar("btnTgToken").addEventListener("click", async function () {
-      const token = pegar("tgToken").value.trim();
+      const token = pegar("tgToken").value.replace(/\s+/g, "");
       if (!token) return;
       pegar("avisoTg").textContent = "Conferindo o token...";
       try {

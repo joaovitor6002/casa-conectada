@@ -6591,7 +6591,7 @@ def rota_telegram():
         dados = request.get_json(silent=True) or {}
         acao = dados.get("acao")
         if acao == "token":
-            token = str(dados.get("token", "")).strip()
+            token = re.sub(r"\s+", "", str(dados.get("token", "")))  # o celular às vezes põe espaço depois dos dois-pontos
             if token and not TOKEN_TELEGRAM_RE.match(token):
                 return jsonify({"erro": "Esse token não parece certo. Ele é tipo 123456789:ABC... (copie do @BotFather)."}), 400
             if token:

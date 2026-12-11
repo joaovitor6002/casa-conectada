@@ -1034,6 +1034,7 @@ def notificar(texto, tipo="info", para="admin", link=""):
                           "para": para, "link": link, "lidos": []})
             salvar_json(ARQ_NOTIFICACOES, lista[-MAX_NOTIFICACOES:])
         threading.Thread(target=avisar_celulares, args=(str(texto)[:220], para, link, tipo), daemon=True).start()
+        threading.Thread(target=avisar_telegram, args=(str(texto)[:220], para), daemon=True).start()
     except Exception as erro:  # aviso nunca derruba nada
         print("Não consegui criar a notificação:", erro)
 
@@ -2920,7 +2921,7 @@ def instalar_pacote(dados, info):
 def reiniciar_servidor():
     def sair():
         time.sleep(1.5)
-        print("\nAtualização instalada. Reiniciando o servidor...")
+        print("\nReiniciando o servidor...")
         os._exit(CODIGO_REINICIAR)
     threading.Thread(target=sair, daemon=True).start()
 
@@ -4561,7 +4562,7 @@ def apagar_rotina(id_r):
 
 # ---------- Backup automático dos dados da casa ----------
 PASTA_BACKUPS = PASTA_DADOS / "backups"
-FORA_DO_BACKUP = {"segredo.key", "chave_anthropic.txt", "chave_gemini.txt", "email.json", "atualizacao.json", "tunel.json"}
+FORA_DO_BACKUP = {"segredo.key", "chave_anthropic.txt", "chave_gemini.txt", "telegram.json", "email.json", "atualizacao.json", "tunel.json"}
 NOME_BACKUP_RE = re.compile(r"^casa-[0-9_-]+(-[a-z-]+)?\.zip$")
 serializador_backup = URLSafeTimedSerializer(_segredo, salt="casa-backup")
 TIPO_BACKUP_RE = re.compile(r"^casa-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-([a-z-]+))?$")
@@ -6355,6 +6356,241 @@ def video_da_tela(id_disp):
                               headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
+# ---------- Bot do Telegram ----------
+# Você cria o bot no @BotFather, cola o token no site e manda /start CODIGO pro bot.
+# Depois é só escrever pra ele ("desliga a TV da sala") de qualquer lugar.
+ARQ_TELEGRAM = PASTA_DADOS / "telegram.json"  # {"token": "...", "chats": {"id": {"usuario": "...", "nome": "..."}}}
+estado_telegram = {"rodando": False, "erro": "", "bot": "", "codigo": "", "codigo_usuario": "", "codigo_expira": 0.0,
+                   "tentativas": 0}
+historico_telegram = {}  # chat_id -> últimas mensagens (pra IA lembrar do assunto)
+TOKEN_TELEGRAM_RE = re.compile(r"^\d{5,15}:[A-Za-z0-9_-]{30,60}$")
+
+
+def config_telegram():
+    with trava_arquivos:
+        cfg = ler_json(ARQ_TELEGRAM, {})
+    if not isinstance(cfg, dict):
+        cfg = {}
+    cfg.setdefault("token", "")
+    cfg.setdefault("chats", {})
+    return cfg
+
+
+def salvar_config_telegram(cfg):
+    with trava_arquivos:
+        salvar_json(ARQ_TELEGRAM, cfg, carimbar=False)
+
+
+def telegram_api(metodo, dados=None, limite=20, token=None):
+    token = token or config_telegram()["token"]
+    pedido = urllib.request.Request(
+        f"https://api.telegram.org/bot{token}/{metodo}",
+        data=json.dumps(dados or {}).encode("utf-8"),
+        headers={"content-type": "application/json"},
+    )
+    with urllib.request.urlopen(pedido, timeout=limite) as resposta:
+        corpo = json.load(resposta)
+    if not corpo.get("ok"):
+        raise ValueError(corpo.get("description") or "o Telegram recusou")
+    return corpo.get("result")
+
+
+def telegram_enviar(chat_id, texto):
+    try:
+        telegram_api("sendMessage", {"chat_id": chat_id, "text": str(texto)[:4000]})
+    except Exception as erro:  # nunca derruba nada
+        print("Telegram: não consegui mandar mensagem:", erro)
+
+
+def avisar_telegram(texto, para="admin"):
+    """Manda os avisos do site também pro Telegram de quem pode ver."""
+    cfg = config_telegram()
+    if not cfg["token"] or not cfg["chats"]:
+        return
+    usuarios = ler_usuarios()
+    for chat_id, info in cfg["chats"].items():
+        u = info.get("usuario")
+        papel = (usuarios.get(u) or {}).get("papel")
+        if papel and (para == "todos" or para == u or (para == "admin" and papel == "admin")):
+            telegram_enviar(chat_id, "🔔 " + texto)
+
+
+def responder_telegram(chat_id, texto, nome):
+    cfg = config_telegram()
+    info = cfg["chats"].get(str(chat_id))
+    t = texto.strip()
+    if t.startswith("/start"):
+        codigo = t[6:].strip()
+        if info:
+            return f"Oi, {nome}! Já estou ligado na sua casa. Pode mandar o que quer fazer, ex: \"desliga a TV da sala\"."
+        if not codigo:
+            return "Oi! Pra me ligar na sua casa, abra o site do Casa Conectada > Bot do Telegram e mande aqui: /start CODIGO"
+        estado_telegram["tentativas"] += 1
+        if estado_telegram["tentativas"] > 10:
+            return "Muitas tentativas. Gere um código novo no site."
+        if (not estado_telegram["codigo"] or time.time() > estado_telegram["codigo_expira"]
+                or not hmac.compare_digest(codigo, estado_telegram["codigo"])):
+            return "Código errado ou vencido. Gere um novo no site (vale 10 minutos)."
+        usuario = estado_telegram["codigo_usuario"]
+        cfg["chats"][str(chat_id)] = {"usuario": usuario, "nome": nome[:60]}
+        salvar_config_telegram(cfg)
+        estado_telegram.update(codigo="", codigo_usuario="", tentativas=0)
+        registrar("telegram", usuario, f"Ligou o Telegram de {nome} ao bot", True)
+        return (f"Pronto, {nome}! Agora você controla a casa por aqui (como {usuario}).\n"
+                "Exemplos: \"desliga a TV da sala\", \"aumenta o volume do quarto\", "
+                "\"avisa na TV da sala que o jantar está pronto\".\n/tvs mostra os aparelhos, /sair desliga você do bot.")
+    if not info:
+        return "Ainda não te conheço. Abra o site do Casa Conectada > Bot do Telegram e mande aqui: /start CODIGO"
+    usuario = info["usuario"]
+    if usuario not in ler_usuarios():
+        return "O seu usuário do site não existe mais. Peça pra ligarem o bot de novo."
+    if t in ("/sair", "/stop"):
+        cfg["chats"].pop(str(chat_id), None)
+        salvar_config_telegram(cfg)
+        historico_telegram.pop(chat_id, None)
+        return "Desliguei você do bot. Pra voltar, gere um código no site."
+    if t in ("/tvs", "/aparelhos"):
+        linhas = [f"{ICONES_TEXTO.get(d.get('tipo'), '🔌')} {d['nome']}" for d in listar_dispositivos_salvos()]
+        return "Aparelhos da casa:\n" + ("\n".join(linhas) or "(nenhum)")
+    if t in ("/ajuda", "/help"):
+        return ("Escreva do seu jeito o que quer fazer, ex: \"desliga a TV da sala\", \"abre o YouTube no quarto\", "
+                "\"abaixa o som\". /tvs lista os aparelhos, /sair desliga você do bot.")
+    if t.startswith("/"):
+        return "Não conheço esse comando. Mande /ajuda."
+    if not chat_liberado("telegram:" + usuario):
+        return "Calma! Muitas mensagens em 1 minuto."
+    if ia_configurada():
+        conversa = historico_telegram.setdefault(chat_id, [])
+        conversa.append({"role": "user", "content": t[:2000]})
+        del conversa[:-10]
+        while conversa and conversa[0]["role"] != "user":
+            conversa.pop(0)
+        try:
+            resposta, _acoes = conversar_ia([dict(m) for m in conversa], usuario)
+            conversa.append({"role": "assistant", "content": resposta})
+            return resposta
+        except ErroIA as erro:
+            conversa.pop()
+            aviso_ia = f" (A IA não respondeu: {erro})"
+    else:
+        aviso_ia = ""
+    aparelhos = listar_dispositivos_salvos()
+    passos, cena, resposta = entender_comando(t, aparelhos, listar_cenas_salvas())
+    if passos is None and cena is None:
+        return resposta + aviso_ia
+    if cena is not None:
+        return resposta if iniciar_cena(cena, "telegram", usuario) else f"A cena \"{cena['nome']}\" já está rodando."
+    erros = []
+    for passo in passos:
+        ok, _desc, erro, _codigo = executar_passo(passo, aparelhos, "telegram", usuario)
+        if not ok:
+            erros.append(erro)
+    return ("Não consegui: " + "; ".join(erros)) if erros else resposta
+
+
+ICONES_TEXTO = {"tv": "📺", "notebook": "💻", "celular": "📱", "servidor": "🖥️"}
+
+
+def laco_telegram():
+    """Fica perguntando ao Telegram se chegou mensagem (long polling). Não precisa abrir porta no roteador."""
+    deslocamento = 0
+    token_atual = ""
+    while True:
+        cfg = config_telegram()
+        token = cfg["token"]
+        if not token:
+            estado_telegram.update(rodando=False, erro="", bot="")
+            time.sleep(5)
+            continue
+        try:
+            if token != token_atual:
+                eu = telegram_api("getMe", token=token)
+                estado_telegram["bot"] = eu.get("username", "")
+                token_atual = token
+                deslocamento = 0
+            estado_telegram.update(rodando=True, erro="")
+            novidades = telegram_api("getUpdates", {"offset": deslocamento, "timeout": 50,
+                                                    "allowed_updates": ["message"]}, limite=65, token=token)
+            for u in novidades or []:
+                deslocamento = max(deslocamento, u.get("update_id", 0) + 1)
+                msg = u.get("message") or {}
+                texto = msg.get("text")
+                chat = msg.get("chat") or {}
+                if not texto or chat.get("type") != "private":
+                    continue
+                nome = (msg.get("from") or {}).get("first_name") or "você"
+                try:
+                    telegram_api("sendChatAction", {"chat_id": chat["id"], "action": "typing"}, token=token)
+                except Exception:
+                    pass
+                try:
+                    resposta = responder_telegram(chat["id"], texto, nome)
+                except Exception as erro:  # nunca derruba o laço
+                    resposta = f"Deu um erro aqui: {erro}"
+                telegram_enviar(chat["id"], resposta)
+        except urllib.error.HTTPError as erro:
+            estado_telegram.update(rodando=False, erro=("Token recusado pelo Telegram. Confira e cole de novo."
+                                                         if erro.code in (401, 404) else f"O Telegram respondeu {erro.code}."))
+            token_atual = ""
+            time.sleep(30 if erro.code in (401, 404) else 10)
+        except Exception as erro:
+            estado_telegram.update(rodando=False, erro=f"Sem conexão com o Telegram ({erro.__class__.__name__}).")
+            time.sleep(10)
+
+
+@app.route("/api/servidor/reiniciar", methods=["POST"])
+@exige_admin
+def rota_reiniciar_servidor():
+    """Religa o servidor (o atalho CASA CONECTADA liga de novo sozinho). Serve pra carregar código novo."""
+    registrar("site", request.usuario, "Reiniciou o servidor", True)
+    reiniciar_servidor()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/telegram", methods=["GET", "POST"])
+@exige_admin
+def rota_telegram():
+    cfg = config_telegram()
+    if request.method == "POST":
+        dados = request.get_json(silent=True) or {}
+        acao = dados.get("acao")
+        if acao == "token":
+            token = str(dados.get("token", "")).strip()
+            if token and not TOKEN_TELEGRAM_RE.match(token):
+                return jsonify({"erro": "Esse token não parece certo. Ele é tipo 123456789:ABC... (copie do @BotFather)."}), 400
+            if token:
+                try:
+                    telegram_api("getMe", token=token)
+                except urllib.error.HTTPError:
+                    return jsonify({"erro": "O Telegram recusou esse token."}), 400
+                except Exception:
+                    return jsonify({"erro": "Não consegui falar com o Telegram. O PC está com internet?"}), 502
+            cfg["token"] = token
+            if not token:
+                cfg["chats"] = {}
+            salvar_config_telegram(cfg)
+            registrar("site", request.usuario, "Configurou o bot do Telegram" if token else "Desligou o bot do Telegram", True)
+        elif acao == "codigo":
+            estado_telegram.update(codigo=f"{secrets.randbelow(1000000):06d}", codigo_usuario=request.usuario,
+                                   codigo_expira=time.time() + 600, tentativas=0)
+        elif acao == "remover":
+            cfg["chats"].pop(str(dados.get("chat", "")), None)
+            salvar_config_telegram(cfg)
+        else:
+            return jsonify({"erro": "ação desconhecida"}), 400
+        time.sleep(0.5)
+        cfg = config_telegram()
+    codigo = estado_telegram["codigo"] if time.time() < estado_telegram["codigo_expira"] else ""
+    return jsonify({
+        "configurado": bool(cfg["token"]),
+        "rodando": estado_telegram["rodando"],
+        "erro": estado_telegram["erro"],
+        "bot": estado_telegram["bot"],
+        "codigo": codigo if estado_telegram["codigo_usuario"] == request.usuario else "",
+        "chats": [{"id": k, "nome": v.get("nome", ""), "usuario": v.get("usuario", "")} for k, v in cfg["chats"].items()],
+    })
+
+
 def ip_da_rede():
     """Só para mostrar no terminal o endereço para abrir em outros aparelhos."""
     try:
@@ -6429,6 +6665,7 @@ if __name__ == "__main__":
     threading.Thread(target=laco_lista_anuncios, daemon=True).start()
     threading.Thread(target=laco_timers, daemon=True).start()
     threading.Thread(target=laco_conexao, daemon=True).start()
+    threading.Thread(target=laco_telegram, daemon=True).start()
     if config_bloqueador()["ligado"]:
         threading.Thread(target=ligar_bloqueador, daemon=True).start()
     if ler_json(ARQ_TUNEL, {}).get("ligado"):

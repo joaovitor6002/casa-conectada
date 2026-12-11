@@ -1183,6 +1183,31 @@
             </div>
             <p id="avisoCelular" class="detalhe" style="min-height:20px;margin-top:10px"></p>
           </div>
+          <div class="painel so-admin">
+            <h3>🤖 Bot do Telegram</h3>
+            <p class="detalhe" style="margin-bottom:10px">Controle a casa mandando mensagem no Telegram, de qualquer lugar: "desliga a TV da sala", "abaixa o som do quarto"... Os avisos do 🔔 também chegam lá.</p>
+            <div id="tgSemToken">
+              <ol class="detalhe" style="padding-left:18px;line-height:1.7">
+                <li>No Telegram, procure <strong>@BotFather</strong> (com o selo azul) e mande <strong>/newbot</strong>.</li>
+                <li>Escolha um nome (ex: Casa do João) e um usuário terminado em <strong>bot</strong> (ex: casajoao_bot).</li>
+                <li>Ele te dá um <strong>token</strong> (tipo 123456789:ABC...). Cole aqui (ele é uma senha, não mostre pra ninguém):</li>
+              </ol>
+              <input id="tgToken" placeholder="Token do @BotFather" autocomplete="off">
+              <button id="btnTgToken">Ligar o bot</button>
+            </div>
+            <div id="tgComToken" class="escondido">
+              <p class="detalhe" id="tgStatus"></p>
+              <p class="detalhe" style="margin-top:10px">Pra ligar o seu Telegram: gere um código e mande pro bot <strong>/start CÓDIGO</strong> (vale 10 minutos).</p>
+              <p class="endereco-fora escondido" id="tgCodigo" style="margin:8px 0"></p>
+              <div class="linha-botoes" style="margin-top:8px">
+                <button id="btnTgCodigo">Gerar código</button>
+                <a id="tgLink" class="escondido" target="_blank" rel="noopener"><button class="cinza" type="button">Abrir o bot</button></a>
+                <button id="btnTgDesligar" class="cinza">Desligar o bot</button>
+              </div>
+              <div id="tgChats" style="margin-top:12px"></div>
+            </div>
+            <p id="avisoTg" class="detalhe" style="min-height:20px;margin-top:10px"></p>
+          </div>
           <div class="painel">
             <h3>🎨 Aparência</h3>
             <p class="detalhe" style="margin-bottom:8px">Vale só neste aparelho.</p>
@@ -1218,6 +1243,7 @@
             <div class="linha-botoes">
               <button id="btnAtuSalvar">Salvar</button>
               <button id="btnAtuAgora" class="cinza">🔄 Atualizar agora</button>
+              <button id="btnReiniciarServidor" class="cinza">⟳ Reiniciar o servidor</button>
               <button id="btnAtuPublicar" class="cinza">📦 Publicar versão agora</button>
             </div>
             <p id="avisoAtu" class="detalhe" style="min-height:20px;margin-top:10px"></p>
@@ -1375,7 +1401,7 @@
       if (nome === "historico") carregarHistorico();
       if (nome === "usuarios") { carregarUsuarios(); carregarConfigEmail(); }
       if (nome === "atualizacoes") carregarAtualizacoes();
-      if (nome === "conta") { carregarConta(); carregarAvisosCelular(); }
+      if (nome === "conta") { carregarConta(); carregarAvisosCelular(); if (meuPapel === "admin") carregarTelegram(); }
       if (nome === "enviar") abrirEnviar();
       if (nome === "servidores") carregarServidores();
       if (nome === "rede") { carregarRede(false); carregarRotinas(); }
@@ -3390,6 +3416,62 @@
     })();
 
     // ---------- Avisos no celular ----------
+    pegar("btnReiniciarServidor").addEventListener("click", async function () {
+      if (!confirm("Reiniciar o servidor? O site some por uns 10 segundos e volta sozinho.")) return;
+      try { await postar("/api/servidor/reiniciar", {}); alert("Reiniciando... a página vai recarregar."); setTimeout(function () { location.reload(); }, 9000); }
+      catch (erro) { alert(erro.message); }
+    });
+    // ---------- Bot do Telegram ----------
+    async function carregarTelegram(dados) {
+      try {
+        const d = dados || await api("/api/telegram");
+        pegar("tgSemToken").classList.toggle("escondido", d.configurado);
+        pegar("tgComToken").classList.toggle("escondido", !d.configurado);
+        if (!d.configurado) return;
+        pegar("tgStatus").textContent = d.rodando ? "✅ Bot ligado" + (d.bot ? ": @" + d.bot : "") + "." : (d.erro || "Ligando o bot...");
+        const link = pegar("tgLink");
+        link.classList.toggle("escondido", !d.bot);
+        if (d.bot) link.href = "https://t.me/" + d.bot + (d.codigo ? "?start=" + d.codigo : "");
+        pegar("tgCodigo").classList.toggle("escondido", !d.codigo);
+        pegar("tgCodigo").textContent = d.codigo ? "/start " + d.codigo : "";
+        const caixa = pegar("tgChats");
+        caixa.innerHTML = "";
+        if (d.chats.length) {
+          const t = document.createElement("p"); t.className = "detalhe"; t.textContent = "Ligados ao bot:"; caixa.appendChild(t);
+        }
+        d.chats.forEach(function (c) {
+          const linha = document.createElement("div"); linha.className = "linha-botoes"; linha.style.margin = "4px 0";
+          const nome = document.createElement("span"); nome.textContent = "💬 " + c.nome + " (" + c.usuario + ")";
+          const b = document.createElement("button"); b.className = "cinza botao-mini"; b.textContent = "Tirar";
+          b.addEventListener("click", async function () {
+            try { carregarTelegram(await postar("/api/telegram", { acao: "remover", chat: c.id })); } catch (e) { pegar("avisoTg").textContent = e.message; }
+          });
+          linha.appendChild(nome); linha.appendChild(b); caixa.appendChild(linha);
+        });
+        if (!d.rodando || d.codigo) setTimeout(function () { if (!pegar("secConta") || !pegar("secConta").classList.contains("escondido")) carregarTelegram(); }, 4000);
+      } catch (erro) { pegar("avisoTg").textContent = erro.message; }
+    }
+    pegar("btnTgToken").addEventListener("click", async function () {
+      const token = pegar("tgToken").value.trim();
+      if (!token) return;
+      pegar("avisoTg").textContent = "Conferindo o token...";
+      try {
+        const d = await postar("/api/telegram", { acao: "token", token: token });
+        pegar("tgToken").value = "";
+        pegar("avisoTg").textContent = "Bot ligado! Agora gere o código e mande pro bot.";
+        carregarTelegram(d);
+      } catch (erro) { pegar("avisoTg").textContent = erro.message; }
+    });
+    pegar("btnTgCodigo").addEventListener("click", async function () {
+      try { carregarTelegram(await postar("/api/telegram", { acao: "codigo" })); pegar("avisoTg").textContent = "Mande o código pro bot (ou toque em Abrir o bot)."; }
+      catch (erro) { pegar("avisoTg").textContent = erro.message; }
+    });
+    pegar("btnTgDesligar").addEventListener("click", async function () {
+      if (!confirm("Desligar o bot do Telegram? Quem estiver ligado nele para de controlar a casa.")) return;
+      try { carregarTelegram(await postar("/api/telegram", { acao: "token", token: "" })); pegar("avisoTg").textContent = "Bot desligado."; }
+      catch (erro) { pegar("avisoTg").textContent = erro.message; }
+    });
+
     async function carregarAvisosCelular() {
       try {
         const d = await api("/api/eu/avisos");

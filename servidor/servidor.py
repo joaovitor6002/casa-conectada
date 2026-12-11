@@ -6491,6 +6491,39 @@ def responder_telegram(chat_id, texto, nome):
 ICONES_TEXTO = {"tv": "📺", "notebook": "💻", "celular": "📱", "servidor": "🖥️"}
 
 
+def laco_codigo_novo():
+    """Quando o servidor.py muda (atualização feita pelo Claude ou à mão), religa sozinho com o código novo.
+    Só funciona quando foi ligado pelo atalho CASA CONECTADA (ele religa quando o servidor sai com código 3)."""
+    if not os.environ.get("CASA_RELIGA"):
+        return
+    import py_compile
+    arquivo = Path(__file__).resolve()
+    try:
+        visto = arquivo.stat().st_mtime
+    except OSError:
+        return
+    while True:
+        time.sleep(5)
+        try:
+            agora = arquivo.stat().st_mtime
+        except OSError:
+            continue
+        if agora == visto:
+            continue
+        time.sleep(3)  # espera terminar de gravar
+        try:
+            agora = arquivo.stat().st_mtime
+            py_compile.compile(str(arquivo), doraise=True)
+        except (OSError, py_compile.PyCompileError) as erro:
+            print("Código novo com erro, continuo no antigo:", erro)
+            visto = agora
+            continue
+        print("\nO servidor.py mudou: religando com o código novo...")
+        registrar("servidor", "servidor", "Religou sozinho com o código novo", True)
+        reiniciar_servidor()
+        return
+
+
 def laco_telegram():
     """Fica perguntando ao Telegram se chegou mensagem (long polling). Não precisa abrir porta no roteador."""
     deslocamento = 0
@@ -6542,6 +6575,9 @@ def laco_telegram():
 @exige_admin
 def rota_reiniciar_servidor():
     """Religa o servidor (o atalho CASA CONECTADA liga de novo sozinho). Serve pra carregar código novo."""
+    if not os.environ.get("CASA_RELIGA"):
+        return jsonify({"erro": "Este servidor não foi ligado pelo atalho CASA CONECTADA novo, então não volta sozinho. "
+                                "Feche a janela dele e abra o atalho de novo."}), 409
     registrar("site", request.usuario, "Reiniciou o servidor", True)
     reiniciar_servidor()
     return jsonify({"ok": True})
@@ -6666,6 +6702,7 @@ if __name__ == "__main__":
     threading.Thread(target=laco_timers, daemon=True).start()
     threading.Thread(target=laco_conexao, daemon=True).start()
     threading.Thread(target=laco_telegram, daemon=True).start()
+    threading.Thread(target=laco_codigo_novo, daemon=True).start()
     if config_bloqueador()["ligado"]:
         threading.Thread(target=ligar_bloqueador, daemon=True).start()
     if ler_json(ARQ_TUNEL, {}).get("ligado"):

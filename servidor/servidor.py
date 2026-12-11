@@ -2680,6 +2680,15 @@ def resumo_para_ia(dispositivos):
     except Exception as erro:
         dados["internet"] = f"não consegui ler: {erro}"
     try:
+        uso = ler_uso_tv()
+        hoje = uso["dias"].get(datetime.now().strftime("%Y-%m-%d"), {})
+        nomes = {d["id"]: d["nome"] for d in dispositivos}
+        dados["tvs_hoje"] = {nomes.get(i, i): {"minutos_ligada_hoje": m,
+                                                "app_agora": nome_app_bonito((estado_uso_tv["agora"].get(i) or {}).get("app", "")),
+                                                "limite_min": uso["limites"].get(i)} for i, m in hoje.items()}
+    except Exception:
+        pass
+    try:
         if ler_json(ARQ_PRESENCA, []):
             dados["pessoas"] = {nome: ("em casa" if p.get("em_casa") else "fora")
                                 for nome, p in pessoas_em_casa().items()}
@@ -6522,6 +6531,252 @@ def video_da_tela(id_disp):
                               headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
+# ---------- Tempo de TV, limite de uso, alarme na TV e relatório da semana ----------
+ARQ_USO_TV = PASTA_DADOS / "uso_tv.json"   # {"dias": {"2026-12-11": {id: minutos}}, "limites": {id: minutos}, ...}
+ARQ_ALARMES = PASTA_DADOS / "alarmes.json"  # [{id, tv, hora, dias, volume, ativo, ultima}]
+PASSO_USO_MIN = 3
+estado_uso_tv = {"agora": {}}  # id -> {"ligada": bool, "app": "...", "quando": t}
+
+
+def ler_uso_tv():
+    with trava_arquivos:
+        d = ler_json(ARQ_USO_TV, {})
+    if not isinstance(d, dict):
+        d = {}
+    for k in ("dias", "limites", "avisados"):
+        if not isinstance(d.get(k), dict):
+            d[k] = {}
+    return d
+
+
+def salvar_uso_tv(d):
+    hoje = datetime.now().date()
+    d["dias"] = {dia: v for dia, v in d["dias"].items()
+                 if (hoje - datetime.strptime(dia, "%Y-%m-%d").date()).days <= 35}
+    with trava_arquivos:
+        salvar_json(ARQ_USO_TV, d, carimbar=False)
+
+
+def olhar_tv(aparelho):
+    """Tela ligada? Qual app? (rápido, pelo ADB)"""
+    ok, saida, _ = adb_executar(aparelho, ["shell", "dumpsys power | grep -m1 -E 'mWakefulness='; "
+                                                    "dumpsys activity activities | grep -m1 -E 'mResumedActivity|topResumedActivity'"],
+                                limite=10)
+    if not ok:
+        return None
+    ligada = "Awake" in saida
+    m = re.search(r"\s([a-zA-Z0-9_.]+)/", saida)
+    return {"ligada": ligada, "app": m.group(1) if m else "", "quando": time.time()}
+
+
+def tocar_volume(aparelho, nivel):
+    nivel = max(0, min(30, int(nivel)))
+    adb_executar(aparelho, ["shell", f"cmd media_session volume --stream 3 --set {nivel} 2>/dev/null || "
+                                     f"media volume --stream 3 --set {nivel}"], limite=10)
+
+
+def disparar_alarme(alarme):
+    aparelhos = listar_dispositivos_salvos()
+    tv = next((d for d in aparelhos if d["id"] == alarme.get("tv")), None)
+    if tv is None:
+        return
+    alvo_volume = max(1, min(30, int(alarme.get("volume", 10) or 10)))
+    executar_passo({"tipo": "acordar", "dispositivo_id": tv["id"]}, aparelhos, "alarme", "alarme")
+    time.sleep(6)
+    tocar_volume(tv, 1)
+    clima = cache_clima.get("dados") or {}
+    partes = [f"Bom dia! São {datetime.now().strftime('%H:%M')}."]
+    if clima.get("temp") is not None:
+        partes.append(f"{clima.get('icone', '')} {clima.get('temp')}°, {str(clima.get('texto', '')).lower()}"
+                      f" (máx. {clima.get('max')}°" + (f", chuva {clima.get('chuva')}%" if clima.get("chuva") is not None else "") + ").")
+    if alarme.get("app"):
+        executar_passo({"tipo": "app", "dispositivo_id": tv["id"], "pacote": alarme["app"]}, aparelhos, "alarme", "alarme")
+        time.sleep(4)
+    mostrar_mensagem(tv, " ".join(partes))
+    for nivel in range(2, alvo_volume + 1):  # aumenta devagar, pra acordar sem susto
+        time.sleep(15)
+        tocar_volume(tv, nivel)
+    registrar("alarme", "alarme", f"Alarme das {alarme.get('hora')} na {tv['nome']}", True)
+
+
+def verificar_alarmes(agora):
+    chave = agora.strftime("%Y-%m-%d %H:%M")
+    with trava_arquivos:
+        alarmes = [a for a in ler_json(ARQ_ALARMES, []) if isinstance(a, dict)]
+        vencidos = [a for a in alarmes if a.get("ativo", True) and a.get("hora") == agora.strftime("%H:%M")
+                    and agora.weekday() in a.get("dias", []) and a.get("ultima") != chave]
+        for a in vencidos:
+            a["ultima"] = chave
+        if vencidos:
+            salvar_json(ARQ_ALARMES, alarmes, carimbar=False)
+    for a in vencidos:
+        threading.Thread(target=disparar_alarme, args=(a,), daemon=True).start()
+
+
+def nome_app_bonito(pacote):
+    for nome, pacotes in APPS_POR_NOME.items():
+        if pacote in pacotes:
+            return NOME_BONITO_APP.get(nome, nome.title())
+    return pacote.split(".")[-1].title() if pacote else ""
+
+
+def relatorio_semana():
+    hoje = datetime.now().date()
+    uso = ler_uso_tv()
+    nomes = {d["id"]: d["nome"] for d in listar_dispositivos_salvos()}
+    total = {}
+    for dia, v in uso["dias"].items():
+        if (hoje - datetime.strptime(dia, "%Y-%m-%d").date()).days < 7:
+            for i, m in v.items():
+                total[i] = total.get(i, 0) + m
+    linhas = ["📊 Resumo da semana da casa"]
+    for i, m in sorted(total.items(), key=lambda x: -x[1]):
+        linhas.append(f"📺 {nomes.get(i, 'TV')}: {m // 60}h{m % 60:02d} ligada (média {m // 7 // 60}h{m // 7 % 60:02d} por dia)")
+    semana = time.time() - 7 * 86400
+    quedas = [q for q in ler_json(ARQ_QUEDAS, []) if isinstance(q, dict) and q.get("de", 0) >= semana]
+    minutos_fora = int(sum(max(0, q.get("ate", 0) - q.get("de", 0)) for q in quedas) // 60)
+    linhas.append(f"🌐 Internet: {len(quedas)} queda(s)" + (f", {minutos_fora} min fora do ar" if quedas else ""))
+    testes = [t for t in ler_json(ARQ_INTERNET, []) if isinstance(t, dict) and t.get("t", 0) >= semana and t.get("baixa")]
+    if testes:
+        linhas.append(f"⚡ Velocidade média: {round(sum(t['baixa'] for t in testes) / len(testes))} Mbps")
+    return "\n".join(linhas)
+
+
+def laco_uso_tv():
+    """A cada 3 minutos: anota quanto tempo cada TV ficou ligada, aplica o limite e manda o resumo de domingo."""
+    time.sleep(40)
+    while True:
+        agora = datetime.now()
+        try:
+            if not principal_cuida_dos_horarios():
+                uso = ler_uso_tv()
+                dia = agora.strftime("%Y-%m-%d")
+                hoje = uso["dias"].setdefault(dia, {})
+                for tv in [d for d in listar_dispositivos_salvos() if d.get("tipo") == "tv"]:
+                    info = olhar_tv(tv)
+                    if info is None:
+                        estado_uso_tv["agora"][tv["id"]] = {"ligada": False, "app": "", "quando": time.time(), "fora": True}
+                        continue
+                    estado_uso_tv["agora"][tv["id"]] = info
+                    if not info["ligada"]:
+                        continue
+                    hoje[tv["id"]] = hoje.get(tv["id"], 0) + PASSO_USO_MIN
+                    limite = int(uso["limites"].get(tv["id"], 0) or 0)
+                    if limite and hoje[tv["id"]] >= limite:
+                        mostrar_mensagem(tv, f"⏳ O tempo de TV de hoje acabou ({limite // 60}h{limite % 60:02d}). Até amanhã!")
+                        time.sleep(8)
+                        executar_passo({"tipo": "comando", "dispositivo_id": tv["id"], "comando": "SLEEP", "repetir": 1},
+                                       listar_dispositivos_salvos(), "limite", "limite")
+                        if uso["avisados"].get(tv["id"]) != dia:
+                            uso["avisados"][tv["id"]] = dia
+                            notificar(f"⏳ {tv['nome']} chegou no limite de uso de hoje e foi desligada.", "info", "admin", "dispositivos")
+                if agora.weekday() == 6 and agora.hour >= 20 and uso.get("relatorio") != dia:
+                    uso["relatorio"] = dia
+                    notificar(relatorio_semana(), "info", "admin", "")
+                salvar_uso_tv(uso)
+        except Exception as erro:  # nunca derruba o servidor
+            print("Uso da TV:", erro)
+        time.sleep(PASSO_USO_MIN * 60)
+
+
+def laco_alarmes():
+    while True:
+        try:
+            if not principal_cuida_dos_horarios():
+                verificar_alarmes(datetime.now())
+        except Exception as erro:
+            print("Alarme:", erro)
+        time.sleep(20)
+
+
+@app.route("/api/dispositivos/<id_disp>/uso")
+@exige_login
+def rota_uso_tv(id_disp):
+    uso = ler_uso_tv()
+    dias = sorted(uso["dias"].items())[-7:]
+    alarmes = [a for a in ler_json(ARQ_ALARMES, []) if isinstance(a, dict) and a.get("tv") == id_disp]
+    agora = estado_uso_tv["agora"].get(id_disp) or {}
+    return jsonify({
+        "hoje": uso["dias"].get(datetime.now().strftime("%Y-%m-%d"), {}).get(id_disp, 0),
+        "semana": [{"dia": d, "minutos": v.get(id_disp, 0)} for d, v in dias],
+        "limite": int(uso["limites"].get(id_disp, 0) or 0),
+        "agora": {"ligada": agora.get("ligada"), "app": nome_app_bonito(agora.get("app", "")), "pacote": agora.get("app", "")},
+        "alarmes": alarmes,
+    })
+
+
+@app.route("/api/dispositivos/<id_disp>/limite", methods=["POST"])
+@exige_admin
+def rota_limite_tv(id_disp):
+    try:
+        minutos = max(0, min(24 * 60, int((request.get_json(silent=True) or {}).get("minutos", 0))))
+    except (TypeError, ValueError):
+        return jsonify({"erro": "tempo inválido"}), 400
+    uso = ler_uso_tv()
+    if minutos:
+        uso["limites"][id_disp] = minutos
+    else:
+        uso["limites"].pop(id_disp, None)
+    salvar_uso_tv(uso)
+    registrar("site", request.usuario, f"Limite de TV: {minutos} min por dia" if minutos else "Tirou o limite de TV", True)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/alarmes", methods=["POST"])
+@exige_admin
+def rota_alarmes():
+    d = request.get_json(silent=True) or {}
+    with trava_arquivos:
+        alarmes = [a for a in ler_json(ARQ_ALARMES, []) if isinstance(a, dict)]
+        if d.get("acao") == "apagar":
+            alarmes = [a for a in alarmes if a.get("id") != d.get("id")]
+        else:
+            hora = str(d.get("hora", ""))
+            dias = [int(x) for x in d.get("dias", []) if str(x).isdigit() and 0 <= int(x) <= 6]
+            if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", hora) or not dias:
+                return jsonify({"erro": "Escolha a hora e pelo menos um dia."}), 400
+            if not achar_dispositivo(d.get("tv")):
+                return jsonify({"erro": "TV não encontrada"}), 404
+            try:
+                volume = max(1, min(30, int(d.get("volume", 10))))
+            except (TypeError, ValueError):
+                volume = 10
+            alarmes.append({"id": secrets.token_hex(4), "tv": d["tv"], "hora": hora, "dias": sorted(set(dias)),
+                            "volume": volume, "app": str(d.get("app", ""))[:100], "ativo": True})
+        salvar_json(ARQ_ALARMES, alarmes, carimbar=False)
+    registrar("site", request.usuario, "Mudou os alarmes da TV", True)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/alarmes/testar", methods=["POST"])
+@exige_admin
+def testar_alarme():
+    d = request.get_json(silent=True) or {}
+    if not achar_dispositivo(d.get("tv")):
+        return jsonify({"erro": "TV não encontrada"}), 404
+    threading.Thread(target=disparar_alarme, args=({"tv": d["tv"], "hora": "teste", "volume": 6},), daemon=True).start()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/dispositivos/<id_disp>/tocar", methods=["POST"])
+@exige_login
+def tocar_celular(id_disp):
+    """Achar o celular: acorda a tela, sobe o volume e toca o toque do celular."""
+    aparelho = achar_dispositivo(id_disp)
+    if aparelho is None:
+        return jsonify({"erro": "dispositivo não cadastrado"}), 404
+    comando = ("input keyevent WAKEUP; "
+               "for s in 2 3 4; do cmd media_session volume --stream $s --set 15 2>/dev/null || media volume --stream $s --set 15; done; "
+               "f=$(ls /product/media/audio/ringtones/*.ogg /system/media/audio/ringtones/*.ogg 2>/dev/null | head -1); "
+               "am start -a android.intent.action.VIEW -d \"file://$f\" -t audio/ogg >/dev/null 2>&1; echo \"$f\"")
+    ok, saida, codigo = adb_executar(aparelho, ["shell", comando], limite=15)
+    if not ok:
+        return jsonify({"erro": saida or "O celular não respondeu"}), codigo
+    mostrar_mensagem(aparelho, f"📣 {request.usuario} está procurando este celular!")
+    registrar("site", request.usuario, f"Tocou o celular {aparelho['nome']} pra achar", True)
+    return jsonify({"ok": True, "som": bool(saida.strip())})
+
+
 # ---------- Bot do Telegram ----------
 # Você cria o bot no @BotFather, cola o token no site e manda /start CODIGO pro bot.
 # Depois é só escrever pra ele ("desliga a TV da sala") de qualquer lugar.
@@ -6897,6 +7152,8 @@ if __name__ == "__main__":
     threading.Thread(target=laco_timers, daemon=True).start()
     threading.Thread(target=laco_conexao, daemon=True).start()
     threading.Thread(target=laco_telegram, daemon=True).start()
+    threading.Thread(target=laco_uso_tv, daemon=True).start()
+    threading.Thread(target=laco_alarmes, daemon=True).start()
     threading.Thread(target=laco_codigo_novo, daemon=True).start()
     if config_bloqueador()["ligado"]:
         threading.Thread(target=ligar_bloqueador, daemon=True).start()

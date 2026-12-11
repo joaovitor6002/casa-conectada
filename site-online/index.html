@@ -181,6 +181,12 @@
     .card:hover { transform: translateY(-2px); }
     .card.novo { background: transparent; }
     .banner { position: relative; }
+    .banner.miniatura { background-size: cover; background-position: center; font-size: 0; }
+    .barras-uso { display: flex; align-items: flex-end; gap: 6px; height: 70px; margin-top: 8px; }
+    .barras-uso div { flex: 1; background: var(--destaque); border-radius: 4px 4px 0 0; min-height: 2px; position: relative; opacity: .85; }
+    .barras-uso span { position: absolute; bottom: -18px; left: 0; right: 0; text-align: center; font-size: 11px; color: #AEB9D6; }
+    .dias-alarme label { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; font-size: 13px; }
+    .dias-alarme input { width: auto; margin: 0; }
     html { background: #0F1A33; }
     #avisoDisp:empty, #aviso:empty { display: none; }
     .status-card { position: absolute; left: 10px; bottom: 10px; background: rgba(0, 0, 0, 0.5); padding: 4px 10px;
@@ -604,6 +610,7 @@
               <button data-cmd="WAKEUP" class="cinza">☀️ Acordar</button>
               <button id="btnVerTela" class="cinza so-admin">📸 Ver a tela</button>
               <button id="btnAtualizarCelular" class="cinza">↻ Atualizar</button>
+              <button id="btnTocarCel" class="cinza">🔔 Tocar pra achar</button>
             </div>
             <img id="printTela" class="print-tela escondido" alt="Print da tela">
           </div>
@@ -712,6 +719,34 @@
               <button id="btnMensagem">Mostrar</button>
             </div>
             <p class="detalhe" style="margin-top:8px">Com o app de avisos, aparece no canto sem tirar do vídeo. Sem ele, aparece em tela cheia por 10 segundos.</p>
+          </div>
+          <div class="painel so-tv">
+            <h3>⏰ Tempo de TV e alarme</h3>
+            <p class="detalhe" id="usoTV">Carregando...</p>
+            <div class="barras-uso" id="barrasUso"></div>
+            <div class="so-admin">
+              <div class="linha-botoes" style="margin-top:10px">
+                <span class="detalhe">Limite por dia:</span>
+                <select id="limiteTV" style="width:auto;margin:0">
+                  <option value="0">Sem limite</option><option value="60">1 hora</option><option value="120">2 horas</option>
+                  <option value="180">3 horas</option><option value="240">4 horas</option><option value="360">6 horas</option><option value="480">8 horas</option>
+                </select>
+                <button id="btnLimiteTV" class="cinza botao-mini">Salvar</button>
+              </div>
+              <p class="detalhe" style="margin-top:4px">Ao passar do limite, aparece um aviso e a TV desliga (e desliga de novo se ligarem).</p>
+              <h4 style="margin:14px 0 6px">⏰ Alarme (liga a TV, mostra o clima e sobe o volume devagar)</h4>
+              <div id="listaAlarmes"></div>
+              <div class="linha-botoes" style="margin-top:6px">
+                <input type="time" id="alarmeHora" value="06:30" style="width:auto;margin:0">
+                <span id="alarmeDias" class="dias-alarme"></span>
+                <select id="alarmeVolume" style="width:auto;margin:0" title="Volume final">
+                  <option value="6">Volume 6</option><option value="10" selected>Volume 10</option><option value="15">Volume 15</option><option value="20">Volume 20</option>
+                </select>
+                <button id="btnCriarAlarme" class="botao-mini">Criar alarme</button>
+                <button id="btnTestarAlarme" class="cinza botao-mini">Testar agora</button>
+              </div>
+              <p class="detalhe" id="avisoAlarme" style="min-height:18px"></p>
+            </div>
           </div>
           <div class="painel so-tv so-admin">
             <h3>📲 Avisos por cima do vídeo</h3>
@@ -1505,7 +1540,7 @@
         const texto = document.createTextNode("Verificando...");
         linhaStatus.appendChild(ponto);
         linhaStatus.appendChild(texto);
-        elementosStatus[a.id] = { ponto: ponto, texto: texto };
+        elementosStatus[a.id] = { ponto: ponto, texto: texto, banner: banner, tipo: tipo };
         banner.appendChild(linhaStatus);
 
         if (tipo === "notebook" || tipo === "servidor") {
@@ -1895,6 +1930,7 @@
       contarUso("d:" + a.id);
       setTimeout(desenharTimer, 0);
       setTimeout(statusAppAvisos, 0);
+      setTimeout(carregarUsoTV, 0);
       if (telaViva.ligada && telaViva.aparelho !== a.id) pararTelaViva();
       if (janelaTV.aberta && janelaTV.aparelho !== a.id) fecharJanelaTV();
       const celular = a.tipo === "celular";
@@ -3095,6 +3131,96 @@
       palco.addEventListener("touchstart", comecar, { passive: false });
       palco.addEventListener("touchend", terminar);
     })();
+
+    // ---------- Tempo de TV, limite e alarme ----------
+    const NOMES_DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+    (function montarDias() {
+      const caixa = pegar("alarmeDias");
+      NOMES_DIAS.forEach(function (n, i) {
+        const l = document.createElement("label");
+        const c = document.createElement("input"); c.type = "checkbox"; c.value = i; c.checked = i < 5;
+        l.appendChild(c); l.appendChild(document.createTextNode(n)); caixa.appendChild(l);
+      });
+    })();
+    function horas(min) { return Math.floor(min / 60) + "h" + String(min % 60).padStart(2, "0"); }
+    async function carregarUsoTV() {
+      if (!atual || atual.tipo !== "tv") return;
+      try {
+        const d = await api("/api/dispositivos/" + encodeURIComponent(atual.id) + "/uso");
+        let t = "Hoje ficou ligada " + horas(d.hoje) + (d.limite ? " de " + horas(d.limite) + " permitidas" : "") + ".";
+        if (d.agora.ligada) t += " Agora: " + (d.agora.app || "ligada") + ".";
+        else if (d.agora.ligada === false) t += " Agora está desligada.";
+        pegar("usoTV").textContent = t;
+        const barras = pegar("barrasUso"); barras.innerHTML = "";
+        const maximo = Math.max(60, ...d.semana.map(function (x) { return x.minutos; }));
+        d.semana.forEach(function (x) {
+          const b = document.createElement("div");
+          b.style.height = Math.round(70 * x.minutos / maximo) + "px";
+          b.title = x.dia.split("-").reverse().slice(0, 2).join("/") + ": " + horas(x.minutos);
+          const s = document.createElement("span"); s.textContent = NOMES_DIAS[(new Date(x.dia + "T12:00").getDay() + 6) % 7];
+          b.appendChild(s); barras.appendChild(b);
+        });
+        pegar("barrasUso").style.marginBottom = d.semana.length ? "22px" : "0";
+        pegar("limiteTV").value = String(d.limite || 0);
+        const lista = pegar("listaAlarmes"); lista.innerHTML = "";
+        d.alarmes.forEach(function (a) {
+          const linha = criar("div", "linha-botoes");
+          linha.style.margin = "4px 0";
+          linha.appendChild(criar("span", "", "⏰ " + a.hora + " · " + a.dias.map(function (i) { return NOMES_DIAS[i]; }).join(", ") + " · volume " + a.volume));
+          const b = criar("button", "cinza botao-mini", "Apagar");
+          b.addEventListener("click", async function () {
+            try { await postar("/api/alarmes", { acao: "apagar", id: a.id }); carregarUsoTV(); } catch (e) { pegar("avisoAlarme").textContent = e.message; }
+          });
+          linha.appendChild(b); lista.appendChild(linha);
+        });
+      } catch (erro) { pegar("usoTV").textContent = erro.message; }
+    }
+    pegar("btnLimiteTV").addEventListener("click", async function () {
+      try {
+        await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/limite", { minutos: Number(pegar("limiteTV").value) });
+        pegar("avisoAlarme").textContent = "Limite salvo."; carregarUsoTV();
+      } catch (erro) { pegar("avisoAlarme").textContent = erro.message; }
+    });
+    pegar("btnCriarAlarme").addEventListener("click", async function () {
+      const dias = Array.from(pegar("alarmeDias").querySelectorAll("input:checked")).map(function (c) { return Number(c.value); });
+      try {
+        await postar("/api/alarmes", { tv: atual.id, hora: pegar("alarmeHora").value, dias: dias, volume: Number(pegar("alarmeVolume").value) });
+        pegar("avisoAlarme").textContent = "Alarme criado."; carregarUsoTV();
+      } catch (erro) { pegar("avisoAlarme").textContent = erro.message; }
+    });
+    pegar("btnTestarAlarme").addEventListener("click", async function () {
+      try { await postar("/api/alarmes/testar", { tv: atual.id }); pegar("avisoAlarme").textContent = "Testando: a TV vai ligar, mostrar o bom dia e subir o volume até 6."; }
+      catch (erro) { pegar("avisoAlarme").textContent = erro.message; }
+    });
+    pegar("btnTocarCel").addEventListener("click", async function () {
+      if (!atual) return;
+      try {
+        const r = await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/tocar", {});
+        pegar("aviso").textContent = r.som ? "📣 Tocando o celular!" : "Acordei a tela e mandei o aviso (não achei o toque pra tocar).";
+      } catch (erro) { pegar("aviso").textContent = erro.message; }
+    });
+
+    // Miniatura da tela nas TVs ligadas (lista de aparelhos, só administrador)
+    async function atualizarMiniaturas() {
+      if (!token || document.hidden || meuPapel !== "admin" || pegar("secDispositivos").classList.contains("escondido")) return;
+      for (const a of aparelhos) {
+        const el = elementosStatus[a.id];
+        if (!el || el.tipo !== "tv" || !ultimoStatus[a.id]) continue;
+        try {
+          const r = await fetch(enderecoServidor + "/api/dispositivos/" + encodeURIComponent(a.id) + "/tela?ao_vivo=1",
+            { headers: { Authorization: "Bearer " + token } });
+          if (!r.ok) continue;
+          const url = URL.createObjectURL(await r.blob());
+          const velho = el.miniatura;
+          el.miniatura = url;
+          el.banner.style.backgroundImage = "url(" + url + ")";
+          el.banner.classList.add("miniatura");
+          if (velho) setTimeout(function () { URL.revokeObjectURL(velho); }, 3000);
+        } catch (erro) { /* fica sem miniatura */ }
+      }
+    }
+    setTimeout(atualizarMiniaturas, 4000);
+    setInterval(atualizarMiniaturas, 60000);
 
     // ---------- App de avisos na TV ----------
     async function statusAppAvisos() {

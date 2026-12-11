@@ -1340,7 +1340,14 @@ def status_dispositivos():
         return jsonify({"status": {}})
     with ThreadPoolExecutor(max_workers=8) as pool:
         resultados = list(pool.map(aparelho_respondendo, lista))
-    return jsonify({"status": {d["id"]: r for d, r in zip(lista, resultados)}})
+    apps = {}
+    for d in lista:
+        info = estado_uso_tv["agora"].get(d["id"]) or {}
+        if info.get("ligada") and time.time() - info.get("quando", 0) < 400:
+            apps[d["id"]] = nome_app_bonito(info.get("app", "")) or "Ligada"
+        elif info.get("ligada") is False and time.time() - info.get("quando", 0) < 400:
+            apps[d["id"]] = "Tela desligada"
+    return jsonify({"status": {d["id"]: r for d, r in zip(lista, resultados)}, "apps": apps})
 
 
 # ---------- ADB (teclas, apps, texto) ----------
@@ -2797,7 +2804,7 @@ def executar_ferramenta(uso, dispositivos, acoes, contadores, usuario):
         acoes.append({"ok": ok, "descricao": f"Passando {achados[0]['nome']} na {aparelho['nome']}" + ("" if ok else f": {erro}")})
         return (f"Passando {achados[0]['nome']}." if ok else erro), ok
     if nome_ferramenta == "falar_na_tv":
-        ok = falar_na_tv(aparelho, entrada.get("texto", ""))
+        ok = falar_na_tv(aparelho, texto_para_falar(entrada.get("texto", "")))
         if not ok:
             ok, erro, _ = mostrar_mensagem(aparelho, str(entrada.get("texto", ""))[:150])
             return ("A TV ainda não tem a voz (reinstale o app de avisos); mostrei escrito." if ok else erro), ok
@@ -6749,13 +6756,13 @@ def disparar_alarme(alarme):
         executar_passo({"tipo": "app", "dispositivo_id": tv["id"], "pacote": alarme["app"]}, aparelhos, "alarme", "alarme")
         time.sleep(4)
     mostrar_mensagem(tv, " ".join(partes))
-    fala = " ".join(partes).replace("°", " graus").replace("máx.", "máxima de").replace("%", " por cento")
-    threading.Thread(target=gerar_voz, args=(re.sub(r"[^\w\s,.!?:()-]", "", fala),), daemon=True).start()  # já prepara a voz
+    fala = texto_para_falar(" ".join(partes))
+    threading.Thread(target=gerar_voz, args=(fala,), daemon=True).start()  # já prepara a voz
     for nivel in range(4, alvo_volume + 1):  # sobe o volume devagar, pra acordar sem susto
         time.sleep(3)
         tocar_volume(tv, nivel)
     time.sleep(1)
-    falar_na_tv(tv, re.sub(r"[^\w\s,.!?:()-]", "", fala), pode_cast=True)  # fala já com o volume no ponto
+    falar_na_tv(tv, fala, pode_cast=True)  # fala já com o volume no ponto
     registrar("alarme", "alarme", f"Alarme das {alarme.get('hora')} na {tv['nome']}", True)
 
 
@@ -6981,8 +6988,9 @@ def disparar_lembrete(l):
         return
     tv = achar_dispositivo(l["onde"])
     if tv:
+        gerar_voz(texto_para_falar("Lembrete: " + l["texto"]))  # prepara a voz antes, pra falar junto com o aviso
         ok, erro, _ = mostrar_mensagem(tv, texto)
-        falar_na_tv(tv, l["texto"])
+        falar_na_tv(tv, texto_para_falar("Lembrete: " + l["texto"]))
         if not ok:
             notificar(texto + f" (não consegui mostrar na {tv['nome']}: {erro})", "lembrete", l.get("usuario") or "admin", "")
 
@@ -7056,7 +7064,7 @@ def gerar_voz(texto):
     if chave in cache_voz:
         return chave
     corpo = json.dumps({
-        "contents": [{"parts": [{"text": "Fale em português do Brasil, com voz calma e simpática: " + texto}]}],
+        "contents": [{"parts": [{"text": texto}]}],  # só o texto (instrução junto ela lia em voz alta)
         "generationConfig": {"responseModalities": ["AUDIO"],
                              "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Kore"}}}},
     }).encode()
@@ -7091,6 +7099,22 @@ def audio_da_voz(token):
     if chave not in cache_voz:
         return jsonify({"erro": "áudio não encontrado"}), 404
     return app.response_class(cache_voz[chave], mimetype="audio/wav")
+
+
+def texto_para_falar(texto):
+    """Tira emoji e símbolos que a voz leria esquisito."""
+    t = str(texto).replace("°", " graus").replace("%", " por cento").replace("máx.", "máxima de")
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s,.!?:;()'-]", " ", t)).strip()
+
+
+def mostrar_e_falar(aparelho, texto):
+    """Mostra o aviso e fala junto (a voz é preparada antes, aí sai quase ao mesmo tempo)."""
+    fala = texto_para_falar(texto)
+    gerar_voz(fala)
+    resultado = mostrar_mensagem(aparelho, texto)
+    time.sleep(0.8)
+    falou = falar_na_tv(aparelho, fala)
+    return resultado, falou
 
 
 def falar_na_tv(aparelho, texto, pode_cast=False):
@@ -7251,7 +7275,13 @@ def rota_falar_na_tv(id_disp):
     texto = str((request.get_json(silent=True) or {}).get("texto", "")).strip()[:300]
     if not texto:
         return jsonify({"erro": "Escreva o que falar."}), 400
-    if not falar_na_tv(tv, texto):
+    if (request.get_json(silent=True) or {}).get("mostrar"):
+        (ok, erro, codigo), falou = mostrar_e_falar(tv, texto)
+        if not ok:
+            return jsonify({"erro": erro}), codigo
+        registrar("site", request.usuario, f"Mostrou e falou na {tv['nome']}: {texto[:60]}", True)
+        return jsonify({"ok": True, "falou": falou})
+    if not falar_na_tv(tv, texto_para_falar(texto)):
         return jsonify({"erro": "A TV ainda não tem a voz: reinstale o app de avisos nela (painel 📲 Avisos)."}), 409
     registrar("site", request.usuario, f"Falou na {tv['nome']}: {texto[:60]}", True)
     return jsonify({"ok": True})

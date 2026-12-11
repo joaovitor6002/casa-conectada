@@ -1554,16 +1554,20 @@
         const v = ultimoStatus[a.id];
         if (v === undefined) return;
         el.ponto.className = "ponto " + (v ? "on" : "off");
-        el.texto.textContent = v ? "Ligado" : "Desligado";
+        const app = ultimosApps[a.id];
+        el.texto.textContent = v ? (app ? (app === "Tela desligada" ? "Em espera" : "Ligado · " + app) : "Ligado") : "Desligado";
       });
     }
 
+    let ultimosApps = {};
     async function atualizarStatus() {
       if (!token || document.hidden) return;
       try {
         const dados = await api("/api/dispositivos/status");
         ultimoStatus = dados.status;
+        ultimosApps = dados.apps || {};
         aplicarStatus();
+        atualizarMiniaturas(true);
       } catch (erro) { /* tenta de novo no próximo ciclo */ }
     }
     setInterval(atualizarStatus, 10000);
@@ -1948,11 +1952,13 @@
       if (texto === "") return;
       pegar("aviso").textContent = "Mostrando mensagem...";
       try {
-        await postar("/api/mensagem", { id: atual.id, texto: texto });
-        pegar("aviso").textContent = "Mensagem enviada para " + atual.nome;
         if (pegar("falarMensagem").checked && atual.tipo === "tv") {
-          postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/falar", { texto: texto })
-            .catch(function (e) { pegar("aviso").textContent = e.message; });
+          pegar("aviso").textContent = "Preparando a voz...";
+          const r = await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/falar", { texto: texto, mostrar: true });
+          pegar("aviso").textContent = r.falou ? "Mostrou e falou na " + atual.nome : "Mostrou na " + atual.nome + " (a voz não saiu: reinstale o app de avisos).";
+        } else {
+          await postar("/api/mensagem", { id: atual.id, texto: texto });
+          pegar("aviso").textContent = "Mensagem enviada para " + atual.nome;
         }
         campo.value = "";
       } catch (erro) {
@@ -3476,11 +3482,17 @@
     });
 
     // Miniatura da tela nas TVs ligadas (lista de aparelhos, só administrador)
-    async function atualizarMiniaturas() {
+    let miniaturasRodando = false;
+    async function atualizarMiniaturas(soNovas) {
       if (!token || document.hidden || meuPapel !== "admin" || pegar("secDispositivos").classList.contains("escondido")) return;
+      if (miniaturasRodando) return;
+      miniaturasRodando = true;
+      try {
       for (const a of aparelhos) {
         const el = elementosStatus[a.id];
         if (!el || el.tipo !== "tv" || !ultimoStatus[a.id]) continue;
+        if (ultimosApps[a.id] === "Tela desligada") { el.banner.classList.remove("miniatura"); el.banner.style.backgroundImage = ""; continue; }
+        if (soNovas && el.miniaturaEm && Date.now() - el.miniaturaEm < 45000) continue;
         try {
           const r = await fetch(enderecoServidor + "/api/dispositivos/" + encodeURIComponent(a.id) + "/tela?ao_vivo=1",
             { headers: { Authorization: "Bearer " + token } });
@@ -3490,12 +3502,12 @@
           el.miniatura = url;
           el.banner.style.backgroundImage = "url(" + url + ")";
           el.banner.classList.add("miniatura");
+          el.miniaturaEm = Date.now();
           if (velho) setTimeout(function () { URL.revokeObjectURL(velho); }, 3000);
         } catch (erro) { /* fica sem miniatura */ }
       }
+      } finally { miniaturasRodando = false; }
     }
-    setTimeout(atualizarMiniaturas, 4000);
-    setInterval(atualizarMiniaturas, 60000);
 
     // ---------- App de avisos na TV ----------
     async function statusAppAvisos() {

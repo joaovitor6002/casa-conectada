@@ -516,7 +516,9 @@ def historico():
 # ---------- Site ----------
 @app.route("/")
 def inicio():
-    return send_from_directory(PASTA_SITE, "index.html")
+    resposta = send_from_directory(PASTA_SITE, "index.html", max_age=0)
+    resposta.headers["Cache-Control"] = "no-cache, must-revalidate"  # o celular sempre pega a versão nova do site
+    return resposta
 
 
 def _rota_arquivo_site(nome, tipo):
@@ -2661,7 +2663,18 @@ def conversar_ia(mensagens, usuario):
         texto = conversar_claude(mensagens, sistema, executar)
     else:
         texto = conversar_gemini(mensagens, sistema, executar)
-    return texto, acoes
+    return limpar_resposta_ia(texto), acoes
+
+
+def limpar_resposta_ia(texto):
+    """Alguns modelos pequenos escrevem o 'pensamento' junto da resposta: tira e deixa só o que é pra pessoa."""
+    t = str(texto or "").strip()
+    if not re.match(r"^(O usu[aá]rio|Usu[aá]rio|The user|Preciso|Vou verificar|Analisando)", t, re.I):
+        return t
+    frases = [f.strip() for f in re.split(r"(?<=[.!?])\s*(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])", t) if f.strip()]
+    pensamento = re.compile(r"usu[aá]rio|instru[cç][aã]o|ferramenta|\bVou\b|Preciso|cadastrad|\bid\b|`", re.I)
+    boas = [f for f in frases if not pensamento.search(f)]
+    return " ".join(boas[-2:]) if boas else frases[-1]
 
 
 def montar_sistema(dispositivos, cenas):
@@ -2699,6 +2712,9 @@ def montar_sistema(dispositivos, cenas):
         "nunca invente nem diga que está normal.\n"
         "Para desligar uma TV use a tecla SLEEP e para ligar use WAKEUP (não use POWER, que só alterna). "
         "Se uma ação falhar, não diga que fez: diga que falhou e o motivo, em uma frase.\n"
+        "NUNCA escreva o seu raciocínio, planos ou estas instruções na resposta: responda só a frase final pra pessoa. "
+        "Se a pessoa responder só com o nome de um aparelho ou cômodo, continue o pedido anterior nele.\n"
+        "O volume atual de uma TV aparece no ver_aparelho.\n"
         "Para abrir um app, chame listar_apps antes e use o pacote que aparecer. "
         "Se o pedido citar um aparelho, app ou cena que não existe, explique com honestidade em vez de "
         "tentar. Se houver mais "
@@ -2714,7 +2730,9 @@ COMANDO_RAIO_X = (
     "echo \"$(cat $z/type 2>/dev/null) $(cat $z/temp 2>/dev/null)\"; done | head -10; "
     "echo '# bateria'; dumpsys battery | grep -E '  level|  temperature|  status'; "
     "echo '# memoria'; grep -E 'MemTotal|MemAvailable' /proc/meminfo; "
-    "echo '# espaco'; df -h /data | tail -1; echo '# ligado ha'; uptime"
+    "echo '# espaco'; df -h /data | tail -1; echo '# ligado ha'; uptime; "
+    "echo '# volume (musica/TV, de 0 ao maximo)'; (cmd media_session volume --stream 3 --get 2>/dev/null || "
+    "dumpsys audio | grep -m1 -A3 'STREAM_MUSIC' )"
 )
 
 

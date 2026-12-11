@@ -718,7 +718,21 @@
               <input id="campoMensagem" placeholder="Ex: O jantar está pronto!" maxlength="150" autocomplete="off">
               <button id="btnMensagem">Mostrar</button>
             </div>
+            <label class="chave so-tv" style="margin-top:8px"><input type="checkbox" id="falarMensagem"> 🗣️ Falar em voz alta na TV também</label>
             <p class="detalhe" style="margin-top:8px">Com o app de avisos, aparece no canto sem tirar do vídeo. Sem ele, aparece em tela cheia por 10 segundos.</p>
+          </div>
+          <div class="painel so-tv">
+            <h3>🎬 Filmes e cinema</h3>
+            <div class="linha-chat">
+              <input id="campoBuscaTV" placeholder="Nome do filme, vídeo ou música (dos Arquivos da casa)" autocomplete="off">
+              <button id="btnBuscaTV">🔎 Procurar</button>
+            </div>
+            <div id="resultadosBuscaTV" style="margin-top:8px"></div>
+            <div class="linha-botoes" style="margin-top:10px">
+              <button id="btnCinema" class="cinza">🎬 Modo cinema</button>
+              <span class="detalhe">Abaixa as outras TVs, mostra "sessão começando" e abre o Jellyfin (se tiver).</span>
+            </div>
+            <p class="detalhe" id="avisoBuscaTV" style="min-height:18px"></p>
           </div>
           <div class="painel so-tv">
             <h3>⏰ Tempo de TV e alarme</h3>
@@ -920,6 +934,11 @@
             <button id="btnConversar" class="botao-mini escondido" title="Conversa por voz, sem mãos">🗣️ Conversar por voz</button>
           </div>
           <p class="detalhe" id="dicaVoz" style="margin-top:8px"></p>
+          <div class="painel" style="margin-top:16px">
+            <h3>⏰ Seus lembretes</h3>
+            <p class="detalhe">Peça aqui ou no Telegram: "me lembra amanhã às 7 de levar o carregador", "avisa na TV da sala às 20h do remédio". Na hora chega no seu Telegram (ou aparece e é falado na TV).</p>
+            <div id="listaLembretes" style="margin-top:8px"></div>
+          </div>
         </section>
 
         <!-- Histórico -->
@@ -1455,7 +1474,7 @@
       if (nome === "dispositivos") { atualizarStatus(); carregarCenasRapidas(); carregarEmCasa(); carregarFavoritos(); carregarClima(); carregarResumo(); carregarMural(); carregarTimers(); }
       if (nome === "cenas") carregarCenas();
       if (nome === "arquivos") carregarArquivos(pastaAtual);
-      if (nome === "assistente") verificarIA();
+      if (nome === "assistente") { verificarIA(); carregarLembretes(); }
       if (nome === "historico") carregarHistorico();
       if (nome === "usuarios") { carregarUsuarios(); carregarConfigEmail(); }
       if (nome === "atualizacoes") carregarAtualizacoes();
@@ -1898,6 +1917,10 @@
       try {
         await postar("/api/mensagem", { id: atual.id, texto: texto });
         pegar("aviso").textContent = "Mensagem enviada para " + atual.nome;
+        if (pegar("falarMensagem").checked && atual.tipo === "tv") {
+          postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/falar", { texto: texto })
+            .catch(function (e) { pegar("aviso").textContent = e.message; });
+        }
         campo.value = "";
       } catch (erro) {
         pegar("aviso").textContent = "Não consegui mostrar: " + erro.message;
@@ -2616,6 +2639,7 @@
         addMensagem("ia", dados.resposta, dados.acoes);
         historicoChat.push({ role: "assistant", content: dados.resposta });
         aoResponderChat(dados.resposta);
+        carregarLembretes();
       } catch (erro) {
         espera.textContent = "Erro: " + erro.message;
         historicoChat.pop();
@@ -3131,6 +3155,57 @@
       palco.addEventListener("touchstart", comecar, { passive: false });
       palco.addEventListener("touchend", terminar);
     })();
+
+    // ---------- Busca de filmes, modo cinema e lembretes ----------
+    async function buscarNaTV() {
+      const q = pegar("campoBuscaTV").value.trim();
+      const caixa = pegar("resultadosBuscaTV");
+      if (!q || !atual) return;
+      caixa.textContent = "Procurando...";
+      try {
+        const d = await api("/api/busca?q=" + encodeURIComponent(q));
+        caixa.innerHTML = "";
+        const tocaveis = d.itens.filter(function (i) { return i.tipo !== "outro"; });
+        if (!tocaveis.length) { caixa.textContent = "Não achei nada com esse nome nos Arquivos da casa."; return; }
+        tocaveis.forEach(function (i) {
+          const linha = criar("div", "linha-botoes"); linha.style.margin = "4px 0";
+          linha.appendChild(criar("span", "", ({ video: "🎞️ ", audio: "🎵 ", foto: "🖼️ " })[i.tipo] + i.nome));
+          const b = criar("button", "botao-mini", "▶ Passar na TV");
+          b.addEventListener("click", async function () {
+            pegar("avisoBuscaTV").textContent = "Mandando pra TV...";
+            try { await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/passar-arquivo", { caminho: i.caminho });
+              pegar("avisoBuscaTV").textContent = "▶ Passando " + i.nome + " na " + atual.nome + "."; }
+            catch (e) { pegar("avisoBuscaTV").textContent = e.message; }
+          });
+          linha.appendChild(b); caixa.appendChild(linha);
+        });
+      } catch (erro) { caixa.textContent = erro.message; }
+    }
+    pegar("btnBuscaTV").addEventListener("click", buscarNaTV);
+    pegar("campoBuscaTV").addEventListener("keydown", function (e) { if (e.key === "Enter") buscarNaTV(); });
+    pegar("btnCinema").addEventListener("click", async function () {
+      if (!atual) return;
+      pegar("avisoBuscaTV").textContent = "Ligando o modo cinema...";
+      try { const r = await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/cinema", {}); pegar("avisoBuscaTV").textContent = "🍿 " + r.mensagem; }
+      catch (e) { pegar("avisoBuscaTV").textContent = e.message; }
+    });
+    async function carregarLembretes(dados) {
+      const caixa = pegar("listaLembretes");
+      try {
+        const d = dados || await api("/api/lembretes");
+        caixa.innerHTML = "";
+        if (!d.itens.length) { caixa.appendChild(criar("p", "detalhe", "Nenhum lembrete marcado.")); return; }
+        d.itens.forEach(function (l) {
+          const linha = criar("div", "linha-botoes"); linha.style.margin = "4px 0";
+          linha.appendChild(criar("span", "", "⏰ " + l.descricao.replace(/^\[\w+\] /, "")));
+          const b = criar("button", "cinza botao-mini", "Apagar");
+          b.addEventListener("click", async function () {
+            try { carregarLembretes(await postar("/api/lembretes", { acao: "apagar", id: l.id })); } catch (e) { /* */ }
+          });
+          linha.appendChild(b); caixa.appendChild(linha);
+        });
+      } catch (erro) { caixa.textContent = erro.message; }
+    }
 
     // ---------- Tempo de TV, limite e alarme ----------
     const NOMES_DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];

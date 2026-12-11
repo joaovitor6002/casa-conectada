@@ -13,6 +13,8 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
+import java.util.Locale;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -42,6 +44,8 @@ public class Servico extends Service {
     private View atual;
     private Thread servidor;
     private ServerSocket socket;
+    private TextToSpeech voz;
+    private volatile boolean vozPronta = false;
 
     @Override
     public IBinder onBind(Intent i) { return null; }
@@ -56,6 +60,17 @@ public class Servico extends Service {
                 .setContentText("Recebendo avisos").setSmallIcon(android.R.drawable.ic_dialog_info).build();
             startForeground(1, n);
         } catch (Exception e) { /* sem problema */ }
+        try {  // voz do Android (Google TTS) pra falar os avisos
+            voz = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
+                public void onInit(int st) {
+                    if (st == TextToSpeech.SUCCESS) {
+                        int r = voz.setLanguage(new Locale("pt", "BR"));
+                        vozPronta = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
+                        if (!vozPronta) { voz.setLanguage(Locale.getDefault()); vozPronta = true; }
+                    }
+                }
+            });
+        } catch (Exception e) { voz = null; }
         servidor = new Thread(new Runnable() { public void run() { escutar(); } });
         servidor.start();
     }
@@ -66,6 +81,7 @@ public class Servico extends Service {
     @Override
     public void onDestroy() {
         try { if (socket != null) socket.close(); } catch (Exception e) { }
+        try { if (voz != null) voz.shutdown(); } catch (Exception e) { }
         super.onDestroy();
     }
 
@@ -95,7 +111,8 @@ public class Servico extends Service {
                 int p = l.indexOf(':');
                 if (p > 0) cab.put(l.substring(0, p).trim().toLowerCase(), l.substring(p + 1).trim());
             }
-            if (partes.length > 1 && partes[0].equals("POST") && partes[1].startsWith("/aviso")) {
+            boolean eFalar = partes.length > 1 && partes[1].startsWith("/falar");
+            if (partes.length > 1 && partes[0].equals("POST") && (partes[1].startsWith("/aviso") || eFalar)) {
                 int tam = Integer.parseInt(cab.containsKey("content-length") ? cab.get("content-length") : "0");
                 if (tam > 16384) tam = 16384;
                 char[] corpo = new char[tam];
@@ -106,15 +123,19 @@ public class Servico extends Service {
                 if (esperado.length() == 0 || !esperado.equals(j.optString("token"))) {
                     status = 403;
                     resposta = "{\"erro\":\"token\"}";
+                } else if (eFalar) {
+                    if (!falar(j.optString("falar", ""))) { status = 503; resposta = "{\"erro\":\"sem voz\"}"; }
                 } else if (!podeDesenhar()) {
                     status = 409;
                     resposta = "{\"erro\":\"sem permissao de aparecer por cima\"}";
                 } else {
                     mostrar(j.optString("titulo", "Casa Conectada"), j.optString("mensagem", ""),
                             j.optInt("segundos", 10), j.optString("cor", "#FFD23F"));
+                    if (j.optBoolean("falar", false)) falar(j.optString("mensagem", ""));
                 }
             } else {
-                resposta = "{\"app\":\"casa-conectada-avisos\",\"versao\":1,\"pode_desenhar\":" + podeDesenhar() + "}";
+                resposta = "{\"app\":\"casa-conectada-avisos\",\"versao\":2,\"pode_desenhar\":" + podeDesenhar()
+                           + ",\"voz\":" + vozPronta + "}";
             }
             byte[] b = resposta.getBytes("UTF-8");
             OutputStream out = c.getOutputStream();
@@ -127,6 +148,14 @@ public class Servico extends Service {
         } finally {
             try { c.close(); } catch (Exception e) { }
         }
+    }
+
+    private boolean falar(String texto) {
+        if (voz == null || !vozPronta || texto == null || texto.trim().length() == 0) return false;
+        try {
+            voz.speak(texto, TextToSpeech.QUEUE_FLUSH, null, "casa" + System.currentTimeMillis());
+            return true;
+        } catch (Exception e) { return false; }
     }
 
     private boolean podeDesenhar() {

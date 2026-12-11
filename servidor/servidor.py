@@ -50,7 +50,7 @@ except Exception as _erro_idna:  # noqa: BLE001
     codecs.register(_idna_reserva)
     print(f"(aviso: codec idna indisponível, usando ASCII: {_erro_idna})")
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps
 from pathlib import Path
 
@@ -2424,6 +2424,33 @@ FERRAMENTAS += [
         },
     },
 ]
+FERRAMENTAS += [
+    {
+        "name": "criar_lembrete",
+        "description": ("Cria um lembrete pra quem está falando. Na hora, chega no celular dele (Telegram) ou aparece e é "
+                        "falado numa TV. Calcule a data/hora a partir de 'agora' (no prompt)."),
+        "input_schema": {"type": "object", "properties": {
+            "texto": {"type": "string", "description": "o que lembrar, curto"},
+            "quando": {"type": "string", "description": "AAAA-MM-DD HH:MM, horário de Brasília"},
+            "onde": {"type": "string", "description": "'celular' ou o id de uma TV"},
+            "repetir": {"type": "string", "enum": ["nao", "diario"]},
+        }, "required": ["texto", "quando", "onde"]},
+    },
+    {"name": "listar_lembretes", "description": "Lista os lembretes de quem está falando.",
+     "input_schema": {"type": "object", "properties": {}}},
+    {"name": "apagar_lembrete", "description": "Apaga um lembrete pelo id (veja listar_lembretes).",
+     "input_schema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
+    {"name": "modo_cinema", "description": "Liga o modo cinema numa TV: abaixa as outras TVs, mostra o aviso e abre o Jellyfin se tiver.",
+     "input_schema": {"type": "object", "properties": {"dispositivo_id": {"type": "string"}}, "required": ["dispositivo_id"]}},
+    {"name": "passar_arquivo_na_tv",
+     "description": "Procura um filme/vídeo/música/foto na pasta de arquivos da casa pelo nome e passa na TV (Chromecast).",
+     "input_schema": {"type": "object", "properties": {"dispositivo_id": {"type": "string"},
+                                                       "busca": {"type": "string", "description": "parte do nome do arquivo"}},
+                      "required": ["dispositivo_id", "busca"]}},
+    {"name": "falar_na_tv", "description": "Fala uma frase em voz alta pela caixa de som de uma TV.",
+     "input_schema": {"type": "object", "properties": {"dispositivo_id": {"type": "string"}, "texto": {"type": "string"}},
+                      "required": ["dispositivo_id", "texto"]}},
+]
 MAX_COMANDOS_POR_PEDIDO = 30
 MAX_ACOES_POR_PEDIDO = 12
 
@@ -2625,6 +2652,8 @@ def montar_sistema(dispositivos, cenas):
         "As pessoas escrevem rápido, com gíria, abreviação e erro de digitação (ex: 'aumenta o som da sala', "
         "'bota no youtube', 'desliga a tv do quarto'): entenda a intenção. 'Sala' e 'quarto' se referem "
         "à TV daquele cômodo. Se só existir uma TV, use ela.\n"
+        f"Agora é {DIAS_SEMANA_PT[datetime.now().weekday()]}, {datetime.now():%d/%m/%Y %H:%M} (horário de Brasília). "
+        "Lembretes: use criar_lembrete; 'me lembra' sem lugar = celular.\n"
         "Você também responde perguntas sobre a casa: use ver_casa (servidor, temperatura, internet, quem está "
         "em casa) e ver_aparelho (por dentro de uma TV ou celular). Fale como numa conversa, em frases curtas "
         "que soem bem lidas em voz alta: sem listas, sem markdown, números arredondados. Responda só com o que "
@@ -2726,11 +2755,43 @@ def executar_ferramenta(uso, dispositivos, acoes, contadores, usuario):
 
     if nome_ferramenta == "ver_casa":
         return json.dumps(resumo_para_ia(dispositivos), ensure_ascii=False), True
+    if nome_ferramenta == "criar_lembrete":
+        ok, r = criar_lembrete(entrada.get("texto", ""), entrada.get("quando", ""), entrada.get("onde", "celular"),
+                               entrada.get("repetir", ""), usuario)
+        if ok:
+            acoes.append({"ok": True, "descricao": "Lembrete criado: " + descrever_lembrete(r)})
+        return (("Criado: " + descrever_lembrete(r)) if ok else r), ok
+    if nome_ferramenta == "listar_lembretes":
+        itens = [l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict) and l.get("usuario") == usuario]
+        return ("\n".join(descrever_lembrete(l) for l in sorted(itens, key=lambda l: l["quando"])) or "Nenhum lembrete."), True
+    if nome_ferramenta == "apagar_lembrete":
+        with trava_arquivos:
+            lista = [l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict)]
+            nova = [l for l in lista if not (l.get("id") == entrada.get("id") and l.get("usuario") == usuario)]
+            salvar_json(ARQ_LEMBRETES, nova, carimbar=False)
+        return ("Apagado." if len(nova) < len(lista) else "Não achei esse lembrete."), len(nova) < len(lista)
 
     aparelho = next((d for d in dispositivos if d["id"] == entrada.get("dispositivo_id")), None)
     if aparelho is None:
         return "Aparelho não encontrado na lista.", False
 
+    if nome_ferramenta == "modo_cinema":
+        ok, msg = modo_cinema(aparelho["id"], usuario)
+        acoes.append({"ok": ok, "descricao": f"Modo cinema em {aparelho['nome']}"})
+        return msg, ok
+    if nome_ferramenta == "passar_arquivo_na_tv":
+        achados = [a for a in buscar_arquivos(entrada.get("busca", "")) if a["tipo"] in ("video", "audio", "foto")]
+        if not achados:
+            return "Não achei nenhum arquivo com esse nome na pasta da casa.", False
+        ok, erro = tocar_arquivo_na_tv(aparelho, achados[0]["caminho"])
+        acoes.append({"ok": ok, "descricao": f"Passando {achados[0]['nome']} na {aparelho['nome']}" + ("" if ok else f": {erro}")})
+        return (f"Passando {achados[0]['nome']}." if ok else erro), ok
+    if nome_ferramenta == "falar_na_tv":
+        ok = falar_na_tv(aparelho, entrada.get("texto", ""))
+        if not ok:
+            ok, erro, _ = mostrar_mensagem(aparelho, str(entrada.get("texto", ""))[:150])
+            return ("A TV ainda não tem a voz (reinstale o app de avisos); mostrei escrito." if ok else erro), ok
+        return "Falei na TV.", True
     if nome_ferramenta == "ver_aparelho":
         ok, saida, _ = adb_executar(aparelho, ["shell", COMANDO_RAIO_X], limite=20)
         if not ok:
@@ -6593,6 +6654,7 @@ def disparar_alarme(alarme):
         executar_passo({"tipo": "app", "dispositivo_id": tv["id"], "pacote": alarme["app"]}, aparelhos, "alarme", "alarme")
         time.sleep(4)
     mostrar_mensagem(tv, " ".join(partes))
+    falar_na_tv(tv, " ".join(partes).replace("°", " graus"))
     for nivel in range(2, alvo_volume + 1):  # aumenta devagar, pra acordar sem susto
         time.sleep(15)
         tocar_volume(tv, nivel)
@@ -6777,6 +6839,354 @@ def tocar_celular(id_disp):
     return jsonify({"ok": True, "som": bool(saida.strip())})
 
 
+# ---------- Lembretes, modo cinema e busca de filmes ----------
+ARQ_LEMBRETES = PASTA_DADOS / "lembretes.json"  # [{id, quando, texto, usuario, onde, repetir}]
+DIAS_SEMANA_PT = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
+EXT_VIDEO = {".mp4": "video/mp4", ".mkv": "video/x-matroska", ".webm": "video/webm", ".mov": "video/mp4", ".m4v": "video/mp4",
+             ".avi": "video/x-msvideo"}
+EXT_AUDIO = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".flac": "audio/flac", ".wav": "audio/wav"}
+EXT_FOTO = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
+serializador_arquivo_tv = URLSafeTimedSerializer(_segredo, salt="casa-arquivo-tv")
+PACOTES_FILME = ["org.jellyfin.androidtv", "org.jellyfin.mobile"]
+
+
+def criar_lembrete(texto, quando_txt, onde, repetir, usuario):
+    try:
+        quando = datetime.strptime(str(quando_txt).strip(), "%Y-%m-%d %H:%M")
+    except ValueError:
+        return False, "Data/hora inválida: use AAAA-MM-DD HH:MM."
+    if quando < datetime.now() - timedelta(minutes=1):
+        return False, "Esse horário já passou."
+    onde = str(onde or "celular")
+    if onde != "celular" and not achar_dispositivo(onde):
+        return False, "Aparelho não encontrado."
+    item = {"id": secrets.token_hex(3), "quando": quando.timestamp(), "texto": str(texto)[:200], "usuario": usuario,
+            "onde": onde, "repetir": "diario" if repetir == "diario" else ""}
+    with trava_arquivos:
+        lista = [l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict)]
+        lista.append(item)
+        salvar_json(ARQ_LEMBRETES, lista[-200:], carimbar=False)
+    registrar("lembrete", usuario, f"Lembrete para {quando:%d/%m %H:%M}: {item['texto'][:60]}", True)
+    return True, item
+
+
+def descrever_lembrete(l):
+    quando = datetime.fromtimestamp(l["quando"])
+    onde = "no celular" if l["onde"] == "celular" else "na " + ((achar_dispositivo(l["onde"]) or {}).get("nome") or "TV")
+    return f"[{l['id']}] {quando:%d/%m %H:%M}{' (todo dia)' if l.get('repetir') else ''} {onde}: {l['texto']}"
+
+
+def disparar_lembrete(l):
+    texto = "⏰ Lembrete: " + l["texto"]
+    if l["onde"] == "celular":
+        notificar(texto, "lembrete", l.get("usuario") or "admin", "")
+        return
+    tv = achar_dispositivo(l["onde"])
+    if tv:
+        ok, erro, _ = mostrar_mensagem(tv, texto)
+        falar_na_tv(tv, l["texto"])
+        if not ok:
+            notificar(texto + f" (não consegui mostrar na {tv['nome']}: {erro})", "lembrete", l.get("usuario") or "admin", "")
+
+
+VERSAO_APP_AVISOS = 2  # versão do tv-avisos.apk que vem junto com o site
+
+
+def atualizar_apps_das_tvs():
+    """Quando o site traz uma versão nova do app de avisos (ex: com voz), atualiza nas TVs que já têm o app."""
+    time.sleep(60)
+    if not ARQ_APK_AVISOS.is_file():
+        return
+    for tv in [d for d in listar_dispositivos_salvos() if d.get("tipo") == "tv"]:
+        try:
+            ok, saida, _ = adb_executar(tv, ["shell", f"dumpsys package {PACOTE_AVISOS_TV} | grep -m1 versionCode"], limite=15)
+            m = re.search(r"versionCode=(\d+)", saida or "")
+            if not ok or not m or int(m.group(1)) >= VERSAO_APP_AVISOS:
+                continue  # sem o app (não instala sozinho) ou já atualizado
+            ok, saida, _ = adb_executar(tv, ["install", "-r", str(ARQ_APK_AVISOS)], limite=120)
+            if ok and "Success" in (saida or ""):
+                adb_executar(tv, ["shell", f"am start -n {PACOTE_AVISOS_TV}/.Inicio --es token {token_avisos_tv()}"])
+                registrar("servidor", "servidor", f"Atualizou o app de avisos na {tv['nome']} (agora com voz)", True)
+            else:
+                notificar(f"Não consegui atualizar o app de avisos na {tv['nome']}. Se aparecer um aviso do Play Protect "
+                          "na TV, aceite e clique em Reinstalar no controle dela.", "falha", "admin", "dispositivos")
+        except Exception as erro:
+            print("Atualizar app da TV:", erro)
+
+
+def laco_lembretes():
+    while True:
+        time.sleep(15)
+        try:
+            agora = time.time()
+            with trava_arquivos:
+                lista = [l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict)]
+                vencidos = [l for l in lista if l.get("quando", 0) <= agora]
+                if not vencidos:
+                    continue
+                restantes = [l for l in lista if l.get("quando", 0) > agora]
+                for l in vencidos:
+                    if l.get("repetir") == "diario":
+                        prox = dict(l)
+                        while prox["quando"] <= agora:
+                            prox["quando"] += 86400
+                        restantes.append(prox)
+                salvar_json(ARQ_LEMBRETES, restantes, carimbar=False)
+            for l in vencidos:
+                if agora - l.get("quando", 0) < 6 * 3600:  # não dispara lembrete muito velho (servidor desligado)
+                    threading.Thread(target=disparar_lembrete, args=(l,), daemon=True).start()
+        except Exception as erro:
+            print("Lembrete:", erro)
+
+
+def falar_na_tv(aparelho, texto):
+    """Fala o texto pela caixa de som da TV (precisa do app de avisos com voz)."""
+    try:
+        corpo = json.dumps({"token": token_avisos_tv(), "falar": str(texto)[:300]}, ensure_ascii=True).encode()
+        pedido = urllib.request.Request(f"http://{aparelho['ip']}:7979/falar", data=corpo,
+                                        headers={"content-type": "application/json"})
+        with urllib.request.urlopen(pedido, timeout=4) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def modo_cinema(tv_id, usuario):
+    aparelhos = listar_dispositivos_salvos()
+    tv = next((d for d in aparelhos if d["id"] == tv_id), None)
+    if tv is None:
+        return False, "TV não encontrada"
+    for outra in [d for d in aparelhos if d.get("tipo") == "tv" and d["id"] != tv_id]:
+        threading.Thread(target=tocar_volume, args=(outra, 2), daemon=True).start()  # abaixa as outras TVs
+    ok, apps, _ = listar_apps(tv)
+    pacote = next((p for p in PACOTES_FILME if ok and p in {a["pacote"] for a in apps}), "")
+    mostrar_mensagem(tv, "🎬 Sessão de cinema começando! Pega a pipoca 🍿")
+    if pacote:
+        time.sleep(3)
+        executar_passo({"tipo": "app", "dispositivo_id": tv_id, "pacote": pacote}, aparelhos, "cinema", usuario)
+    registrar("cinema", usuario, f"Modo cinema na {tv['nome']}", True)
+    return True, "Modo cinema ligado" + (" e abri o Jellyfin." if pacote else ".")
+
+
+def buscar_arquivos(termo, limite=30):
+    termo_n = sem_acento(termo).strip()
+    palavras = [p for p in re.split(r"\W+", termo_n) if p]
+    if not palavras:
+        return []
+    base = PASTA_COMPARTILHADA.resolve()
+    achados = []
+    for raiz, pastas, arquivos in os.walk(base):
+        pastas[:] = [p for p in pastas if not p.startswith(".")]
+        for nome in arquivos:
+            n = sem_acento(nome)
+            if all(p in n for p in palavras):
+                caminho = Path(raiz) / nome
+                ext = caminho.suffix.lower()
+                tipo = "video" if ext in EXT_VIDEO else "audio" if ext in EXT_AUDIO else "foto" if ext in EXT_FOTO else "outro"
+                try:
+                    tamanho = caminho.stat().st_size
+                except OSError:
+                    continue
+                achados.append({"nome": nome, "caminho": relativo_a_base(caminho), "tipo": tipo, "tamanho": tamanho})
+                if len(achados) >= 200:
+                    break
+    ordem = {"video": 0, "audio": 1, "foto": 2, "outro": 3}
+    achados.sort(key=lambda a: (ordem[a["tipo"]], len(a["nome"])))
+    return achados[:limite]
+
+
+def tocar_arquivo_na_tv(tv, relativo):
+    caminho = caminho_seguro(relativo)
+    if caminho is None or not caminho.is_file():
+        return False, "Arquivo não encontrado"
+    ext = caminho.suffix.lower()
+    tipo = EXT_VIDEO.get(ext) or EXT_AUDIO.get(ext) or EXT_FOTO.get(ext)
+    if not tipo:
+        return False, "Esse tipo de arquivo não dá pra passar na TV."
+    url = f"http://{ip_da_rede()}:{PORTA}/arquivo-tv/" + serializador_arquivo_tv.dumps({"c": relativo})
+    return cast_midia(tv["ip"], url, tipo, caminho.stem)
+
+
+def cast_midia(ip, url, tipo, titulo):
+    """Manda um vídeo/música/foto pro Chromecast da TV e deixa tocando."""
+    contexto = ssl.create_default_context()
+    contexto.check_hostname = False
+    contexto.verify_mode = ssl.CERT_NONE
+    try:
+        s = contexto.wrap_socket(socket.create_connection((ip, 8009), timeout=4))
+    except OSError:
+        return False, "A TV não aceitou a transmissão (Chromecast desligado?)"
+    s.settimeout(8)
+
+    def mandar(destino, ns, carga):
+        s.sendall(_cast_pacote("sender-0", destino, ns, carga))
+    try:
+        mandar("receiver-0", NS_CONEXAO, {"type": "CONNECT"})
+        mandar("receiver-0", NS_RECEPTOR, {"type": "LAUNCH", "appId": APP_MIDIA_PADRAO, "requestId": 1})
+        transporte, fim = None, time.time() + 15
+        while not transporte and time.time() < fim:
+            ns, d = _cast_ler(s)
+            if ns == NS_BATIDA and d.get("type") == "PING":
+                mandar("receiver-0", NS_BATIDA, {"type": "PONG"})
+            for a in (d.get("status") or {}).get("applications") or []:
+                if a.get("appId") == APP_MIDIA_PADRAO and a.get("transportId"):
+                    transporte = a["transportId"]
+        if not transporte:
+            return False, "A TV não abriu o receptor de mídia"
+        mandar(transporte, NS_CONEXAO, {"type": "CONNECT"})
+        mandar(transporte, NS_MIDIA, {"type": "LOAD", "requestId": 2, "autoplay": True,
+                                      "media": {"contentId": url, "contentType": tipo, "streamType": "BUFFERED",
+                                                "metadata": {"metadataType": 0, "title": titulo}}})
+        time.sleep(2)
+        return True, ""
+    except (OSError, ValueError, struct.error) as erro:
+        return False, f"Falhou ao transmitir: {erro}"
+    finally:
+        try:
+            s.close()
+        except OSError:
+            pass
+
+
+@app.route("/arquivo-tv/<token>")
+def arquivo_para_tv(token):
+    """Link temporário (12 h) que a TV usa pra tocar um arquivo da pasta compartilhada."""
+    try:
+        relativo = serializador_arquivo_tv.loads(token, max_age=12 * 3600).get("c", "")
+    except (BadSignature, SignatureExpired):
+        return jsonify({"erro": "link expirado"}), 403
+    caminho = caminho_seguro(relativo)
+    if caminho is None or not caminho.is_file():
+        return jsonify({"erro": "arquivo não encontrado"}), 404
+    ext = caminho.suffix.lower()
+    tipo = EXT_VIDEO.get(ext) or EXT_AUDIO.get(ext) or EXT_FOTO.get(ext) or "application/octet-stream"
+    return send_file(caminho, mimetype=tipo, conditional=True)
+
+
+@app.route("/api/busca")
+@exige_login
+def rota_busca():
+    termo = str(request.args.get("q", ""))[:80]
+    return jsonify({"itens": buscar_arquivos(termo)})
+
+
+@app.route("/api/dispositivos/<id_disp>/passar-arquivo", methods=["POST"])
+@exige_login
+def rota_passar_arquivo(id_disp):
+    tv = achar_dispositivo(id_disp)
+    if tv is None:
+        return jsonify({"erro": "dispositivo não cadastrado"}), 404
+    relativo = str((request.get_json(silent=True) or {}).get("caminho", ""))
+    ok, erro = tocar_arquivo_na_tv(tv, relativo)
+    registrar("site", request.usuario, f"Passou {relativo[-60:]} na {tv['nome']}", ok, erro)
+    return (jsonify({"ok": True}) if ok else (jsonify({"erro": erro}), 502))
+
+
+@app.route("/api/dispositivos/<id_disp>/falar", methods=["POST"])
+@exige_login
+def rota_falar_na_tv(id_disp):
+    tv = achar_dispositivo(id_disp)
+    if tv is None:
+        return jsonify({"erro": "dispositivo não cadastrado"}), 404
+    texto = str((request.get_json(silent=True) or {}).get("texto", "")).strip()[:300]
+    if not texto:
+        return jsonify({"erro": "Escreva o que falar."}), 400
+    if not falar_na_tv(tv, texto):
+        return jsonify({"erro": "A TV ainda não tem a voz: reinstale o app de avisos nela (painel 📲 Avisos)."}), 409
+    registrar("site", request.usuario, f"Falou na {tv['nome']}: {texto[:60]}", True)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/dispositivos/<id_disp>/cinema", methods=["POST"])
+@exige_login
+def rota_cinema(id_disp):
+    ok, msg = modo_cinema(id_disp, request.usuario)
+    return jsonify({"ok": True, "mensagem": msg}) if ok else (jsonify({"erro": msg}), 404)
+
+
+@app.route("/api/lembretes", methods=["GET", "POST"])
+@exige_login
+def rota_lembretes():
+    if request.method == "POST":
+        d = request.get_json(silent=True) or {}
+        if d.get("acao") == "apagar":
+            with trava_arquivos:
+                lista = [l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict)
+                         and not (l.get("id") == d.get("id") and (l.get("usuario") == request.usuario or request.papel == "admin"))]
+                salvar_json(ARQ_LEMBRETES, lista, carimbar=False)
+        else:
+            ok, r = criar_lembrete(d.get("texto", ""), d.get("quando", ""), d.get("onde", "celular"), d.get("repetir", ""),
+                                   request.usuario)
+            if not ok:
+                return jsonify({"erro": r}), 400
+    itens = [l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict)
+             and (l.get("usuario") == request.usuario or request.papel == "admin")]
+    itens.sort(key=lambda l: l["quando"])
+    return jsonify({"itens": [dict(l, descricao=descrever_lembrete(l)) for l in itens]})
+
+
+# ---------- Controle remoto com botões no Telegram ----------
+BOTOES_CONTROLE = [
+    [("🔉", "VOLUME_DOWN"), ("🔇", "MUTE"), ("🔊", "VOLUME_UP")],
+    [("⬆️", "DPAD_UP")],
+    [("⬅️", "DPAD_LEFT"), ("OK", "DPAD_CENTER"), ("➡️", "DPAD_RIGHT")],
+    [("⬇️", "DPAD_DOWN")],
+    [("◀ Voltar", "BACK"), ("⌂ Início", "HOME"), ("⏯", "MEDIA_PLAY_PAUSE")],
+    [("☀️ Ligar", "WAKEUP"), ("⏻ Desligar", "SLEEP")],
+]
+
+
+def teclado_controle(id_disp):
+    return {"inline_keyboard": [[{"text": t, "callback_data": f"c:{id_disp}:{c}"} for t, c in linha]
+                                for linha in BOTOES_CONTROLE]}
+
+
+def telegram_controle(chat_id, texto):
+    controlaveis = [d for d in listar_dispositivos_salvos() if d.get("tipo") in ("tv", "celular")]
+    if not controlaveis:
+        return telegram_enviar(chat_id, "Nenhuma TV cadastrada.")
+    pedido = sem_acento(texto[9:])
+    escolhida = next((d for d in controlaveis if pedido and sem_acento(d["nome"]).find(pedido.strip()) >= 0), None)
+    if escolhida is None and len(controlaveis) == 1:
+        escolhida = controlaveis[0]
+    if escolhida is None:
+        telegram_api("sendMessage", {"chat_id": chat_id, "text": "Qual aparelho?", "reply_markup": {"inline_keyboard": [
+            [{"text": ("📺 " if d.get("tipo") == "tv" else "📱 ") + d["nome"], "callback_data": f"e:{d['id']}"}]
+            for d in controlaveis]}})
+        return
+    telegram_api("sendMessage", {"chat_id": chat_id, "text": f"🎮 Controle: {escolhida['nome']}",
+                                 "reply_markup": teclado_controle(escolhida["id"])})
+
+
+def telegram_botao(consulta, token):
+    chat_id = ((consulta.get("message") or {}).get("chat") or {}).get("id")
+    info = config_telegram()["chats"].get(str(chat_id))
+    resposta = ""
+    try:
+        if not info or info.get("usuario") not in ler_usuarios():
+            resposta = "Você não está ligado ao bot."
+        else:
+            partes = str(consulta.get("data", "")).split(":")
+            aparelhos = listar_dispositivos_salvos()
+            alvo = next((d for d in aparelhos if len(partes) > 1 and d["id"] == partes[1]), None)
+            if alvo is None:
+                resposta = "Aparelho não encontrado."
+            elif partes[0] == "e":
+                telegram_api("sendMessage", {"chat_id": chat_id, "text": f"🎮 Controle: {alvo['nome']}",
+                                             "reply_markup": teclado_controle(alvo["id"])}, token=token)
+            elif partes[0] == "c" and len(partes) == 3 and partes[2] in TECLAS:
+                passo = ({"tipo": "acordar", "dispositivo_id": alvo["id"]} if partes[2] == "WAKEUP" else
+                         {"tipo": "comando", "dispositivo_id": alvo["id"], "comando": partes[2], "repetir": 1})
+                ok, _d, erro, _c = executar_passo(passo, aparelhos, "telegram", info["usuario"])
+                resposta = "✓" if ok else ("Não deu: " + str(erro))[:190]
+    except Exception as erro:
+        resposta = f"Erro: {erro}"[:190]
+    try:
+        telegram_api("answerCallbackQuery", {"callback_query_id": consulta.get("id"), "text": resposta}, token=token)
+    except Exception:
+        pass
+
+
 # ---------- Bot do Telegram ----------
 # Você cria o bot no @BotFather, cola o token no site e manda /start CODIGO pro bot.
 # Depois é só escrever pra ele ("desliga a TV da sala") de qualquer lugar.
@@ -6859,7 +7269,9 @@ def responder_telegram(chat_id, texto, nome):
         registrar("telegram", usuario, f"Ligou o Telegram de {nome} ao bot", True)
         return (f"Pronto, {nome}! Agora você controla a casa por aqui (como {usuario}).\n"
                 "Exemplos: \"desliga a TV da sala\", \"aumenta o volume do quarto\", "
-                "\"avisa na TV da sala que o jantar está pronto\".\n/tvs mostra os aparelhos, /sair desliga você do bot.")
+                "\"avisa na TV da sala que o jantar está pronto\", \"me lembra às 20h do remédio\".\n"
+                "/controle abre o controle remoto com botões, /lembretes mostra seus lembretes, /tvs os aparelhos, "
+                "/sair desliga você do bot.")
     if not info:
         return "Ainda não te conheço. Abra o site do Casa Conectada > Bot do Telegram e mande aqui: /start CODIGO"
     usuario = info["usuario"]
@@ -6870,12 +7282,20 @@ def responder_telegram(chat_id, texto, nome):
         salvar_config_telegram(cfg)
         historico_telegram.pop(chat_id, None)
         return "Desliguei você do bot. Pra voltar, gere um código no site."
+    if t.startswith("/controle"):
+        telegram_controle(chat_id, t)
+        return ""
+    if t in ("/lembretes",):
+        itens = [l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict) and l.get("usuario") == usuario]
+        return "Seus lembretes:\n" + "\n".join(descrever_lembrete(l) for l in sorted(itens, key=lambda l: l["quando"])) \
+            if itens else "Você não tem lembretes. Ex: \"me lembra amanhã às 7 de levar o carregador\"."
     if t in ("/tvs", "/aparelhos"):
         linhas = [f"{ICONES_TEXTO.get(d.get('tipo'), '🔌')} {d['nome']}" for d in listar_dispositivos_salvos()]
         return "Aparelhos da casa:\n" + ("\n".join(linhas) or "(nenhum)")
     if t in ("/ajuda", "/help"):
-        return ("Escreva do seu jeito o que quer fazer, ex: \"desliga a TV da sala\", \"abre o YouTube no quarto\", "
-                "\"abaixa o som\". /tvs lista os aparelhos, /sair desliga você do bot.")
+        return ("Escreva ou mande áudio do seu jeito, ex: \"desliga a TV da sala\", \"abaixa o som\", "
+                "\"me lembra amanhã às 7 de levar o carregador\", \"passa o filme Vingadores na sala\".\n"
+                "/controle controle remoto com botões · /lembretes seus lembretes · /tvs aparelhos · /sair sair do bot.")
     if t.startswith("/"):
         return "Não conheço esse comando. Mande /ajuda."
     if not chat_liberado("telegram:" + usuario):
@@ -6988,9 +7408,12 @@ def laco_telegram():
                 deslocamento = 0
             estado_telegram.update(rodando=True, erro="")
             novidades = telegram_api("getUpdates", {"offset": deslocamento, "timeout": 50,
-                                                    "allowed_updates": ["message"]}, limite=65, token=token)
+                                                    "allowed_updates": ["message", "callback_query"]}, limite=65, token=token)
             for u in novidades or []:
                 deslocamento = max(deslocamento, u.get("update_id", 0) + 1)
+                if u.get("callback_query"):
+                    telegram_botao(u["callback_query"], token)
+                    continue
                 msg = u.get("message") or {}
                 texto = msg.get("text")
                 chat = msg.get("chat") or {}
@@ -7010,7 +7433,8 @@ def laco_telegram():
                     resposta = responder_telegram(chat["id"], texto, nome)
                 except Exception as erro:  # nunca derruba o laço
                     resposta = f"Deu um erro aqui: {erro}"
-                telegram_enviar(chat["id"], resposta)
+                if resposta:
+                    telegram_enviar(chat["id"], resposta)
         except urllib.error.HTTPError as erro:
             estado_telegram.update(rodando=False, erro=("Token recusado pelo Telegram. Confira e cole de novo."
                                                          if erro.code in (401, 404) else f"O Telegram respondeu {erro.code}."))
@@ -7154,6 +7578,8 @@ if __name__ == "__main__":
     threading.Thread(target=laco_telegram, daemon=True).start()
     threading.Thread(target=laco_uso_tv, daemon=True).start()
     threading.Thread(target=laco_alarmes, daemon=True).start()
+    threading.Thread(target=laco_lembretes, daemon=True).start()
+    threading.Thread(target=atualizar_apps_das_tvs, daemon=True).start()
     threading.Thread(target=laco_codigo_novo, daemon=True).start()
     if config_bloqueador()["ligado"]:
         threading.Thread(target=ligar_bloqueador, daemon=True).start()

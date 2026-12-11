@@ -3213,7 +3213,7 @@
       const temMSE = window.JMuxer && ms && ms.isTypeSupported && ms.isTypeSupported('video/mp4; codecs="avc1.42E01E"');
       pegar("mjpegJanelaTV").classList.add("escondido"); pegar("mjpegJanelaTV").removeAttribute("src");
       if (temMSE && !janelaTV.forcarCanvas) iniciarVideoJanelaTV();
-      else if (!janelaTV.semMjpeg) iniciarMjpegJanelaTV();  // iPhone: o servidor converte em imagens (funciona em tudo)
+      else if (!janelaTV.semMjpeg) iniciarJpegJanelaTV();  // iPhone: o servidor decodifica e manda a imagem mais nova
       else if (window.Worker && window.fetch) iniciarCanvasJanelaTV();
       else iniciarFotosJanelaTV("Este navegador não toca o vídeo ao vivo. Mostrando fotos.");
     }
@@ -3275,7 +3275,57 @@
         iniciarFotosJanelaTV("Sem vídeo (" + erro.message + "). Mostrando fotos.");
       }
     }
-    // iPhone: o servidor transforma o vídeo em imagens JPEG seguidas (MJPEG) e o navegador só mostra
+    // Celular (iPhone): o servidor decodifica o vídeo e o site só busca a imagem mais nova, sem parar
+    async function iniciarJpegJanelaTV() {
+      janelaTV.modo = "mjpeg";
+      janelaTV.sessao = "";
+      diag("modo imagens rápidas");
+      const v = pegar("videoJanelaTV"), foto = pegar("fotoJanelaTV"), img = pegar("mjpegJanelaTV");
+      v.classList.add("escondido"); foto.classList.add("escondido");
+      img.classList.remove("escondido");
+      estadoJanelaTV("conectando...");
+      let sessao = "", ligado = true;
+      janelaTV.parar = function () {
+        ligado = false;
+        if (sessao) fetch(enderecoServidor + "/api/tela-rapida/" + sessao + "/parar", { method: "POST", headers: { Authorization: "Bearer " + token } }).catch(function () {});
+        img.classList.add("escondido");
+      };
+      try {
+        const d = await postar("/api/dispositivos/" + encodeURIComponent(janelaTV.aparelho) + "/tela-rapida?qualidade=" + (janelaTV.qualidade === "alta" ? "normal" : "rapida"), {});
+        sessao = d.sessao;
+        let n = 0, quadros = 0, t0 = Date.now(), q0 = 0, velho = "";
+        while (ligado && janelaTV.aberta && janelaTV.modo === "mjpeg") {
+          const r = await fetch(enderecoServidor + "/api/tela-rapida/" + sessao + "/quadro?depois=" + n,
+            { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+          if (r.status === 204) continue;
+          if (!r.ok) { let e = {}; try { e = await r.json(); } catch (x) { /* */ } throw new Error(e.erro || "Erro " + r.status); }
+          n = Number(r.headers.get("X-Quadro")) || n + 1;
+          const url = URL.createObjectURL(await r.blob());
+          const nova = new Image();
+          nova.src = url;
+          try { await nova.decode(); } catch (x) { /* mostra assim mesmo */ }
+          img.src = url;
+          if (velho) URL.revokeObjectURL(velho);
+          velho = url;
+          quadros++;
+          if (!janelaTV.sessao) { janelaTV.sessao = sessao; diag("primeira imagem " + img.naturalWidth + "x" + img.naturalHeight); }
+          janelaTV.diag.quadros = quadros; janelaTV.diag.w = img.naturalWidth; janelaTV.diag.h = img.naturalHeight;
+          const agora = Date.now();
+          if (agora - t0 >= 1000) {
+            estadoJanelaTV("● ao vivo · " + Math.round((quadros - q0) * 1000 / (agora - t0)) + " qps · toque rápido");
+            q0 = quadros; t0 = agora;
+          }
+        }
+      } catch (erro) {
+        if (!janelaTV.aberta || !ligado) return;
+        diag("imagens rápidas falhou: " + erro.message);
+        if (/preparando/.test(erro.message)) estadoJanelaTV(erro.message);
+        janelaTV.semMjpeg = true;
+        setTimeout(function () { janelaTV.semMjpeg = false; }, 60000);
+        iniciarCanvasJanelaTV();
+      }
+    }
+    // (antigo) MJPEG numa <img> só: o Safari do iPhone não mostra, ficou de reserva
     async function iniciarMjpegJanelaTV() {
       janelaTV.modo = "mjpeg";
       janelaTV.sessao = "";
@@ -3426,6 +3476,12 @@
         if (janelaTV.aberta && janelaTV.modo === "canvas") { estadoJanelaTV("reconectando..."); setTimeout(function () { if (janelaTV.aberta) iniciarJanelaTV(); }, 800); }
       } catch (erro) {
         if (!janelaTV.aberta || erro.name === "AbortError") return;
+        if (janelaTV.diag && janelaTV.diag.quadros > 10) {  // já estava funcionando: só caiu a conexão, reconecta
+          diag("canvas caiu (" + erro.message + "), reconectando");
+          estadoJanelaTV("reconectando...");
+          setTimeout(function () { if (janelaTV.aberta) iniciarJanelaTV(); }, 800);
+          return;
+        }
         iniciarFotosJanelaTV("Sem vídeo (" + erro.message + "). Mostrando fotos.");
       }
     }
@@ -3469,7 +3525,7 @@
           try {
             const r = await fetch(enderecoServidor + "/api/controle-rapido/" + janelaTV.sessao, { method: "POST",
               headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ eventos: lote }) });
-            if (r.status === 410) janelaTV.sessao = "";
+            if (r.status === 410 && janelaTV.modo !== "mjpeg") janelaTV.sessao = "";
           } catch (e) { /* tenta o próximo */ }
         }
         janelaTV.enviando = false;

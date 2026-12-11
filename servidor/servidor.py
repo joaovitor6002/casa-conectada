@@ -1616,6 +1616,7 @@ def adb_executar(aparelho, argumentos, limite=8):
             if alvo not in conexoes:
                 ok, mensagem = conectar(alvo)
                 if not ok:
+                    reprocurar_em_fundo(aparelho)
                     return False, mensagem, 502
 
             comando = [ADB, "-s", alvo] + argumentos
@@ -1640,6 +1641,7 @@ def adb_executar(aparelho, argumentos, limite=8):
     except FileNotFoundError:
         return False, "adb não encontrado, confira o caminho", 500
     except subprocess.TimeoutExpired:
+        reprocurar_em_fundo(aparelho)
         return False, "O aparelho demorou para responder", 504
 
 
@@ -6923,6 +6925,165 @@ def diagnostico_tela():
     return jsonify({"ok": True})
 
 
+# ---------- Tela ao vivo "rápida" pro celular: o servidor decodifica e manda só a imagem mais nova ----------
+sessoes_jpeg = {}  # sessao -> {"quadro": bytes, "n": int, "visto": t, "erro": str, "parar": fn, "evento": Condition}
+
+
+def _rodar_sessao_jpeg(sessao, aparelho, tamanho, taxa, usuario):
+    estado = sessoes_jpeg[sessao]
+    exe = achar_ffmpeg()
+    if not exe:
+        threading.Thread(target=instalar_ffmpeg, daemon=True).start()
+        estado["erro"] = "O servidor ainda está preparando o conversor de vídeo (1 a 2 minutos). Tente de novo já já."
+        return
+    s, erro, _codigo = abrir_scrcpy(aparelho, tamanho, taxa, "i-frame-interval:int=1", True, sessao)
+    if s is None:
+        estado["erro"] = erro
+        return
+    registrar("site", usuario, f"Abriu a tela de {aparelho['nome']} em tempo real (modo celular)", True)
+    conv = subprocess.Popen([exe, "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay", "-threads", "1",
+                             "-probesize", "32", "-analyzeduration", "0", "-f", "h264", "-i", "pipe:0",
+                             "-fps_mode", "passthrough", "-q:v", "5", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            creationflags=SEM_JANELA, bufsize=0)
+    estado["parar"] = lambda: (conv.kill(), s["fechar"]())
+
+    def bombear():  # TV -> ffmpeg
+        try:
+            conv.stdin.write(s["primeiro"])
+            while sessao in sessoes_jpeg:
+                pedaco = s["sock"].recv(131072)
+                if not pedaco:
+                    break
+                conv.stdin.write(pedaco)
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                conv.stdin.close()
+            except OSError:
+                pass
+
+    def vigiar():  # ninguém pedindo imagem há 15 s: desliga (a pessoa fechou o site)
+        while sessao in sessoes_jpeg:
+            time.sleep(3)
+            if time.time() - estado["visto"] > 15:
+                parar_sessao_jpeg(sessao)
+    threading.Thread(target=bombear, daemon=True).start()
+    threading.Thread(target=vigiar, daemon=True).start()
+    buf = b""
+    try:
+        while sessao in sessoes_jpeg:
+            pedaco = os.read(conv.stdout.fileno(), 262144)
+            if not pedaco:
+                break
+            buf += pedaco
+            while True:
+                ini = buf.find(b"\xff\xd8")
+                fim = buf.find(b"\xff\xd9", ini + 2) if ini >= 0 else -1
+                if ini < 0 or fim < 0:
+                    break
+                with estado["evento"]:
+                    estado["quadro"] = buf[ini:fim + 2]
+                    estado["n"] += 1
+                    estado["evento"].notify_all()
+                buf = buf[fim + 2:]
+            if len(buf) > 4_000_000:
+                buf = b""
+    except OSError:
+        pass
+    if sessao in sessoes_jpeg and not estado["n"]:
+        try:
+            estado["erro"] = "O conversor de vídeo falhou: " + (conv.stderr.read() or b"").decode("utf-8", "replace").strip()[-200:]
+        except OSError:
+            estado["erro"] = "O conversor de vídeo falhou."
+    parar_sessao_jpeg(sessao, manter_erro=True)
+
+
+def parar_sessao_jpeg(sessao, manter_erro=False):
+    estado = sessoes_jpeg.get(sessao)
+    if not estado:
+        return
+    if not manter_erro or not estado.get("erro"):
+        sessoes_jpeg.pop(sessao, None)
+    else:
+        estado["fim"] = True
+    try:
+        if estado.get("parar"):
+            estado["parar"]()
+    except OSError:
+        pass
+    with estado["evento"]:
+        estado["evento"].notify_all()
+
+
+@app.route("/api/dispositivos/<id_disp>/tela-rapida", methods=["POST"])
+@exige_admin
+def iniciar_tela_rapida(id_disp):
+    aparelho = achar_dispositivo(id_disp)
+    if aparelho is None:
+        return jsonify({"erro": "dispositivo não cadastrado"}), 404
+    tamanho, taxa = QUALIDADES_VIDEO.get(request.args.get("qualidade", ""), QUALIDADES_VIDEO["rapida"])
+    tamanho = min(tamanho, 1280)
+    sessao = secrets.token_hex(8)
+    sessoes_jpeg[sessao] = {"quadro": b"", "n": 0, "visto": time.time(), "erro": "", "parar": None,
+                            "evento": threading.Condition(), "aparelho": id_disp}
+    threading.Thread(target=_rodar_sessao_jpeg, args=(sessao, aparelho, tamanho, taxa, request.usuario), daemon=True).start()
+    return jsonify({"sessao": sessao})
+
+
+@app.route("/api/tela-rapida/<sessao>/quadro")
+@exige_admin
+def quadro_tela_rapida(sessao):
+    """Devolve a imagem mais nova (espera até 3 s por uma mais nova que 'depois')."""
+    estado = sessoes_jpeg.get(sessao)
+    if estado is None:
+        return jsonify({"erro": "sessão encerrada"}), 410
+    estado["visto"] = time.time()
+    try:
+        depois = int(request.args.get("depois", 0))
+    except ValueError:
+        depois = 0
+    with estado["evento"]:
+        estado["evento"].wait_for(lambda: estado["n"] > depois or estado.get("erro") or estado.get("fim"), timeout=3)
+    if estado.get("erro"):
+        sessoes_jpeg.pop(sessao, None)
+        return jsonify({"erro": estado["erro"]}), 502
+    if not estado["quadro"]:
+        return ("", 204)
+    return app.response_class(estado["quadro"], mimetype="image/jpeg",
+                              headers={"Cache-Control": "no-store", "X-Quadro": str(estado["n"]),
+                                       "Access-Control-Expose-Headers": "X-Quadro"})
+
+
+@app.route("/api/tela-rapida/<sessao>/parar", methods=["POST"])
+@exige_admin
+def parar_tela_rapida(sessao):
+    parar_sessao_jpeg(sessao)
+    return jsonify({"ok": True})
+
+
+# ---------- Quando uma TV não responde, procura ela de novo na rede (o IP pode ter mudado) ----------
+reprocura = {"ultima": 0.0, "rodando": False}
+
+
+def reprocurar_em_fundo(aparelho):
+    if aparelho.get("tipo") != "tv" or reprocura["rodando"] or time.time() - reprocura["ultima"] < 180:
+        return
+    reprocura.update(rodando=True, ultima=time.time())
+
+    def rodar():
+        try:
+            _encontrados, atualizados, _sem_par = procurar_tvs()
+            for a in atualizados:
+                registrar("servidor", "servidor", f"IP atualizado: {a}", True)
+        except Exception as erro:
+            print("Procurar TVs:", erro)
+        finally:
+            reprocura["rodando"] = False
+    threading.Thread(target=rodar, daemon=True).start()
+
+
 @app.route("/api/controle-rapido/<sessao>", methods=["POST"])
 @exige_admin
 def controle_rapido(sessao):
@@ -7691,6 +7852,7 @@ def rota_atalho():
     if len(recentes) >= 15:
         return jsonify({"resposta": "Calma, muitos pedidos em um minuto."}), 429
     uso_atalho[usuario] = recentes + [agora]
+    registrar("siri", usuario, f"Atalho da Siri: {texto[:80] or '(vazio)'}", True)
     if not texto:
         return jsonify({"resposta": "Não ouvi o pedido. Tente de novo."})
     aparelhos = listar_dispositivos_salvos()

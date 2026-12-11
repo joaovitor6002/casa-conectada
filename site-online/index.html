@@ -409,7 +409,9 @@
     .janela-tv .jtv-topo strong { flex: 1; color: var(--destaque); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .janela-tv .jtv-topo button, .janela-tv .jtv-teclas button { padding: 8px 12px; font-size: 15px; }
     .janela-tv .jtv-topo select { width: auto; margin: 0; padding: 7px 8px; font-size: 14px; border-radius: 8px; }
-    .janela-tv video, .janela-tv img { touch-action: none; }
+    .janela-tv video, .janela-tv img, .janela-tv canvas { touch-action: none; }
+    .janela-tv canvas { width: 100%; height: 100%; max-height: 70vh; object-fit: contain; display: block; background: #000 !important; }
+    .janela-tv.cheia canvas { max-height: none; }
     .janela-tv .jtv-palco { position: relative; background: #000; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; touch-action: none; }
     .janela-tv video, .janela-tv img { width: 100%; height: 100%; max-height: 70vh; object-fit: contain; display: block; user-select: none; -webkit-user-drag: none; cursor: crosshair; }
     .janela-tv .jtv-estado { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 999px; pointer-events: none; }
@@ -3020,7 +3022,6 @@
       } catch (erro) { pegar("avisoParear").textContent = erro.message; }
     });
     // ---------- Janela da tela em tempo real (tipo AnyDesk: vídeo + toque direto) ----------
-    if (!window.MediaSource && window.ManagedMediaSource) window.MediaSource = window.ManagedMediaSource;  // iPhone (iOS 17.1+)
     const janelaTV = { aberta: false, aparelho: null, parar: null, muxer: null, modo: "", sessao: "", fila: [], enviando: false,
                        qualidade: (function () { try { return localStorage.getItem("qualidade_tela") || "normal"; } catch (e) { return "normal"; } })() };
     function estadoJanelaTV(t) { pegar("estadoJanelaTV").textContent = t; }
@@ -3051,9 +3052,12 @@
     function iniciarJanelaTV() {
       if (janelaTV.parar) { try { janelaTV.parar(); } catch (e) { /* */ } janelaTV.parar = null; }
       if (janelaTV.muxer) { try { janelaTV.muxer.destroy(); } catch (e) { /* */ } janelaTV.muxer = null; }
+      const c = pegar("canvasJanelaTV"); if (c) c.remove();
       const ms = window.MediaSource;
-      if (window.JMuxer && ms && ms.isTypeSupported && ms.isTypeSupported('video/mp4; codecs="avc1.42E01E"')) iniciarVideoJanelaTV();
-      else iniciarFotosJanelaTV("Este navegador não toca o vídeo ao vivo (no iPhone precisa do iOS 17.1 ou mais novo). Mostrando fotos.");
+      const temMSE = window.JMuxer && ms && ms.isTypeSupported && ms.isTypeSupported('video/mp4; codecs="avc1.42E01E"');
+      if (temMSE && !janelaTV.forcarCanvas) iniciarVideoJanelaTV();
+      else if (window.Worker && window.fetch) iniciarCanvasJanelaTV();  // iPhone e navegadores sem o player de vídeo ao vivo
+      else iniciarFotosJanelaTV("Este navegador não toca o vídeo ao vivo. Mostrando fotos.");
     }
     async function iniciarVideoJanelaTV() {
       janelaTV.modo = "video";
@@ -3097,6 +3101,9 @@
           }
         }, 200);
         v.play().catch(function () {});
+        setTimeout(function () {  // não apareceu imagem nenhuma: troca pro decodificador próprio
+          if (janelaTV.aberta && janelaTV.modo === "video" && !v.videoWidth) { janelaTV.forcarCanvas = true; iniciarJanelaTV(); }
+        }, 6000);
         for (;;) {
           const parte = await leitor.read();
           if (parte.done) break;
@@ -3106,6 +3113,91 @@
         }
         clearInterval(relogio);
         if (janelaTV.aberta && janelaTV.modo === "video") { estadoJanelaTV("reconectando..."); setTimeout(function () { if (janelaTV.aberta) iniciarJanelaTV(); }, 800); }
+      } catch (erro) {
+        if (!janelaTV.aberta || erro.name === "AbortError") return;
+        iniciarFotosJanelaTV("Sem vídeo (" + erro.message + "). Mostrando fotos.");
+      }
+    }
+    // Plano do iPhone: decodifica o vídeo aqui mesmo (Broadway) e desenha num canvas — sem depender do player do Safari
+    let broadwayCarregado = null;
+    function carregarBroadway() {
+      if (broadwayCarregado) return broadwayCarregado;
+      broadwayCarregado = new Promise(function (ok, falha) {
+        const arquivos = ["broadway/Decoder.js", "broadway/YUVCanvas.js", "broadway/Player.js"];
+        (function proximo(i) {
+          if (i >= arquivos.length) { ok(); return; }
+          const s = document.createElement("script");
+          s.src = arquivos[i];
+          s.onload = function () { proximo(i + 1); };
+          s.onerror = function () { broadwayCarregado = null; falha(new Error("não carregou o decodificador")); };
+          document.head.appendChild(s);
+        })(0);
+      });
+      return broadwayCarregado;
+    }
+    async function iniciarCanvasJanelaTV() {
+      janelaTV.modo = "canvas";
+      janelaTV.sessao = "";
+      const v = pegar("videoJanelaTV"), foto = pegar("fotoJanelaTV"), palco = pegar("palcoJanelaTV");
+      v.classList.add("escondido"); foto.classList.add("escondido");
+      estadoJanelaTV("conectando... (a primeira vez leva uns segundos)");
+      const controle = new AbortController();
+      let jogador = null;
+      janelaTV.parar = function () {
+        controle.abort();
+        if (jogador && jogador.worker) jogador.worker.terminate();
+        const c = pegar("canvasJanelaTV"); if (c) c.remove();
+      };
+      try {
+        await carregarBroadway();
+        jogador = new Player({ useWorker: true, workerFile: "broadway/Decoder.js", webgl: "auto", size: { width: 1280, height: 720 } });
+        const canvas = jogador.canvas;
+        canvas.id = "canvasJanelaTV";
+        palco.insertBefore(canvas, foto);
+        let pendentes = 0, quadros = 0, pulando = false;
+        jogador.onPictureDecoded = function () { pendentes = Math.max(0, pendentes - 1); quadros++; };
+        const qualidade = janelaTV.qualidade === "alta" ? "normal" : janelaTV.qualidade;  // o decodificador do celular é mais fraco
+        const r = await fetch(enderecoServidor + "/api/dispositivos/" + encodeURIComponent(janelaTV.aparelho) + "/video?perfil=baseline&qualidade=" + qualidade,
+          { headers: { Authorization: "Bearer " + token }, signal: controle.signal, cache: "no-store" });
+        if (!r.ok) { let e = {}; try { e = await r.json(); } catch (x) { /* */ } throw new Error(e.erro || "Erro " + r.status); }
+        janelaTV.sessao = r.headers.get("X-Sessao") || "";
+        const leitor = r.body.getReader();
+        let resto = new Uint8Array(0), recebeu = 0, t0 = Date.now(), q0 = 0;
+        const entregar = function (nal) {  // nal com o código de início (00 00 00 01)
+          let i = nal[2] === 1 ? 3 : 4;
+          const tipo = nal[i] & 31;
+          if (tipo === 5 || tipo === 7 || tipo === 8) pulando = false;
+          if (tipo === 1) {
+            if (pendentes > 6) pulando = true;  // o celular ficou pra trás: espera o próximo quadro completo
+            if (pulando) return;
+            pendentes++;
+          }
+          if (tipo === 5) pendentes++;
+          jogador.decode(nal);
+        };
+        for (;;) {
+          const parte = await leitor.read();
+          if (parte.done || !janelaTV.aberta || janelaTV.modo !== "canvas") break;
+          recebeu += parte.value.length;
+          const dados = new Uint8Array(resto.length + parte.value.length);
+          dados.set(resto); dados.set(parte.value, resto.length);
+          let inicio = -1, j = 0;
+          for (; j + 3 < dados.length; j++) {
+            if (dados[j] === 0 && dados[j + 1] === 0 && (dados[j + 2] === 1 || (dados[j + 2] === 0 && dados[j + 3] === 1))) {
+              if (inicio >= 0) entregar(dados.subarray(inicio, j));
+              inicio = j;
+              j += dados[j + 2] === 1 ? 2 : 3;
+            }
+          }
+          resto = inicio >= 0 ? dados.slice(inicio) : dados.slice(0);
+          const agora = Date.now();
+          if (agora - t0 >= 1000) {
+            estadoJanelaTV("● ao vivo · " + Math.round((quadros - q0) * 1000 / (agora - t0)) + " qps · " + Math.round(recebeu * 8 / 1000 / ((agora - t0) / 1000)) + " kbit/s"
+              + (janelaTV.sessao ? " · toque rápido" : ""));
+            q0 = quadros; recebeu = 0; t0 = agora;
+          }
+        }
+        if (janelaTV.aberta && janelaTV.modo === "canvas") { estadoJanelaTV("reconectando..."); setTimeout(function () { if (janelaTV.aberta) iniciarJanelaTV(); }, 800); }
       } catch (erro) {
         if (!janelaTV.aberta || erro.name === "AbortError") return;
         iniciarFotosJanelaTV("Sem vídeo (" + erro.message + "). Mostrando fotos.");
@@ -3217,9 +3309,11 @@
       const palco = pegar("palcoJanelaTV");
       let inicio = null, ultimoMove = 0, ultimoPonto = null;
       const posicao = function (p) {
-        const el = janelaTV.modo === "fotos" ? pegar("fotoJanelaTV") : pegar("videoJanelaTV");
+        const el = janelaTV.modo === "fotos" ? pegar("fotoJanelaTV") : (janelaTV.modo === "canvas" ? pegar("canvasJanelaTV") : pegar("videoJanelaTV"));
+        if (!el) return { fx: -1, fy: -1, px: p.clientX, py: p.clientY, vw: 0, vh: 0, x: 0, y: 0 };
         const r = el.getBoundingClientRect();
-        const lw = el.videoWidth || el.naturalWidth || r.width, lh = el.videoHeight || el.naturalHeight || r.height;
+        const lw = el.videoWidth || el.naturalWidth || (el.tagName === "CANVAS" ? el.width : 0) || r.width,
+              lh = el.videoHeight || el.naturalHeight || (el.tagName === "CANVAS" ? el.height : 0) || r.height;
         const esc = Math.min(r.width / lw, r.height / lh);  // object-fit: contain deixa faixa preta nos lados
         const w = lw * esc, h = lh * esc, x0 = r.left + (r.width - w) / 2, y0 = r.top + (r.height - h) / 2;
         const fx = (p.clientX - x0) / w, fy = (p.clientY - y0) / h;
@@ -3235,10 +3329,10 @@
         e.preventDefault();
         try { palco.setPointerCapture(e.pointerId); } catch (x) { /* */ }
         inicio = p; ultimoPonto = p;
-        if (janelaTV.sessao && janelaTV.modo === "video") controleRapido([evento("down", p)]);
+        if (janelaTV.sessao && janelaTV.modo !== "fotos") controleRapido([evento("down", p)]);
       });
       palco.addEventListener("pointermove", function (e) {
-        if (!inicio || !janelaTV.sessao || janelaTV.modo !== "video") return;
+        if (!inicio || !janelaTV.sessao || janelaTV.modo === "fotos") return;
         const agora = Date.now();
         if (agora - ultimoMove < 16) return;
         ultimoMove = agora;
@@ -3250,7 +3344,7 @@
         const fim = posicao(e), ini = inicio;
         inicio = null;
         if (navigator.vibrate) navigator.vibrate(8);
-        if (janelaTV.sessao && janelaTV.modo === "video") { controleRapido([evento("up", fim.vw ? fim : ultimoPonto)]); return; }
+        if (janelaTV.sessao && janelaTV.modo !== "fotos") { controleRapido([evento("up", fim.vw ? fim : ultimoPonto)]); return; }
         const lim = function (n) { return Math.max(0, Math.min(1, n)); };
         const arrastou = Math.hypot(fim.px - ini.px, fim.py - ini.py) > 20;
         const corpo = arrastou ? { tipo: "arrastar", x1: ini.fx, y1: ini.fy, x2: lim(fim.fx), y2: lim(fim.fy) } : { x: ini.fx, y: ini.fy };

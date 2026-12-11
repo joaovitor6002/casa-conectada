@@ -523,6 +523,16 @@ def _rota_arquivo_site(nome, tipo):
     )
 
 
+@app.route("/broadway/<nome>")
+def arquivo_broadway(nome):
+    """Decodificador de vídeo em JavaScript (Broadway, BSD): faz a tela ao vivo funcionar no iPhone."""
+    if nome not in ("Decoder.js", "YUVCanvas.js", "Player.js"):
+        return jsonify({"erro": "não encontrado"}), 404
+    resposta = send_from_directory(PASTA_SITE / "broadway", nome, mimetype="text/javascript")
+    resposta.headers["Cache-Control"] = "public, max-age=86400"
+    return resposta
+
+
 for _nome, _tipo in (
     ("manifest.webmanifest", "application/manifest+json"),
     ("icone-192.png", "image/png"),
@@ -6533,6 +6543,9 @@ def video_da_tela(id_disp):
     except ValueError:
         pass
     com_controle = request.args.get("controle", "1") != "0"
+    opcoes_codec = "i-frame-interval:int=2"
+    if request.args.get("perfil") == "baseline":  # o decodificador do iPhone (Broadway) só entende o perfil básico
+        opcoes_codec = "i-frame-interval:int=1,profile:int=1,level:int=2048"
     scid = f"{secrets.randbelow(0x7FFFFFFF):08x}"
     porta = _porta_livre()
     subprocess.run([ADB, "-s", alvo, "forward", f"tcp:{porta}", f"localabstract:scrcpy_{scid}"],
@@ -6542,7 +6555,7 @@ def video_da_tela(id_disp):
                              f"scid={scid} tunnel_forward=true audio=false control={'true' if com_controle else 'false'} "
                              f"cleanup=false raw_stream=true video_codec=h264 max_size={tamanho} video_bit_rate={taxa} "
                              f"max_fps=60 stay_awake=false clipboard_autosync=false log_level=warn "
-                             f"video_codec_options=i-frame-interval:int=2"],
+                             f"video_codec_options={opcoes_codec}"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=SEM_JANELA)
 
     def limpar():

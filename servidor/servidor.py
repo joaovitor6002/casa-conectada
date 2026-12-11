@@ -2399,6 +2399,31 @@ FERRAMENTAS = [
         },
     },
 ]
+FERRAMENTAS += [
+    {
+        "name": "ver_casa",
+        "description": (
+            "Mostra como está a casa agora: o servidor (CPU, memória, temperaturas, disco, bateria, há quanto "
+            "tempo está ligado), a internet (última velocidade, quedas hoje, se está fora), quem está em casa e "
+            "quais aparelhos estão respondendo na rede. Use para perguntas como 'o servidor está quente?', "
+            "'a internet caiu?', 'quem está em casa?'."
+        ),
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "ver_aparelho",
+        "description": (
+            "Olha por dentro de uma TV ou celular Android (pelo ADB): se a tela está ligada, qual app está aberto, "
+            "temperaturas dos sensores, bateria, memória, espaço livre e há quanto tempo está ligado. "
+            "Use para 'a TV está esquentando?', 'o que está passando na sala?', 'quanto espaço tem na TV?'."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {"dispositivo_id": {"type": "string"}},
+            "required": ["dispositivo_id"],
+        },
+    },
+]
 MAX_COMANDOS_POR_PEDIDO = 30
 MAX_ACOES_POR_PEDIDO = 12
 
@@ -2461,9 +2486,10 @@ def chamar_gemini(conteudos, sistema):
             "systemInstruction": {"parts": [{"text": sistema}]},
             "contents": conteudos,
             "tools": [{"functionDeclarations": [
-                {"name": f["name"], "description": f["description"], "parameters": _esquema_gemini(f["input_schema"])}
+                dict({"name": f["name"], "description": f["description"]},
+                     **({"parameters": _esquema_gemini(f["input_schema"])} if f["input_schema"].get("properties") else {}))
                 for f in FERRAMENTAS]}],
-            "generationConfig": {"maxOutputTokens": 2048},
+            "generationConfig": {"maxOutputTokens": 2048, "thinkingConfig": {"thinkingLevel": "low"}},
         }
     ).encode("utf-8")
     ultimo_erro = ErroIA("Não consegui falar com o Gemini.")
@@ -2485,6 +2511,38 @@ def chamar_gemini(conteudos, sistema):
                 ultimo_erro = ErroIA(f"O Gemini respondeu com erro {erro.code}.")
         except (urllib.error.URLError, TimeoutError, OSError):
             ultimo_erro = ErroIA("Não consegui falar com o Gemini. O PC está com internet?")
+    raise ultimo_erro
+
+
+def transcrever_audio(dados, tipo="audio/ogg"):
+    """Transforma um áudio em texto com o Gemini (o Claude da API não ouve áudio)."""
+    if not ler_chave_gemini():
+        raise ErroIA("Pra entender áudio precisa da chave do Gemini (chave_gemini.txt).")
+    corpo = json.dumps({
+        "contents": [{"role": "user", "parts": [
+            {"inline_data": {"mime_type": tipo, "data": base64.b64encode(dados).decode("ascii")}},
+            {"text": "Transcreva exatamente o que a pessoa fala neste áudio, em português do Brasil. "
+                     "Responda só com a transcrição, sem comentários. Se não tiver fala nenhuma, responda só: -"},
+        ]}],
+        "generationConfig": {"maxOutputTokens": 1024, "thinkingConfig": {"thinkingLevel": "minimal"}},
+    }).encode("utf-8")
+    ultimo_erro = ErroIA("Não consegui entender o áudio.")
+    for modelo in MODELOS_GEMINI:
+        pedido = urllib.request.Request(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent",
+            data=corpo, headers={"content-type": "application/json", "x-goog-api-key": ler_chave_gemini()})
+        try:
+            with urllib.request.urlopen(pedido, timeout=40) as resposta:
+                r = json.load(resposta)
+            partes = ((r.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+            texto = "".join(p.get("text", "") for p in partes if not p.get("thought")).strip()
+            return "" if texto.strip(" .-\"'").lower() in ("", "vazio") else texto
+        except urllib.error.HTTPError as erro:
+            if erro.code in (401, 403):
+                raise ErroIA("A chave do Gemini foi recusada.")
+            ultimo_erro = ErroIA(f"O Gemini respondeu com erro {erro.code} ao ouvir o áudio.")
+        except (urllib.error.URLError, TimeoutError, OSError):
+            ultimo_erro = ErroIA("Não consegui falar com o Gemini.")
     raise ultimo_erro
 
 
@@ -2567,6 +2625,11 @@ def montar_sistema(dispositivos, cenas):
         "As pessoas escrevem rápido, com gíria, abreviação e erro de digitação (ex: 'aumenta o som da sala', "
         "'bota no youtube', 'desliga a tv do quarto'): entenda a intenção. 'Sala' e 'quarto' se referem "
         "à TV daquele cômodo. Se só existir uma TV, use ela.\n"
+        "Você também responde perguntas sobre a casa: use ver_casa (servidor, temperatura, internet, quem está "
+        "em casa) e ver_aparelho (por dentro de uma TV ou celular). Fale como numa conversa, em frases curtas "
+        "que soem bem lidas em voz alta: sem listas, sem markdown, números arredondados. Responda só com o que "
+        "as ferramentas mostrarem: se um dado não apareceu na leitura (ex: temperatura), diga que não deu pra ler, "
+        "nunca invente nem diga que está normal.\n"
         "Para desligar uma TV use a tecla SLEEP e para ligar use WAKEUP (não use POWER, que só alterna). "
         "Se uma ação falhar, não diga que fez: diga que falhou e o motivo, em uma frase.\n"
         "Para abrir um app, chame listar_apps antes e use o pacote que aparecer. "
@@ -2575,6 +2638,61 @@ def montar_sistema(dispositivos, cenas):
         "de um aparelho possível e não der para saber qual, pergunte. Depois de agir, diga "
         "em uma frase o que foi feito."
     )
+
+
+COMANDO_RAIO_X = (
+    "echo '# tela'; dumpsys power | grep -m1 -E 'mWakefulness=|Display Power: state='; "
+    "echo '# app aberto'; dumpsys activity activities | grep -m1 -E 'mResumedActivity|topResumedActivity'; "
+    "echo '# temperaturas'; for z in /sys/class/thermal/thermal_zone*; do "
+    "echo \"$(cat $z/type 2>/dev/null) $(cat $z/temp 2>/dev/null)\"; done | head -10; "
+    "echo '# bateria'; dumpsys battery | grep -E '  level|  temperature|  status'; "
+    "echo '# memoria'; grep -E 'MemTotal|MemAvailable' /proc/meminfo; "
+    "echo '# espaco'; df -h /data | tail -1; echo '# ligado ha'; uptime"
+)
+
+
+def resumo_para_ia(dispositivos):
+    """Tudo que a IA precisa pra responder 'como está a casa'."""
+    dados = {"agora": datetime.now().strftime("%d/%m/%Y %H:%M")}
+    try:
+        pc = info_deste_pc()
+        dados["servidor"] = {k: pc.get(k) for k in ("nome", "sistema", "versao", "cpu_pct", "memoria_pct",
+                                                     "memoria_total_gb", "temperaturas", "disco_livre_gb",
+                                                     "disco_total_gb", "bateria", "carregando", "ligado_ha_min")}
+        if pc.get("temperaturas") is None:
+            dados["servidor"]["temperaturas"] = "o Windows não informou a temperatura (pode precisar abrir como administrador)"
+    except Exception as erro:  # nunca derruba a conversa
+        dados["servidor"] = f"não consegui ler: {erro}"
+    try:
+        testes = [i for i in ler_json(ARQ_INTERNET, []) if isinstance(i, dict)]
+        ultimo = max(testes, key=lambda i: i.get("t", 0)) if testes else None
+        hoje = datetime.now().date()
+        quedas = [q for q in ler_json(ARQ_QUEDAS, []) if isinstance(q, dict)
+                  and datetime.fromtimestamp(q.get("de", 0)).date() == hoje]
+        dados["internet"] = {
+            "fora_agora": bool(estado_conexao["offline_desde"]),
+            "quedas_hoje": len(quedas),
+            "ultimo_teste": ({"baixa_mbps": ultimo.get("baixa"), "sobe_mbps": ultimo.get("sobe"),
+                              "ping_ms": ultimo.get("ping"),
+                              "quando": datetime.fromtimestamp(ultimo.get("t", 0)).strftime("%d/%m %H:%M")}
+                             if ultimo else None),
+        }
+    except Exception as erro:
+        dados["internet"] = f"não consegui ler: {erro}"
+    try:
+        if ler_json(ARQ_PRESENCA, []):
+            dados["pessoas"] = {nome: ("em casa" if p.get("em_casa") else "fora")
+                                for nome, p in pessoas_em_casa().items()}
+    except Exception:
+        pass
+    try:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            respondendo = list(pool.map(aparelho_respondendo, dispositivos))
+        dados["aparelhos"] = [{"nome": d["nome"], "tipo": d.get("tipo"), "respondendo": r}
+                              for d, r in zip(dispositivos, respondendo)]
+    except Exception:
+        pass
+    return dados
 
 
 def executar_ferramenta(uso, dispositivos, acoes, contadores, usuario):
@@ -2597,9 +2715,19 @@ def executar_ferramenta(uso, dispositivos, acoes, contadores, usuario):
         acoes.append({"ok": True, "descricao": f"Cena \"{cena['nome']}\" iniciada"})
         return f"Cena \"{cena['nome']}\" iniciada em segundo plano.", True
 
+    if nome_ferramenta == "ver_casa":
+        return json.dumps(resumo_para_ia(dispositivos), ensure_ascii=False), True
+
     aparelho = next((d for d in dispositivos if d["id"] == entrada.get("dispositivo_id")), None)
     if aparelho is None:
         return "Aparelho não encontrado na lista.", False
+
+    if nome_ferramenta == "ver_aparelho":
+        ok, saida, _ = adb_executar(aparelho, ["shell", COMANDO_RAIO_X], limite=20)
+        if not ok:
+            return f"O aparelho não respondeu: {saida}", False
+        return ("Leitura do aparelho (temperaturas de /sys vêm em milésimos de grau: 45000 = 45 °C; "
+                "a da bateria em décimos: 310 = 31 °C):\n" + saida[-2500:]), True
 
     if nome_ferramenta == "listar_apps":
         ok, resultado, _ = listar_apps(aparelho)
@@ -3503,6 +3631,44 @@ def info_celular(id_disp):
         linhas.append("")
     info.update(fabricante=linhas[0][:30], modelo=linhas[1][:40], android=linhas[2][:10])
     return jsonify(info)
+
+
+@app.route("/api/dispositivos/<id_disp>/parear-adb", methods=["POST"])
+@exige_admin
+def parear_celular(id_disp):
+    """Liga o controle de um celular Android 11+ pela 'Depuração por Wi-Fi' (a pessoa faz o pareamento no celular dela)."""
+    aparelho = achar_dispositivo(id_disp)
+    if aparelho is None:
+        return jsonify({"erro": "dispositivo não cadastrado"}), 404
+    d = request.get_json(silent=True) or {}
+    porta_par, porta_con, codigo = str(d.get("porta_pareamento", "")).strip(), str(d.get("porta_conexao", "")).strip(), \
+        str(d.get("codigo", "")).strip()
+    if not (porta_par.isdigit() and porta_con.isdigit() and re.fullmatch(r"\d{6}", codigo)):
+        return jsonify({"erro": "Preencha as duas portas e o código de 6 números que aparecem no celular."}), 400
+    ip = aparelho["ip"]
+
+    def rodar(args, limite=20):
+        r = subprocess.run([ADB] + args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=limite, creationflags=SEM_JANELA)
+        return (r.stdout + r.stderr).strip()
+    try:
+        saida = rodar(["pair", f"{ip}:{porta_par}", codigo])
+        if "success" not in saida.lower():
+            return jsonify({"erro": "O pareamento não deu certo: " + (saida[-160:] or "sem resposta") +
+                            ". Confira se o código ainda está aparecendo no celular."}), 502
+        saida = rodar(["connect", f"{ip}:{porta_con}"])
+        if "connected to" not in saida.lower():
+            return jsonify({"erro": "Pareou, mas não conectou: " + saida[-160:]}), 502
+        rodar(["-s", f"{ip}:{porta_con}", "tcpip", "5555"])  # deixa na porta de sempre (até o celular reiniciar)
+        time.sleep(2.5)
+        conexoes.discard(ip + ":5555")
+        ok, msg = conectar(ip + ":5555")
+    except subprocess.TimeoutExpired:
+        return jsonify({"erro": "O celular demorou demais pra responder."}), 504
+    registrar("site", request.usuario, f"Ligou o controle do celular {aparelho['nome']} (depuração por Wi-Fi)", ok)
+    if not ok:
+        return jsonify({"erro": "Pareou, mas a porta 5555 não abriu: " + msg}), 502
+    return jsonify({"ok": True})
 
 
 @app.route("/api/dispositivos/<id_disp>/tela")
@@ -6524,6 +6690,30 @@ def laco_codigo_novo():
         return
 
 
+def telegram_ouvir(chat_id, audio, token):
+    """Baixa o áudio que mandaram no Telegram e transcreve. Devolve o texto (ou "" se não deu)."""
+    try:
+        if int(audio.get("file_size") or 0) > 15 * 1024 * 1024 or int(audio.get("duration") or 0) > 300:
+            telegram_enviar(chat_id, "Áudio muito grande. Mande até 5 minutos.")
+            return ""
+        telegram_api("sendChatAction", {"chat_id": chat_id, "action": "typing"}, token=token)
+        info = telegram_api("getFile", {"file_id": audio["file_id"]}, token=token)
+        with urllib.request.urlopen(f"https://api.telegram.org/file/bot{token}/{info['file_path']}", timeout=60) as r:
+            dados = r.read(16 * 1024 * 1024)
+        texto = transcrever_audio(dados, audio.get("mime_type") or "audio/ogg")
+    except ErroIA as erro:
+        telegram_enviar(chat_id, str(erro))
+        return ""
+    except Exception as erro:  # nunca derruba o laço
+        telegram_enviar(chat_id, f"Não consegui ouvir o áudio ({erro.__class__.__name__}).")
+        return ""
+    if not texto:
+        telegram_enviar(chat_id, "Não entendi nada no áudio. Tenta de novo?")
+        return ""
+    telegram_enviar(chat_id, f"🎤 Você disse: \"{texto}\"")
+    return texto
+
+
 def laco_telegram():
     """Fica perguntando ao Telegram se chegou mensagem (long polling). Não precisa abrir porta no roteador."""
     deslocamento = 0
@@ -6549,7 +6739,12 @@ def laco_telegram():
                 msg = u.get("message") or {}
                 texto = msg.get("text")
                 chat = msg.get("chat") or {}
-                if not texto or chat.get("type") != "private":
+                if chat.get("type") != "private":
+                    continue
+                audio = msg.get("voice") or msg.get("audio")
+                if not texto and audio and str(chat.get("id")) in config_telegram()["chats"]:
+                    texto = telegram_ouvir(chat["id"], audio, token)
+                if not texto:
                     continue
                 nome = (msg.get("from") or {}).get("first_name") or "você"
                 try:

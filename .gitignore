@@ -41,3 +41,4 @@ cloudflared.exe
 lista_anuncios.txt
 *.jks
 tv-app/out/
+scrcpy/

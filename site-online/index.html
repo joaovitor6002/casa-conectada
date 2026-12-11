@@ -593,7 +593,11 @@
           <div class="painel so-admin">
             <h3>🖥️ Ver e mexer na tela</h3>
             <p class="detalhe" style="margin-bottom:10px">Mostra a tela aqui quase ao vivo (1 a 3 imagens por segundo). Clique na imagem pra tocar, arraste pra rolar e use os botões ou o teclado pra navegar. Vídeo protegido (Netflix, Prime) aparece preto.</p>
-            <button id="btnTelaViva">▶ Ver a tela ao vivo</button>
+            <div class="linha-botoes">
+              <button id="btnTelaViva">▶ Ver a tela ao vivo</button>
+              <button id="btnEspelhar" class="cinza">🪟 Tempo real (janela neste PC)</button>
+            </div>
+            <p class="detalhe" id="avisoEspelhar" style="margin-top:6px"></p>
             <div class="tela-viva escondido" id="caixaTelaViva">
               <img id="imgTelaViva" alt="Tela do aparelho">
               <span class="info-viva" id="infoTelaViva">conectando...</span>
@@ -2774,6 +2778,14 @@
       pegar("btnTelaViva").textContent = "▶ Ver a tela ao vivo";
       pegar("caixaTelaViva").classList.add("escondido");
     }
+    pegar("btnEspelhar").addEventListener("click", async function () {
+      if (!atual) return;
+      pegar("avisoEspelhar").textContent = "Abrindo a janela...";
+      try {
+        await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/espelhar", {});
+        pegar("avisoEspelhar").textContent = "Abriu uma janela com a tela em tempo real no computador do servidor. Dá pra usar mouse e teclado nela.";
+      } catch (erro) { pegar("avisoEspelhar").textContent = erro.message; }
+    });
     pegar("btnTelaViva").addEventListener("click", function () {
       if (telaViva.ligada) { pararTelaViva(); return; }
       if (!atual) return;

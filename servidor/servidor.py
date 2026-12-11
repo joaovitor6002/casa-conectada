@@ -3419,10 +3419,19 @@ def tela_do_aparelho(id_disp):
                 return jsonify({"erro": "O aparelho não respondeu"}), 502
             r = subprocess.run([ADB, "-s", alvo, "exec-out", "screencap", "-p"], timeout=15,
                                capture_output=True, creationflags=SEM_JANELA)
+            if r.returncode != 0 or not r.stdout.startswith(b"\x89PNG"):
+                # algumas TVs não mandam o print direto: salva num arquivo na TV e lê depois
+                primeiro_erro = (r.stderr or r.stdout[:300]).decode("utf-8", "replace").strip()
+                subprocess.run([ADB, "-s", alvo, "shell", "screencap -p /data/local/tmp/casa_tela.png"], timeout=15,
+                               capture_output=True, creationflags=SEM_JANELA)
+                r = subprocess.run([ADB, "-s", alvo, "exec-out", "cat /data/local/tmp/casa_tela.png"], timeout=15,
+                                   capture_output=True, creationflags=SEM_JANELA)
+                if not r.stdout.startswith(b"\x89PNG"):
+                    print("Print da tela falhou:", primeiro_erro, (r.stderr or r.stdout[:300]).decode("utf-8", "replace"))
+                    detalhe = primeiro_erro.splitlines()[0][:150] if primeiro_erro else "sem resposta"
+                    return jsonify({"erro": f"Essa TV não deixou tirar o print ({detalhe})."}), 502
     except (OSError, subprocess.TimeoutExpired):
         return jsonify({"erro": "O aparelho demorou para responder"}), 504
-    if r.returncode != 0 or not r.stdout.startswith(b"\x89PNG"):
-        return jsonify({"erro": "Não consegui tirar o print (a tela está ligada?)"}), 502
     ao_vivo = request.args.get("ao_vivo") == "1"
     if not ao_vivo or aparelho["id"] not in tela_vista_em:
         registrar("site", request.usuario, f"Viu a tela de {aparelho['nome']}" + (" (ao vivo)" if ao_vivo else ""), True)
@@ -3444,6 +3453,38 @@ def tela_do_aparelho(id_disp):
 
 tela_vista_em = {}
 tamanhos_tela = {}
+
+
+def achar_scrcpy():
+    for p in (PASTA_DADOS / "scrcpy" / "scrcpy.exe", PASTA_DADOS / "scrcpy" / "scrcpy"):
+        if p.is_file():
+            return str(p)
+    return shutil.which("scrcpy") or ""
+
+
+@app.route("/api/dispositivos/<id_disp>/espelhar", methods=["POST"])
+@exige_admin
+def espelhar_tela(id_disp):
+    """Abre a tela da TV/celular em tempo real (scrcpy) numa janela NESTE computador (o servidor)."""
+    aparelho = achar_dispositivo(id_disp)
+    if aparelho is None:
+        return jsonify({"erro": "dispositivo não cadastrado"}), 404
+    if request.remote_addr not in ("127.0.0.1", "::1") or "Cf-Connecting-Ip" in request.headers:
+        return jsonify({"erro": "Isso abre uma janela no computador do servidor. Use o site aberto nele mesmo (localhost)."}), 400
+    exe = achar_scrcpy()
+    if not exe:
+        return jsonify({"erro": f"Falta o scrcpy: coloque a pasta dele em {PASTA_DADOS / 'scrcpy'}."}), 400
+    ambiente = dict(os.environ, ADB=ADB)  # usa o mesmo adb do site (dois adb diferentes brigam)
+    comando = [exe, "-s", aparelho["ip"] + ":5555", "--window-title", f"Casa Conectada - {aparelho['nome']}",
+               "--max-size", "1280", "--video-bit-rate", "6M", "--no-audio", "--stay-awake"]
+    try:
+        registro = open(PASTA_DADOS / "scrcpy.log", "a", encoding="utf-8", errors="replace")
+        subprocess.Popen(comando, env=ambiente, cwd=str(Path(exe).parent), stdout=registro, stderr=subprocess.STDOUT,
+                         creationflags=SEM_JANELA)
+    except OSError as erro:
+        return jsonify({"erro": f"Não consegui abrir o scrcpy: {erro}"}), 500
+    registrar("site", request.usuario, f"Abriu a tela de {aparelho['nome']} em tempo real", True)
+    return jsonify({"ok": True})
 
 
 @app.route("/api/dispositivos/<id_disp>/toque", methods=["POST"])

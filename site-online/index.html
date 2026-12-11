@@ -447,6 +447,18 @@
       .painel { padding: 18px; margin-bottom: 20px; }
       .titulo-secao { margin-bottom: 20px; }
     }
+
+    /* ===== Ícones desenhados e visual mais sóbrio ===== */
+    .icn { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.15em; }
+    .menu .aba .ico { display: inline-flex; align-items: center; justify-content: center; font-size: 20px; }
+    .tile .ico { display: inline-flex; font-size: 26px; color: var(--destaque); margin-bottom: 4px; }
+    .banner .icn { font-size: 54px; stroke-width: 1.4; color: rgba(255, 255, 255, 0.92); }
+    .banner.miniatura .icn { display: none; }
+    .acoes-rapidas button .icn { font-size: 20px; }
+    .painel h3 { font-weight: 650; }
+    .sino .icn { font-size: 20px; }
+    .ico-ia { display: inline-flex; color: var(--destaque); font-size: 20px; }
+    #btnMicCasa .icn, #btnMic .icn { font-size: 18px; }
   </style>
 </head>
 <body>
@@ -472,7 +484,7 @@
     <input id="cadSenha" type="password" placeholder="Senha (mínimo 8)" autocomplete="new-password">
     <input id="cadSenha2" type="password" placeholder="Repita a senha" autocomplete="new-password">
     <button id="btnCadEnviar">Criar conta</button>
-    <button id="btnCadVoltar" class="link">← Voltar para o login</button>
+    <button id="btnCadVoltar" class="link">Voltar para o login</button>
     <p id="erroCadastro" style="margin-top:12px"></p>
   </div>
 
@@ -491,7 +503,7 @@
       <button id="btnEsqTrocar">Trocar senha</button>
       <button id="btnEsqReenviar" class="link">Mandar outro código</button>
     </div>
-    <button id="btnEsqVoltar" class="link">← Voltar para o login</button>
+    <button id="btnEsqVoltar" class="link">Voltar para o login</button>
     <p id="erroEsqueci" style="margin-top:12px"></p>
   </div>
 
@@ -518,8 +530,8 @@
     <div class="topo-visor">
       <span id="visorNome"></span>
       <div class="linha-botoes">
-        <button id="visorBaixar" class="cinza">⬇ Baixar</button>
-        <button id="visorFechar" class="cinza">✕ Fechar</button>
+        <button id="visorBaixar" class="cinza">Baixar</button>
+        <button id="visorFechar" class="cinza">Fechar</button>
       </div>
     </div>
     <button class="seta esq" id="visorAnterior">‹</button>
@@ -538,7 +550,7 @@
     <div class="barra">
       <h1><img src="/icone-192.png" alt="" class="logo-topo">Casa Conectada</h1>
       <div class="direita">
-        <button class="sino" id="btnSino" title="Notificações">🔔<span class="contador escondido" id="contadorSino">0</span></button>
+        <button class="sino" id="btnSino" title="Notificações"><i data-icone="sino"></i><span class="contador escondido" id="contadorSino">0</span></button>
         <span class="pilula" id="pilulaTopo"><span class="ponto"></span><span class="texto">Verificando...</span></span>
         <span class="quem" id="quemTopo" title="Minha conta"><span class="avatar" id="avatar">A</span><span id="nomeUsuario">admin</span></span>
       </div>
@@ -547,10 +559,10 @@
     <div class="pagina">
 
       <nav class="menu">
-        <button class="aba ativa" data-aba="dispositivos"><span class="ico">🏠</span>Início</button>
-        <button class="aba" data-aba="cenas"><span class="ico">✨</span>Cenas</button>
-        <button class="aba" data-aba="arquivos"><span class="ico">📁</span>Arquivos</button>
-        <button class="aba" data-aba="mais"><span class="ico">☰</span>Mais</button>
+        <button class="aba ativa" data-aba="dispositivos"><span class="ico"><i data-icone="casa"></i></span>Início</button>
+        <button class="aba" data-aba="cenas"><span class="ico"><i data-icone="brilho"></i></span>Cenas</button>
+        <button class="aba" data-aba="arquivos"><span class="ico"><i data-icone="pasta"></i></span>Arquivos</button>
+        <button class="aba" data-aba="mais"><span class="ico"><i data-icone="menu"></i></span>Mais</button>
       </nav>
 
       <main>
@@ -567,35 +579,35 @@
           </div>
           <div id="resumoCasa" class="resumo"></div>
           <div class="barra-ia">
-            <span>✨</span>
+            <span class="ico-ia"><i data-icone="brilho"></i></span>
             <input id="campoIA" placeholder="Fale com a casa… ex: desliga a TV da sala" autocomplete="off">
-            <button id="btnMicCasa" class="cinza escondido" title="Falar">🎤</button>
+            <button id="btnMicCasa" class="cinza escondido" title="Falar"><i data-icone="microfone"></i></button>
             <button id="btnIA">Enviar</button>
           </div>
           <p id="respostaCasa" class="detalhe resposta-casa escondido"></p>
           <div class="atalhos">
-            <button class="atalho" id="btnAbrirEnviar">📤 Enviar arquivos</button>
-            <button class="atalho" data-ir="arquivos">📁 Ver arquivos</button>
+            <button class="atalho" id="btnAbrirEnviar">Enviar arquivos</button>
+            <button class="atalho" data-ir="arquivos">Ver arquivos</button>
           </div>
           <div id="blocoEmCasa" class="escondido">
             <div class="cabecalho-secao"><h3>Em casa</h3></div>
             <div id="listaEmCasa" class="em-casa"></div>
           </div>
-          <div class="cabecalho-secao"><h3>📝 Mural da casa</h3></div>
+          <div class="cabecalho-secao"><h3>Mural da casa</h3></div>
           <div id="muralLista" class="mural-lista"></div>
           <div class="novo-recado">
             <input id="campoRecado" placeholder="Deixe um recado pra casa (ex: comprei pão, tá no armário)" maxlength="300" autocomplete="off">
             <button id="btnRecado">Colar</button>
           </div>
           <div id="blocoFavoritos" class="escondido">
-            <div class="cabecalho-secao"><h3>⭐ Mais usados</h3></div>
+            <div class="cabecalho-secao"><h3>Mais usados</h3></div>
             <div id="chipsFavoritos" class="chips favoritos"></div>
           </div>
           <div class="cabecalho-secao"><h3>Cenas rápidas</h3></div>
           <div id="chipsCenas" class="chips"></div>
           <div class="cabecalho-secao">
             <h3>Aparelhos</h3>
-            <button id="btnProcurar" class="cinza so-admin">🔍 Procurar TVs</button>
+            <button id="btnProcurar" class="cinza so-admin">Procurar TVs</button>
           </div>
 
           <div id="formAdd" class="painel escondido">
@@ -635,16 +647,16 @@
           <div class="painel so-celular">
             <div id="infoCelular" class="info-aparelho"></div>
             <div class="linha-botoes">
-              <button data-cmd="SLEEP">🔒 Bloquear tela</button>
-              <button data-cmd="WAKEUP" class="cinza">☀️ Acordar</button>
-              <button id="btnVerTela" class="cinza so-admin">📸 Ver a tela</button>
-              <button id="btnAtualizarCelular" class="cinza">↻ Atualizar</button>
-              <button id="btnTocarCel" class="cinza">🔔 Tocar pra achar</button>
+              <button data-cmd="SLEEP">Bloquear tela</button>
+              <button data-cmd="WAKEUP" class="cinza">Acordar</button>
+              <button id="btnVerTela" class="cinza so-admin">Ver a tela</button>
+              <button id="btnAtualizarCelular" class="cinza">Atualizar</button>
+              <button id="btnTocarCel" class="cinza">Tocar pra achar</button>
             </div>
             <img id="printTela" class="print-tela escondido" alt="Print da tela">
           </div>
           <div class="painel so-celular so-admin">
-            <h3>📱 Ligar o controle deste celular</h3>
+            <h3>Ligar o controle deste celular</h3>
             <p class="detalhe" style="margin-bottom:10px">Pra ver e mexer na tela deste celular (Android 11 ou mais novo), quem usa o celular faz isso nele, no mesmo Wi-Fi:</p>
             <ol class="detalhe" style="padding-left:18px;line-height:1.7">
               <li>Configurações › Sobre o telefone › toque 7 vezes em <strong>Número da versão</strong> (libera as Opções do desenvolvedor).</li>
@@ -660,12 +672,12 @@
             <p id="avisoParear" class="detalhe" style="margin-top:8px">Fica ligado até o celular reiniciar. Depois é só repetir.</p>
           </div>
           <div class="painel so-admin largo">
-            <h3>🖥️ Ver e mexer na tela</h3>
+            <h3>Ver e mexer na tela</h3>
             <p class="detalhe" style="margin-bottom:10px">Tempo real: abre a tela da TV (ou do celular) numa janela, com botão de tela cheia (celular e PC). Toque na imagem pra tocar na TV, arraste pra rolar e use os botões ou o teclado pra navegar. Vídeo protegido (Netflix, Prime) aparece preto.</p>
             <div class="linha-botoes">
-              <button id="btnJanelaTV">📺 Tempo real (abre uma janela, dá tela cheia)</button>
-              <button id="btnTelaViva" class="cinza">▶ Modo leve (fotos)</button>
-              <button id="btnEspelhar" class="cinza">🪟 Tempo real (janela neste PC)</button>
+              <button id="btnJanelaTV">Tempo real (abre uma janela, dá tela cheia)</button>
+              <button id="btnTelaViva" class="cinza">Modo leve (fotos)</button>
+              <button id="btnEspelhar" class="cinza">Tempo real (janela neste PC)</button>
             </div>
             <p class="detalhe" id="avisoEspelhar" style="margin-top:6px"></p>
             <div class="tela-viva escondido" id="caixaTelaViva">
@@ -674,11 +686,11 @@
             </div>
           </div>
           <div class="linha-botoes so-tv" style="margin-bottom:12px">
-            <button id="btnLigarTV">⏻ Ligar</button>
+            <button id="btnLigarTV">Ligar</button>
             <button data-cmd="SLEEP" class="cinza">Desligar</button>
           </div>
           <div class="timers so-tv">
-            <span class="detalhe">⏲️ Desligar sozinha em:</span>
+            <span class="detalhe">Desligar sozinha em:</span>
             <button class="cinza botao-mini" data-timer="15">15 min</button>
             <button class="cinza botao-mini" data-timer="30">30 min</button>
             <button class="cinza botao-mini" data-timer="60">1 h</button>
@@ -701,33 +713,33 @@
             <button data-cmd="POWER">Ligar/Desligar</button>
             <button data-cmd="MEDIA_PLAY_PAUSE">⏯</button>
           </div>
-          <p class="detalhe so-pc-dica" style="margin-top:6px">⌨️ No computador: setas, Enter (OK), Backspace (voltar), H (início), + e − (volume), M (mudo), espaço (play/pause).</p>
+          <p class="detalhe so-pc-dica" style="margin-top:6px">No computador: setas, Enter (OK), Backspace (voltar), H (início), + e − (volume), M (mudo), espaço (play/pause).</p>
 
           <div class="painel so-tv">
             <h3>Mídia</h3>
             <div class="teclas">
-              <button data-cmd="MEDIA_PREVIOUS">⏮ Anterior</button>
-              <button data-cmd="MEDIA_REWIND">⏪ Voltar</button>
-              <button data-cmd="MEDIA_PLAY_PAUSE">⏯ Play</button>
-              <button data-cmd="MEDIA_FAST_FORWARD">⏩ Avançar</button>
-              <button data-cmd="MEDIA_NEXT">⏭ Próximo</button>
+              <button data-cmd="MEDIA_PREVIOUS">Anterior</button>
+              <button data-cmd="MEDIA_REWIND">Voltar</button>
+              <button data-cmd="MEDIA_PLAY_PAUSE">Play</button>
+              <button data-cmd="MEDIA_FAST_FORWARD">Avançar</button>
+              <button data-cmd="MEDIA_NEXT">Próximo</button>
             </div>
           </div>
 
           <div class="painel so-tv">
             <h3>Mais botões</h3>
             <div class="teclas">
-              <button data-cmd="MENU">☰ Menu</button>
-              <button data-cmd="SETTINGS">⚙ Configurações</button>
-              <button data-cmd="TV_INPUT">🔌 Entrada/HDMI</button>
+              <button data-cmd="MENU">Menu</button>
+              <button data-cmd="SETTINGS">Configurações</button>
+              <button data-cmd="TV_INPUT">Entrada/HDMI</button>
               <button data-cmd="CHANNEL_UP">Canal +</button>
               <button data-cmd="CHANNEL_DOWN">Canal −</button>
-              <button data-cmd="GUIDE">📋 Guia</button>
-              <button data-cmd="INFO">ℹ Info</button>
-              <button data-cmd="CAPTIONS">💬 Legendas</button>
-              <button data-cmd="SEARCH">🔎 Buscar</button>
-              <button data-cmd="APP_SWITCH">🗂 Apps abertos</button>
-              <button data-cmd="DEL">⌫ Apagar</button>
+              <button data-cmd="GUIDE">Guia</button>
+              <button data-cmd="INFO">Info</button>
+              <button data-cmd="CAPTIONS">Legendas</button>
+              <button data-cmd="SEARCH">Buscar</button>
+              <button data-cmd="APP_SWITCH">Apps abertos</button>
+              <button data-cmd="DEL">Apagar</button>
             </div>
             <details style="margin-top:14px">
               <summary>Teclado numérico</summary>
@@ -747,24 +759,24 @@
               <input id="campoMensagem" placeholder="Ex: O jantar está pronto!" maxlength="150" autocomplete="off">
               <button id="btnMensagem">Mostrar</button>
             </div>
-            <label class="chave so-tv" style="margin-top:8px"><input type="checkbox" id="falarMensagem"> 🗣️ Falar em voz alta na TV também</label>
+            <label class="chave so-tv" style="margin-top:8px"><input type="checkbox" id="falarMensagem"> Falar em voz alta na TV também</label>
             <p class="detalhe" style="margin-top:8px">Com o app de avisos, aparece no canto sem tirar do vídeo. Sem ele, aparece em tela cheia por 10 segundos.</p>
           </div>
           <div class="painel so-tv">
-            <h3>🎬 Filmes e cinema</h3>
+            <h3>Filmes e cinema</h3>
             <div class="linha-chat">
               <input id="campoBuscaTV" placeholder="Nome do filme, vídeo ou música (dos Arquivos da casa)" autocomplete="off">
-              <button id="btnBuscaTV">🔎 Procurar</button>
+              <button id="btnBuscaTV">Procurar</button>
             </div>
             <div id="resultadosBuscaTV" style="margin-top:8px"></div>
             <div class="linha-botoes" style="margin-top:10px">
-              <button id="btnCinema" class="cinza">🎬 Modo cinema</button>
+              <button id="btnCinema" class="cinza">Modo cinema</button>
               <span class="detalhe">Abaixa as outras TVs, mostra "sessão começando" e abre o Jellyfin (se tiver).</span>
             </div>
             <p class="detalhe" id="avisoBuscaTV" style="min-height:18px"></p>
           </div>
           <div class="painel so-tv">
-            <h3>⏰ Tempo de TV e alarme</h3>
+            <h3>Tempo de TV e alarme</h3>
             <p class="detalhe" id="usoTV">Carregando...</p>
             <div class="barras-uso" id="barrasUso"></div>
             <div class="so-admin">
@@ -777,7 +789,7 @@
                 <button id="btnLimiteTV" class="cinza botao-mini">Salvar</button>
               </div>
               <p class="detalhe" style="margin-top:4px">Ao passar do limite, aparece um aviso e a TV desliga (e desliga de novo se ligarem).</p>
-              <h4 style="margin:14px 0 6px">⏰ Alarme (liga a TV, mostra o clima e sobe o volume devagar)</h4>
+              <h4 style="margin:14px 0 6px">Alarme (liga a TV, mostra o clima e sobe o volume devagar)</h4>
               <div id="listaAlarmes"></div>
               <div class="linha-botoes" style="margin-top:6px">
                 <input type="time" id="alarmeHora" value="06:30" style="width:auto;margin:0">
@@ -792,10 +804,10 @@
             </div>
           </div>
           <div class="painel so-tv so-admin">
-            <h3>📲 Avisos por cima do vídeo</h3>
+            <h3>Avisos por cima do vídeo</h3>
             <p class="detalhe" id="statusAppAvisos" style="margin-bottom:10px">Com o app "Casa Conectada Avisos" na TV, as mensagens aparecem no canto da tela sem tirar do vídeo.</p>
             <div class="linha-botoes">
-              <button data-avisos="instalar" id="btnInstalarAvisos">📲 Instalar nesta TV</button>
+              <button data-avisos="instalar" id="btnInstalarAvisos">Instalar nesta TV</button>
             </div>
           </div>
 
@@ -815,7 +827,7 @@
             <div id="gradeApps" class="grade-apps"></div>
           </div>
 
-          <button id="btnVoltar" class="cinza">← Voltar ao início</button>
+          <button id="btnVoltar" class="cinza">Voltar ao início</button>
         </section>
 
         <!-- Controle de computador (notebook / servidor) -->
@@ -825,13 +837,13 @@
             <div id="infoPc" class="info-aparelho"></div>
             <p id="semAgente" class="detalhe escondido" style="margin-bottom:12px"></p>
             <div class="botoes-pc">
-              <button id="pcLigar" class="cinza">⏻ Ligar pela rede</button>
-              <button data-pc="bloquear" class="cinza so-admin">🔒 Bloquear tela</button>
-              <button data-pc="suspender" class="cinza so-admin">💤 Suspender</button>
-              <button data-pc="reiniciar" class="cinza so-admin">🔄 Reiniciar</button>
-              <button data-pc="desligar" class="cinza so-admin">⏼ Desligar</button>
-              <button data-pc="cancelar" class="cinza so-admin">✖ Cancelar desligar</button>
-              <button data-pc="atualizar" id="pcAtualizar" class="cinza so-admin escondido">⬇ Atualizar o Casa Conectada</button>
+              <button id="pcLigar" class="cinza">Ligar pela rede</button>
+              <button data-pc="bloquear" class="cinza so-admin">Bloquear tela</button>
+              <button data-pc="suspender" class="cinza so-admin">Suspender</button>
+              <button data-pc="reiniciar" class="cinza so-admin">Reiniciar</button>
+              <button data-pc="desligar" class="cinza so-admin">Desligar</button>
+              <button data-pc="cancelar" class="cinza so-admin">Cancelar desligar</button>
+              <button data-pc="atualizar" id="pcAtualizar" class="cinza so-admin escondido">Atualizar o Casa Conectada</button>
             </div>
             <p class="detalhe" style="margin-top:10px">Desligar e reiniciar esperam 1 minuto e avisam na tela, dá tempo de cancelar.</p>
           </div>
@@ -843,7 +855,7 @@
             </div>
           </div>
           <p id="avisoPc" class="detalhe" style="min-height:22px"></p>
-          <button id="btnVoltarPc" class="cinza">← Voltar ao início</button>
+          <button id="btnVoltarPc" class="cinza">Voltar ao início</button>
         </section>
 
         <!-- Cenas e horários -->
@@ -852,13 +864,13 @@
           <p class="detalhe" style="margin-bottom:14px">Uma cena junta vários passos num clique, como "modo cinema". Acompanhe o andamento na aba Histórico.</p>
           <p id="avisoCenas" class="detalhe" style="min-height:20px;margin-bottom:10px"></p>
           <div class="painel so-admin">
-            <h3>⚡ Cenas prontas</h3>
+            <h3>Cenas prontas</h3>
             <p class="detalhe" style="margin-bottom:12px">Um toque cria a cena já montada pras suas TVs (depois dá pra apagar ou pôr horário).</p>
             <div class="linha-botoes">
-              <button class="cinza" data-pronta="dormir">🌙 Hora de dormir</button>
-              <button class="cinza" data-pronta="sair">🚪 Saí de casa</button>
-              <button class="cinza" data-pronta="cinema">🍿 Cinema</button>
-              <button class="cinza" data-pronta="bomdia">☀️ Bom dia</button>
+              <button class="cinza" data-pronta="dormir">Hora de dormir</button>
+              <button class="cinza" data-pronta="sair">Saí de casa</button>
+              <button class="cinza" data-pronta="cinema">Cinema</button>
+              <button class="cinza" data-pronta="bomdia">Bom dia</button>
             </div>
           </div>
           <div id="listaCenas"></div>
@@ -942,8 +954,8 @@
           <h2 class="titulo-secao">Arquivos compartilhados</h2>
           <p class="caminho" id="caminhoArquivos"></p>
           <div class="linha-botoes" style="margin-bottom:14px">
-            <button id="btnEnviarPara">📤 Enviar pra alguém</button>
-            <button id="btnEnviarArquivo" class="cinza">⬆ Enviar aqui</button>
+            <button id="btnEnviarPara">Enviar pra alguém</button>
+            <button id="btnEnviarArquivo" class="cinza">Enviar aqui</button>
             <button id="btnNovaPasta" class="cinza">+ Nova pasta</button>
             <input type="file" id="campoArquivo" class="escondido" multiple>
           </div>
@@ -965,16 +977,16 @@
           <div id="chat" class="chat"></div>
           <div class="linha-chat">
             <input id="campoChat" placeholder="Ex: abre a Netflix na TV da sala" autocomplete="off">
-            <button id="btnMic" class="cinza escondido" title="Falar">🎤</button>
+            <button id="btnMic" class="cinza escondido" title="Falar"><i data-icone="microfone"></i></button>
             <button id="btnChat">Enviar</button>
           </div>
           <div class="linha-botoes" style="margin-top:8px">
-            <button id="btnVozResposta" class="cinza botao-mini" title="Ler as respostas em voz alta">🔇 Respostas em silêncio</button>
-            <button id="btnConversar" class="botao-mini escondido" title="Conversa por voz, sem mãos">🗣️ Conversar por voz</button>
+            <button id="btnVozResposta" class="cinza botao-mini" title="Ler as respostas em voz alta">Respostas em silêncio</button>
+            <button id="btnConversar" class="botao-mini escondido" title="Conversa por voz, sem mãos">Conversar por voz</button>
           </div>
           <p class="detalhe" id="dicaVoz" style="margin-top:8px"></p>
           <div class="painel" style="margin-top:16px">
-            <h3>⏰ Seus lembretes</h3>
+            <h3>Seus lembretes</h3>
             <p class="detalhe">Peça aqui ou no Telegram: "me lembra amanhã às 7 de levar o carregador", "avisa na TV da sala às 20h do remédio". Na hora chega no seu Telegram (ou aparece e é falado na TV).</p>
             <div id="listaLembretes" style="margin-top:8px"></div>
           </div>
@@ -1044,7 +1056,7 @@
             </div>
             <div class="linha-botoes" style="margin-top:14px">
               <button id="btnMandar" disabled>Enviar</button>
-              <button id="btnVerEnviados" class="cinza escondido">📁 Ver na pasta</button>
+              <button id="btnVerEnviados" class="cinza escondido">Ver na pasta</button>
             </div>
             <p id="avisoEnvio" class="detalhe" style="min-height:20px;margin-top:10px"></p>
           </div>
@@ -1057,12 +1069,12 @@
           <h2 class="titulo-secao">Rede de casa</h2>
           <p class="detalhe" style="margin-bottom:14px">Os aparelhos conectados no Wi-Fi (e no cabo) agora. Marque de quem é cada celular pra aparecer quem está em casa no Início.</p>
           <div class="linha-botoes" style="margin-bottom:14px">
-            <button id="btnVarrerRede">🔍 Ver quem está conectado</button>
+            <button id="btnVarrerRede">Ver quem está conectado</button>
           </div>
           <p id="avisoRede" class="detalhe" style="min-height:20px;margin-bottom:10px"></p>
           <div id="listaRede"></div>
           <div class="painel" style="margin-top:18px">
-            <h3>🤖 Rotinas quando alguém chega ou sai</h3>
+            <h3>Rotinas quando alguém chega ou sai</h3>
             <p class="detalhe" style="margin-bottom:12px">Funcionam com os celulares marcados acima. Quem sai só conta depois de uns 10 minutos sem o celular aparecer.</p>
             <div id="listaRotinas"></div>
             <select id="rotQuando"></select>
@@ -1081,7 +1093,7 @@
           <h2 class="titulo-secao">Servidores</h2>
           <p class="detalhe" style="margin-bottom:14px">Os computadores da casa que rodam o Casa Conectada. Eles trocam usuários, aparelhos e cenas entre si e o principal manda as atualizações.</p>
           <div class="linha-botoes" style="margin-bottom:14px">
-            <button id="btnAtualizarServidores" class="cinza">↻ Atualizar</button>
+            <button id="btnAtualizarServidores" class="cinza">Atualizar</button>
             <button id="btnAdicionarServidor">+ Adicionar servidor</button>
           </div>
           <div id="painelCodigo" class="painel escondido">
@@ -1099,7 +1111,7 @@
           <h2 class="titulo-secao">Backup</h2>
           <p class="detalhe" style="margin-bottom:14px">Todo dia este servidor guarda uma cópia dos dados da casa: usuários, aparelhos, cenas, horários, rotinas, fotos de perfil e capas. Ficam os 14 últimos. (Senhas de e-mail e a chave da casa não entram.)</p>
           <div class="linha-botoes" style="margin-bottom:14px">
-            <button id="btnFazerBackup">💾 Fazer backup agora</button>
+            <button id="btnFazerBackup">Fazer backup agora</button>
           </div>
           <p id="avisoBackup" class="detalhe" style="min-height:20px;margin-bottom:10px"></p>
           <div id="listaBackups"></div>
@@ -1123,7 +1135,7 @@
             <p class="detalhe" style="margin-top:8px">O servidor principal confere a internet a cada 30 segundos. Bom pra mostrar pro provedor quando reclamar.</p>
           </div>
           <div class="linha-botoes" style="margin-bottom:10px">
-            <button id="btnTestarInternet" class="so-admin">⚡ Testar agora</button>
+            <button id="btnTestarInternet" class="so-admin">Testar agora</button>
           </div>
           <p id="avisoInternet" class="detalhe" style="min-height:20px"></p>
           <p class="detalhe">O resultado é a velocidade que chega no computador que fez o teste. Se ele estiver no Wi-Fi ou tiver uma placa de rede antiga (100 Mbps), vai dar menos que o plano.</p>
@@ -1141,7 +1153,7 @@
           <div class="painel">
             <h3>Como fazer a casa usar</h3>
             <p class="detalhe">No roteador (DHCP / DNS), coloque como DNS o endereço <strong id="dnsIp"></strong>. Ou só num aparelho: Wi-Fi → editar rede → DNS manual.</p>
-            <p class="detalhe" style="margin-top:8px">⚠️ Se este computador desligar, quem usa ele como DNS fica sem internet. Use no servidor que fica sempre ligado.</p>
+            <p class="detalhe" style="margin-top:8px">Se este computador desligar, quem usa ele como DNS fica sem internet. Use no servidor que fica sempre ligado.</p>
           </div>
           <div class="painel">
             <h3>Mais bloqueados</h3>
@@ -1153,7 +1165,7 @@
             <input id="dnsLiberar" placeholder="ex: exemplo.com" autocomplete="off">
             <div class="linha-botoes">
               <button id="btnDnsLiberar">Liberar</button>
-              <button id="btnDnsLista" class="cinza">↻ Atualizar lista de anúncios</button>
+              <button id="btnDnsLista" class="cinza">Atualizar lista de anúncios</button>
             </div>
             <div id="liberadosDns" style="margin-top:10px"></div>
           </div>
@@ -1164,19 +1176,19 @@
         <section id="secFora" class="escondido">
           <h2 class="titulo-secao">App e acesso de fora</h2>
           <div class="painel">
-            <h3>📱 Instalar como app</h3>
+            <h3>Instalar como app</h3>
             <p class="detalhe" id="textoInstalar" style="margin-bottom:10px">Abre em tela cheia, com ícone na tela inicial.</p>
             <button id="btnInstalarApp" class="escondido">Instalar o app</button>
           </div>
           <div class="painel">
-            <h3>🌍 Usar o site fora de casa</h3>
+            <h3>Usar o site fora de casa</h3>
             <p class="detalhe" style="margin-bottom:10px">Cria um endereço seguro (https) pelo Cloudflare, de graça, pra abrir o site do 4G ou de qualquer lugar. Precisa do login da casa, e cadastro novo e sincronização não funcionam por ele. O endereço muda toda vez que o servidor religa (chega no 🔔).</p>
             <p class="endereco-fora" id="enderecoFora"></p>
             <label class="chave"><input type="checkbox" id="foraLigado"> <strong>Ligado neste servidor</strong></label>
             <p class="detalhe" id="foraStatus" style="margin-top:8px"></p>
           </div>
           <div class="painel so-admin">
-            <h3>📌 Endereço fixo (opcional)</h3>
+            <h3>Endereço fixo (opcional)</h3>
             <p class="detalhe" style="margin-bottom:10px" id="infoFixo">Pra ter sempre o mesmo endereço, precisa de um domínio seu (ex: um .com.br) colocado numa conta grátis do Cloudflare. Lá em <strong>Zero Trust → Networks → Tunnels</strong>, crie um túnel, aponte um endereço (ex: casa.seudominio.com.br) para <strong>http://localhost:5000</strong> e copie o token.</p>
             <input id="tokenFixo" placeholder="Token do túnel (o texto grande depois de --token)" autocomplete="off">
             <input id="enderecoFixo" placeholder="Endereço (ex: casa.seudominio.com.br)" autocomplete="off">
@@ -1192,7 +1204,7 @@
         <section id="secNuvem" class="escondido">
           <h2 class="titulo-secao">Nuvem da casa</h2>
           <div class="painel">
-            <h3>📷 Backup das fotos do celular</h3>
+            <h3>Backup das fotos do celular</h3>
             <p class="detalhe" style="margin-bottom:10px">Escolha as fotos e vídeos do celular: só vão os que ainda não estão no servidor, pra pasta <strong>Fotos do celular</strong> com o seu nome.</p>
             <input type="file" id="campoFotosCelular" class="escondido" multiple accept="image/*,video/*">
             <button id="btnFotosCelular">Escolher fotos e vídeos</button>
@@ -1202,11 +1214,11 @@
             <p id="avisoFotos" class="detalhe" style="min-height:20px;margin-top:10px"></p>
           </div>
           <div class="painel">
-            <h3>🎬 Filmes e séries (Jellyfin)</h3>
+            <h3>Filmes e séries (Jellyfin)</h3>
             <div id="infoJellyfin" class="detalhe">Procurando...</div>
           </div>
           <div class="painel">
-            <h3>🛡️ Bloqueador de anúncios</h3>
+            <h3>Bloqueador de anúncios</h3>
             <p class="detalhe" style="margin-bottom:10px">Bloqueia propaganda na casa toda, até nas TVs.</p>
             <button class="cinza so-admin" data-ir="bloqueador">Abrir o bloqueador</button>
           </div>
@@ -1216,19 +1228,19 @@
         <section id="secMais" class="escondido">
           <h2 class="titulo-secao">Mais</h2>
           <div class="tiles">
-            <button class="tile" data-ir="assistente"><span class="ico">🤖</span>Assistente<small>Converse com a casa</small></button>
-            <button class="tile" id="btnConta"><span class="ico">👤</span>Minha conta<small>Foto, nome, e-mail e senha</small></button>
-            <button class="tile" data-ir="historico"><span class="ico">🕘</span>Histórico<small>Tudo o que foi feito</small></button>
-            <button class="tile so-admin" data-ir="usuarios"><span class="ico">👥</span>Usuários<small>Contas, aprovações, e-mail</small></button>
-            <button class="tile so-admin" data-ir="rede"><span class="ico">📶</span>Rede de casa<small>Wi-Fi, quem está em casa, rotinas</small></button>
-            <button class="tile so-admin" data-ir="servidores"><span class="ico">🖥️</span>Servidores<small>Os computadores da casa</small></button>
-            <button class="tile" data-ir="nuvem"><span class="ico">☁️</span>Nuvem da casa<small>Fotos do celular, filmes</small></button>
-            <button class="tile" data-ir="internet"><span class="ico">🌐</span>Internet<small>Velocidade ao longo do dia</small></button>
-            <button class="tile so-admin" data-ir="bloqueador"><span class="ico">🛡️</span>Bloqueador<small>Sem anúncios na casa toda</small></button>
-            <button class="tile so-admin" data-ir="backup"><span class="ico">💾</span>Backup<small>Cópia diária dos dados</small></button>
-            <button class="tile" data-ir="fora"><span class="ico">📱</span>App e acesso de fora<small>Instalar e usar no 4G</small></button>
-            <button class="tile so-admin" data-ir="atualizacoes"><span class="ico">🔄</span>Atualizações<small>Versão e sincronização</small></button>
-            <button class="tile" id="btnSair"><span class="ico">🚪</span>Sair<small>Desconectar desta conta</small></button>
+            <button class="tile" data-ir="assistente"><span class="ico"><i data-icone="chat"></i></span>Assistente<small>Converse com a casa</small></button>
+            <button class="tile" id="btnConta"><span class="ico"><i data-icone="usuario"></i></span>Minha conta<small>Foto, nome, e-mail e senha</small></button>
+            <button class="tile" data-ir="historico"><span class="ico"><i data-icone="relogio"></i></span>Histórico<small>Tudo o que foi feito</small></button>
+            <button class="tile so-admin" data-ir="usuarios"><span class="ico"><i data-icone="usuarios"></i></span>Usuários<small>Contas, aprovações, e-mail</small></button>
+            <button class="tile so-admin" data-ir="rede"><span class="ico"><i data-icone="wifi"></i></span>Rede de casa<small>Wi-Fi, quem está em casa, rotinas</small></button>
+            <button class="tile so-admin" data-ir="servidores"><span class="ico"><i data-icone="servidor"></i></span>Servidores<small>Os computadores da casa</small></button>
+            <button class="tile" data-ir="nuvem"><span class="ico"><i data-icone="nuvem"></i></span>Nuvem da casa<small>Fotos do celular, filmes</small></button>
+            <button class="tile" data-ir="internet"><span class="ico"><i data-icone="globo"></i></span>Internet<small>Velocidade ao longo do dia</small></button>
+            <button class="tile so-admin" data-ir="bloqueador"><span class="ico"><i data-icone="escudo"></i></span>Bloqueador<small>Sem anúncios na casa toda</small></button>
+            <button class="tile so-admin" data-ir="backup"><span class="ico"><i data-icone="disco"></i></span>Backup<small>Cópia diária dos dados</small></button>
+            <button class="tile" data-ir="fora"><span class="ico"><i data-icone="celular"></i></span>App e acesso de fora<small>Instalar e usar no 4G</small></button>
+            <button class="tile so-admin" data-ir="atualizacoes"><span class="ico"><i data-icone="atualizar"></i></span>Atualizações<small>Versão e sincronização</small></button>
+            <button class="tile" id="btnSair"><span class="ico"><i data-icone="sair"></i></span>Sair<small>Desconectar desta conta</small></button>
           </div>
           <div class="painel">
             <h3>Servidor</h3>
@@ -1252,7 +1264,7 @@
                 <p class="detalhe" id="contaLogin" style="margin-bottom:8px"></p>
                 <input type="file" id="contaArquivoFoto" accept="image/jpeg,image/png,image/webp" class="escondido">
                 <div class="linha-botoes">
-                  <button id="btnContaFoto" class="cinza">📷 Trocar foto</button>
+                  <button id="btnContaFoto" class="cinza">Trocar foto</button>
                   <button id="btnContaTirarFoto" class="cinza">Tirar foto</button>
                 </div>
               </div>
@@ -1271,9 +1283,9 @@
             <button id="btnContaSenha">Trocar senha</button>
           </div>
           <p id="avisoConta" class="detalhe" style="min-height:20px"></p>
-          <div class="linha-botoes" style="margin-bottom:20px"><button id="btnVerTour" class="cinza">👋 Ver o tour de boas-vindas de novo</button></div>
+          <div class="linha-botoes" style="margin-bottom:20px"><button id="btnVerTour" class="cinza">Ver o tour de boas-vindas de novo</button></div>
           <div class="painel">
-            <h3>📲 Avisos no celular</h3>
+            <h3>Avisos no celular</h3>
             <p class="detalhe" style="margin-bottom:10px">Recebe os avisos do 🔔 no celular mesmo com o site fechado, pelo app grátis <strong>ntfy</strong>.</p>
             <div id="avisosDesligados">
               <button id="btnLigarAvisos">Ligar avisos no celular</button>
@@ -1284,7 +1296,7 @@
                 <li>No app, toque em <strong>+</strong> e escreva este tópico (ele é como uma senha, não mostre pra ninguém):</li>
               </ol>
               <p class="endereco-fora" id="topicoAvisos" style="margin:8px 0 12px"></p>
-              <label class="chave" style="margin-top:4px"><input type="checkbox" id="silencioLigado"> 🌙 Não perturbe (alertas importantes continuam chegando)</label>
+              <label class="chave" style="margin-top:4px"><input type="checkbox" id="silencioLigado"> Não perturbe (alertas importantes continuam chegando)</label>
               <div class="linha-botoes" id="horasSilencio" style="margin:8px 0 14px">
                 <span class="detalhe">das</span><input type="time" id="silencioDe" value="23:00" style="width:auto;margin:0">
                 <span class="detalhe">às</span><input type="time" id="silencioAte" value="07:00" style="width:auto;margin:0">
@@ -1298,7 +1310,7 @@
             <p id="avisoCelular" class="detalhe" style="min-height:20px;margin-top:10px"></p>
           </div>
           <div class="painel">
-            <h3>🗣️ Atalho da Siri (iPhone)</h3>
+            <h3>Atalho da Siri (iPhone)</h3>
             <p class="detalhe" style="margin-bottom:10px">Fale "E aí Siri, Casa" e peça o que quiser: "desliga a TV da sala", "o servidor tá quente?". A resposta é falada.</p>
             <button id="btnChaveAtalho">Criar meu atalho</button>
             <div id="passosAtalho" class="escondido" style="margin-top:12px">
@@ -1315,7 +1327,7 @@
             </div>
           </div>
           <div class="painel so-admin">
-            <h3>🤖 Bot do Telegram</h3>
+            <h3>Bot do Telegram</h3>
             <p class="detalhe" style="margin-bottom:10px">Controle a casa mandando mensagem no Telegram, de qualquer lugar: "desliga a TV da sala", "abaixa o som do quarto"... Os avisos do 🔔 também chegam lá.</p>
             <div id="tgSemToken">
               <ol class="detalhe" style="padding-left:18px;line-height:1.7">
@@ -1340,7 +1352,7 @@
             <p id="avisoTg" class="detalhe" style="min-height:20px;margin-top:10px"></p>
           </div>
           <div class="painel">
-            <h3>🎨 Aparência</h3>
+            <h3>Aparência</h3>
             <p class="detalhe" style="margin-bottom:8px">Vale só neste aparelho.</p>
             <select id="escolhaTema">
               <option value="escuro">Modo escuro</option>
@@ -1359,11 +1371,11 @@
             <p class="detalhe" id="atuResumo" style="margin-bottom:12px"></p>
             <label class="papel">
               <input type="checkbox" id="atuHub">
-              <span><strong>🏠 Servidor principal da casa</strong><small>Fica sempre ligado, roda os horários e é o centro onde os outros sincronizam usuários, aparelhos e cenas. Só um na casa.</small></span>
+              <span><strong>Servidor principal da casa</strong><small>Fica sempre ligado, roda os horários e é o centro onde os outros sincronizam usuários, aparelhos e cenas. Só um na casa.</small></span>
             </label>
             <label class="papel">
               <input type="checkbox" id="atuPublica">
-              <span><strong>🛠️ Fonte das atualizações</strong><small>O computador onde o código é mexido. As versões novas saem dele e os outros se atualizam sozinhos. Só um na casa.</small></span>
+              <span><strong>Fonte das atualizações</strong><small>O computador onde o código é mexido. As versões novas saem dele e os outros se atualizam sozinhos. Só um na casa.</small></span>
             </label>
             <div id="atuOpcoesReceber">
               <label class="detalhe" style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
@@ -1373,9 +1385,9 @@
             </div>
             <div class="linha-botoes">
               <button id="btnAtuSalvar">Salvar</button>
-              <button id="btnAtuAgora" class="cinza">🔄 Atualizar agora</button>
+              <button id="btnAtuAgora" class="cinza">Atualizar agora</button>
               <button id="btnReiniciarServidor" class="cinza">⟳ Reiniciar o servidor</button>
-              <button id="btnAtuPublicar" class="cinza">📦 Publicar versão agora</button>
+              <button id="btnAtuPublicar" class="cinza">Publicar versão agora</button>
             </div>
             <p id="avisoAtu" class="detalhe" style="min-height:20px;margin-top:10px"></p>
           </div>
@@ -1401,7 +1413,7 @@
       <div class="jtv-topo">
         <strong id="tituloJanelaTV">Tela da TV</strong>
         <select id="qualidadeJanelaTV" title="Qualidade do vídeo">
-          <option value="rapida">⚡ Rápida</option><option value="normal">Normal</option><option value="alta">✨ Alta</option>
+          <option value="rapida">Rápida</option><option value="normal">Normal</option><option value="alta">Alta</option>
         </select>
         <button class="cinza" id="btnTextoJanelaTV" title="Digitar um texto na TV">⌨️</button>
         <button class="cinza" id="btnTeclasJanelaTV" title="Mostrar ou esconder os botões">🎮</button>
@@ -1415,8 +1427,8 @@
         <span class="jtv-estado" id="estadoJanelaTV">conectando...</span>
       </div>
       <div class="jtv-teclas">
-        <button class="cinza" data-jtv="BACK">◀ Voltar</button>
-        <button class="cinza" data-jtv="HOME">⌂ Início</button>
+        <button class="cinza" data-jtv="BACK">Voltar</button>
+        <button class="cinza" data-jtv="HOME">Início</button>
         <button class="cinza" data-jtv="DPAD_LEFT">←</button>
         <button class="cinza" data-jtv="DPAD_UP">↑</button>
         <button data-jtv="DPAD_CENTER">OK</button>
@@ -1425,13 +1437,49 @@
         <button class="cinza" data-jtv="MEDIA_PLAY_PAUSE">⏯</button>
         <button class="cinza" data-jtv="VOLUME_DOWN">🔉</button>
         <button class="cinza" data-jtv="VOLUME_UP">🔊</button>
-        <button class="cinza" data-jtv="APP_SWITCH">▦ Apps</button>
+        <button class="cinza" data-jtv="APP_SWITCH">Apps</button>
       </div>
     </div>
   </div>
   <script src="jmuxer.min.js"></script>
 
   <script>
+
+    // ---------- Ícones desenhados (no lugar dos emojis) ----------
+    const ICONE_TIPO = { tv: "tv", notebook: "notebook", celular: "celular", servidor: "servidor", outro: "tomada" };
+    const CAMINHOS_ICONE = {
+      casa: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
+      brilho: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>',
+      pasta: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+      menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+      tv: '<rect x="2.5" y="4.5" width="19" height="12.5" rx="2"/><path d="M8 21h8M12 17v4"/>',
+      notebook: '<rect x="4" y="4.5" width="16" height="11" rx="1.5"/><path d="M2 19.5h20"/>',
+      celular: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+      servidor: '<rect x="3" y="3.5" width="18" height="7.5" rx="1.5"/><rect x="3" y="13" width="18" height="7.5" rx="1.5"/><path d="M7 7.25h.01M7 16.75h.01"/>',
+      tomada: '<path d="M9 2.5v5M15 2.5v5"/><path d="M6 7.5h12v3.5a6 6 0 0 1-12 0z"/><path d="M12 17v4.5"/>',
+      chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/>',
+      usuario: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>',
+      usuarios: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"/>',
+      relogio: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+      wifi: '<path d="M2 8.8a15 15 0 0 1 20 0M5 12.6a10 10 0 0 1 14 0M8.5 16.3a5 5 0 0 1 7 0"/><path d="M12 20h.01"/>',
+      nuvem: '<path d="M7 18.5h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.6 1.5A3.3 3.3 0 0 0 7 18.5z"/>',
+      globo: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+      escudo: '<path d="M12 2.5 4.5 5.5v6c0 4.6 3.2 8.3 7.5 10 4.3-1.7 7.5-5.4 7.5-10v-6z"/>',
+      disco: '<rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M7 3v5h9V3M7 21v-7h10v7"/>',
+      atualizar: '<path d="M20 11a8 8 0 0 0-14.6-4.5L3 9"/><path d="M3 4v5h5"/><path d="M4 13a8 8 0 0 0 14.6 4.5L21 15"/><path d="M21 20v-5h-5"/>',
+      sair: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/>',
+      volMenos: '<path d="M11 5 6.5 9H3v6h3.5L11 19z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5"/>',
+      volMais: '<path d="M11 5 6.5 9H3v6h3.5L11 19z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18.5 6.5a8 8 0 0 1 0 11"/>',
+      mudo: '<path d="M11 5 6.5 9H3v6h3.5L11 19z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/>',
+      power: '<path d="M12 3v9"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>',
+      sino: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
+      microfone: '<rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5"/>',
+      cadeado: '<rect x="4.5" y="10.5" width="15" height="10.5" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/>'
+    };
+    function icone(nome) {
+      return '<svg class="icn" viewBox="0 0 24 24" aria-hidden="true">' + (CAMINHOS_ICONE[nome] || CAMINHOS_ICONE.tomada) + "</svg>";
+    }
+    document.querySelectorAll("[data-icone]").forEach(function (el) { el.outerHTML = icone(el.getAttribute("data-icone")); });
     const ICONES = { tv: "📺", notebook: "💻", celular: "📱", servidor: "🖥️", outro: "🔌" };
     const NOMES_TIPO = { tv: "TV", notebook: "Notebook", celular: "Celular", servidor: "Servidor", outro: "Outro" };
     const ROTULO_TECLA = {
@@ -1562,11 +1610,11 @@
       mostrarAba(SECOES[aba] ? aba : "dispositivos", true);
       abaAtual = aba;
     });
-    // "← Voltar" no topo das telas que ficam dentro do Mais
+    // "Voltar" no topo das telas que ficam dentro do Mais
     ["assistente", "historico", "usuarios", "atualizacoes", "conta", "servidores", "rede", "backup", "internet",
      "bloqueador", "fora", "nuvem", "enviar"].forEach(function (nome) {
       const secao = pegar(SECOES[nome]);
-      const b = criar("button", "botao-voltar", "← Voltar");
+      const b = criar("button", "botao-voltar", "Voltar");
       b.addEventListener("click", function () {
         if (history.state && history.length > 1 && history.state.aba === nome) history.back();
         else mostrarAba(nome === "enviar" ? "dispositivos" : "mais");
@@ -1608,13 +1656,14 @@
         const tipo = ICONES[a.tipo] ? a.tipo : "outro";
 
         const card = criar("div", "card");
-        const banner = criar("div", "banner " + tipo, ICONES[tipo]);
+        const banner = criar("div", "banner " + tipo);
+        banner.innerHTML = icone(ICONE_TIPO[tipo] || "tomada");
         if (a.capa) mostrarCapa(a, banner);
 
         const corpo = criar("div", "corpo");
         corpo.appendChild(criar("h3", "", a.nome));
         corpo.appendChild(criar("p", "detalhe", NOMES_TIPO[tipo] + " · " + a.ip));
-        if (conflitosIp[a.id]) corpo.appendChild(criar("div", "aviso-ip", "⚠️ " + conflitosIp[a.id] + (meuPapel === "admin" ? " Com ela ligada, use 🔍 Procurar TVs." : "")));
+        if (conflitosIp[a.id]) corpo.appendChild(criar("div", "aviso-ip", "" + conflitosIp[a.id] + (meuPapel === "admin" ? " Com ela ligada, use 🔍 Procurar TVs." : "")));
         const timerCard = criar("div", "timer-card escondido");
         timerCard.setAttribute("data-timer-card", a.id);
         corpo.appendChild(timerCard);
@@ -1628,16 +1677,18 @@
         banner.appendChild(linhaStatus);
 
         if (tipo === "notebook" || tipo === "servidor") {
-          const btnPc = criar("button", "", "💻 Controlar");
+          const btnPc = criar("button", "", "Controlar");
           btnPc.addEventListener("click", function () { abrirComputador(a); });
           corpo.appendChild(btnPc);
         } else {
           const rapidas = criar("div", "acoes-rapidas");
-          [["🔉", "VOLUME_DOWN", "Volume −"], ["🔊", "VOLUME_UP", "Volume +"], ["🔇", "MUTE", "Mudo"],
-           tipo === "celular" ? ["🔒", "SLEEP", "Bloquear a tela"] : ["⏻", "SLEEP", "Desligar"]]
+          [["volMenos", "VOLUME_DOWN", "Volume −"], ["volMais", "VOLUME_UP", "Volume +"], ["mudo", "MUTE", "Mudo"],
+           tipo === "celular" ? ["cadeado", "SLEEP", "Bloquear a tela"] : ["power", "SLEEP", "Desligar"]]
             .forEach(function (b) {
-              const botao = criar("button", "", b[0]);
+              const botao = criar("button", "");
+              botao.innerHTML = icone(b[0]);
               botao.title = b[2];
+              botao.setAttribute("aria-label", b[2]);
               botao.addEventListener("click", async function () {
                 try {
                   await postar("/api/comando", { id: a.id, comando: b[1] });
@@ -1647,13 +1698,13 @@
               rapidas.appendChild(botao);
             });
           corpo.appendChild(rapidas);
-          const btnControlar = criar("button", "", tipo === "celular" ? "📱 Controle" : "🎮 Controle");
+          const btnControlar = criar("button", "", tipo === "celular" ? "Controle" : "Controle");
           btnControlar.addEventListener("click", function () { abrirControle(a); });
           corpo.appendChild(btnControlar);
         }
 
         if ((a.mac || tipo === "tv") && tipo !== "celular") {
-          const btnLigar = criar("button", "cinza", "⏻ Ligar");
+          const btnLigar = criar("button", "cinza", "Ligar");
           btnLigar.addEventListener("click", async function () {
             pegar("avisoDisp").textContent = "Ligando " + a.nome + "... (pode levar até 15 segundos)";
             try {
@@ -1900,8 +1951,8 @@
         dados.encontrados.forEach(function (e) {
           const linha = criar("div", "achado");
           const texto = criar("div", "texto");
-          const titulo = criar("strong", "nome-tv", "📺 " + (e.cadastrado ? e.nome : "TV não reconhecida"));
-          titulo.appendChild(criar("span", e.cadastrado ? "selo" : "selo novo", e.cadastrado ? "✔ cadastrada" : "nova?"));
+          const titulo = criar("strong", "nome-tv", "" + (e.cadastrado ? e.nome : "TV não reconhecida"));
+          titulo.appendChild(criar("span", e.cadastrado ? "selo" : "selo novo", e.cadastrado ? "cadastrada" : "nova?"));
           texto.appendChild(titulo);
           const partes = ["IP " + e.ip];
           if (e.modelo) partes.push(e.modelo);
@@ -1911,7 +1962,7 @@
           linha.appendChild(texto);
 
           // Faz a TV se mostrar (barra de volume + aviso) pra você ver qual é
-          const qual = criar("button", "cinza", "👀 Qual é?");
+          const qual = criar("button", "cinza", "Qual é?");
           qual.addEventListener("click", async function () {
             qual.disabled = true;
             try {
@@ -1921,7 +1972,7 @@
               qual.textContent = "Não respondeu";
               pegar("avisoDisp").textContent = erro.message;
             }
-            setTimeout(function () { qual.disabled = false; qual.textContent = "👀 Qual é?"; }, 4000);
+            setTimeout(function () { qual.disabled = false; qual.textContent = "Qual é?"; }, 4000);
           });
           linha.appendChild(qual);
 
@@ -1939,9 +1990,9 @@
                 ok.disabled = true;
                 try {
                   const r = await postar("/api/procurar/vincular", { ip: e.ip, id: escolha.value });
-                  titulo.firstChild.textContent = "📺 " + escolha.options[escolha.selectedIndex].text.split(" (")[0];
+                  titulo.firstChild.textContent = "" + escolha.options[escolha.selectedIndex].text.split(" (")[0];
                   titulo.lastChild.className = "selo";
-                  titulo.lastChild.textContent = "✔ cadastrada";
+                  titulo.lastChild.textContent = "cadastrada";
                   caixa.remove();
                   pegar("avisoDisp").textContent = "Pronto! " + r.feito + ". Das próximas vezes ela é reconhecida sozinha.";
                   await carregarDispositivos();
@@ -1970,7 +2021,7 @@
         lista.appendChild(criar("p", "detalhe erro-texto", erro.message));
       } finally {
         botao.disabled = false;
-        botao.textContent = "🔍 Procurar TVs";
+        botao.textContent = "Procurar TVs";
       }
     });
 
@@ -2026,7 +2077,7 @@
       const celular = a.tipo === "celular";
       document.body.classList.toggle("modo-celular", celular);
       document.body.classList.toggle("modo-tv", !celular);
-      pegar("tituloControle").textContent = (celular ? "📱 " : "📺 ") + a.nome;
+      pegar("tituloControle").textContent = (celular ? "" : "") + a.nome;
       pegar("aviso").textContent = "";
       pegar("gradeApps").innerHTML = "";
       pegar("printTela").classList.add("escondido");
@@ -2086,7 +2137,7 @@
       pegar("secControle").classList.add("escondido");
       pegar("secComputador").classList.remove("escondido");
       history.pushState({ aba: "dispositivos", painel: true }, "", "#computador");
-      pegar("tituloComputador").textContent = ICONES[a.tipo] + " " + a.nome;
+      pegar("tituloComputador").textContent = a.nome;
       pegar("pcLigar").classList.toggle("escondido", !a.mac);
       pegar("avisoPc").textContent = "";
       window.scrollTo(0, 0);
@@ -2197,7 +2248,7 @@
       const grade = pegar("gradeApps");
       apps.forEach(function (app) {
         const item = criar("div", "app-item" + (app.bloqueado ? " bloqueado" : ""));
-        item.appendChild(criar("strong", "", (app.bloqueado ? "🚫 " : "") + app.nome));
+        item.appendChild(criar("strong", "", (app.bloqueado ? "" : "") + app.nome));
         const botoes = criar("div", "linha-botoes");
         function botao(texto, classe, acao) {
           const b = criar("button", classe, texto);
@@ -2371,7 +2422,7 @@
         texto.appendChild(criar("small", "", c.resumo.join(" → ")));
         item.appendChild(texto);
 
-        const rodar = criar("button", "", "▶ Executar");
+        const rodar = criar("button", "", "Executar");
         rodar.addEventListener("click", async function () {
           pegar("avisoCenas").textContent = "Iniciando \"" + c.nome + "\"...";
           try {
@@ -2523,7 +2574,7 @@
             v.preload = "metadata";
             v.src = enderecoServidor + it.ver + "#t=0.5";
             mini.appendChild(v);
-            mini.appendChild(criar("span", "tipo", "▶ vídeo"));
+            mini.appendChild(criar("span", "tipo", "vídeo"));
           } else {
             mini.appendChild(document.createTextNode("🎵"));
             mini.appendChild(criar("small", "", it.nome));
@@ -2683,7 +2734,7 @@
     function addMensagem(quem, texto, acoes) {
       const m = criar("div", "msg " + quem, texto);
       (acoes || []).forEach(function (a) {
-        m.appendChild(criar("span", "acao" + (a.ok ? "" : " erro"), (a.ok ? "✓ " : "✗ ") + a.descricao));
+        m.appendChild(criar("span", "acao" + (a.ok ? "" : " erro"), (a.ok ? "" : "") + a.descricao));
       });
       const chat = pegar("chat");
       chat.appendChild(m);
@@ -2750,7 +2801,7 @@
         const d = await api("/api/email/config");
         pegar("emailGmail").value = d.gmail || "";
         pegar("emailStatus").textContent = d.configurado
-          ? "✔ Configurado: os códigos saem de " + d.gmail + ". Para trocar, preencha de novo."
+          ? "Configurado: os códigos saem de " + d.gmail + ". Para trocar, preencha de novo."
           : "Ainda não configurado. Sem isso o \"Esqueci minha senha\" não funciona.";
       } catch (erro) { pegar("emailStatus").textContent = erro.message; }
     }
@@ -2803,7 +2854,7 @@
       pegar("btnVerEnviados").classList.add("escondido");
       const caixa = pegar("destinosEnvio");
       caixa.innerHTML = "";
-      const casa = criar("button", "destino casa", "📁 Pasta da casa");
+      const casa = criar("button", "destino casa", "Pasta da casa");
       casa.dataset.para = "";
       casa.dataset.nome = "a pasta da casa";
       caixa.appendChild(casa);
@@ -2989,7 +3040,7 @@
           const velho = img.src;
           img.src = url;
           if (velho.indexOf("blob:") === 0) setTimeout(function () { URL.revokeObjectURL(velho); }, 2000);
-          pegar("infoTelaViva").textContent = "● ao vivo · " + ((Date.now() - inicio) / 1000).toFixed(1) + " s por imagem";
+          pegar("infoTelaViva").textContent = "ao vivo · " + ((Date.now() - inicio) / 1000).toFixed(1) + " s por imagem";
         } catch (erro) {
           pegar("infoTelaViva").textContent = erro.message;
           await new Promise(function (ok) { setTimeout(ok, 2000); });
@@ -3000,7 +3051,7 @@
     }
     function pararTelaViva() {
       telaViva.ligada = false;
-      pegar("btnTelaViva").textContent = "▶ Modo leve (fotos)";
+      pegar("btnTelaViva").textContent = "Modo leve (fotos)";
       pegar("caixaTelaViva").classList.add("escondido");
     }
     pegar("btnEspelhar").addEventListener("click", async function () {
@@ -3015,7 +3066,7 @@
       if (telaViva.ligada) { pararTelaViva(); return; }
       if (!atual) return;
       telaViva = { ligada: true, aparelho: atual.id };
-      pegar("btnTelaViva").textContent = "⏹ Parar";
+      pegar("btnTelaViva").textContent = "Parar";
       pegar("caixaTelaViva").classList.remove("escondido");
       pegar("infoTelaViva").textContent = "conectando...";
       quadroTelaViva();
@@ -3051,7 +3102,7 @@
         await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/parear-adb", {
           porta_conexao: pegar("parPortaCon").value.trim(), porta_pareamento: pegar("parPorta").value.trim(),
           codigo: pegar("parCodigo").value.trim() });
-        pegar("avisoParear").textContent = "✅ Pronto! Agora dá pra usar 📺 Tempo real e os botões neste celular.";
+        pegar("avisoParear").textContent = "Pronto! Agora dá pra usar 📺 Tempo real e os botões neste celular.";
         pegar("parCodigo").value = "";
       } catch (erro) { pegar("avisoParear").textContent = erro.message; }
     });
@@ -3081,7 +3132,7 @@
       janelaTV.diag = { inicio: Date.now(), eventos: [], tela: window.innerWidth + "x" + window.innerHeight };
       clearInterval(janelaTV.relogioDiag);
       janelaTV.relogioDiag = setInterval(function () { if (janelaTV.aberta) enviarDiag(); else clearInterval(janelaTV.relogioDiag); }, 4000);
-      pegar("tituloJanelaTV").textContent = (ICONES[atual.tipo] || "📺") + " " + atual.nome;
+      pegar("tituloJanelaTV").textContent = atual.nome;
       pegar("qualidadeJanelaTV").value = janelaTV.qualidade;
       pegar("janelaTV").classList.remove("escondido");
       document.body.style.overflow = "hidden";
@@ -3116,7 +3167,7 @@
         if (!r.ok) { let e = {}; try { e = await r.json(); } catch (x) { /* */ } throw new Error(e.erro || "Erro " + r.status); }
         if (!r.body || !r.body.getReader) throw new Error("navegador sem suporte a vídeo contínuo");
         janelaTV.sessao = r.headers.get("X-Sessao") || "";
-        janelaTV.muxer = new JMuxer({ node: v, mode: "video", flushingTime: 0, fps: 60, clearBuffer: true, debug: false, maxDelay: 300,
+        janelaTV.muxer = new JMuxer({ node: v, mode: "video", flushingTime: 0, fps: 30, clearBuffer: true, debug: false,
           onError: function () { estadoJanelaTV("o vídeo engasgou, continuando..."); } });
         const leitor = r.body.getReader();
         const relogio = setInterval(function () {  // mantém o atraso perto de zero
@@ -3125,9 +3176,7 @@
             if (v.buffered.length) {
               const fim = v.buffered.end(v.buffered.length - 1);
               const atraso = fim - v.currentTime;
-              if (atraso > 1.0) { v.currentTime = fim - 0.05; v.playbackRate = 1; }
-              else if (atraso > 0.25) v.playbackRate = 1.25;  // acelera um pouco em vez de pular (fica liso)
-              else v.playbackRate = 1;
+              if (atraso > 0.6) v.currentTime = fim - 0.05;  // ficou pra trás: pula pro mais novo
             }
             if (v.paused) v.play().catch(function () {});
           } catch (e) { /* */ }
@@ -3136,7 +3185,7 @@
             const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality().totalVideoFrames : 0;
             const fps = q ? Math.round((q - quadros0) * 1000 / (agora - ultimoTempo)) : 0;
             quadros0 = q;
-            estadoJanelaTV("● ao vivo" + (fps ? " · " + fps + " qps" : "") + " · " + Math.round(recebeu * 8 / 1000 / ((agora - ultimoTempo) / 1000)) + " kbit/s"
+            estadoJanelaTV("ao vivo" + (fps ? " · " + fps + " qps" : "") + " · " + Math.round(recebeu * 8 / 1000 / ((agora - ultimoTempo) / 1000)) + " kbit/s"
               + (janelaTV.sessao ? " · toque rápido" : ""));
             recebeu = 0; ultimoTempo = agora;
           }
@@ -3193,7 +3242,7 @@
           if (!janelaTV.aberta || janelaTV.modo !== "mjpeg") { clearInterval(relogio); return; }
           const agora = Date.now();
           const fps = Math.round((quadros - q0) * 1000 / (agora - ultimo)); q0 = quadros; ultimo = agora;
-          estadoJanelaTV(img.naturalWidth ? "● ao vivo" + (fps ? " · " + fps + " qps" : "") + " · toque rápido" : "conectando...");
+          estadoJanelaTV(img.naturalWidth ? "ao vivo" + (fps ? " · " + fps + " qps" : "") + " · toque rápido" : "conectando...");
           janelaTV.diag.quadros = quadros; janelaTV.diag.w = img.naturalWidth; janelaTV.diag.h = img.naturalHeight;
         }, 1000);
         setTimeout(function () {  // em 10 s nada apareceu: tenta o decodificador próprio
@@ -3302,7 +3351,7 @@
           resto = inicio >= 0 ? dados.slice(inicio) : dados.slice(0);
           const agora = Date.now();
           if (agora - t0 >= 1000) {
-            estadoJanelaTV("● ao vivo · " + Math.round((quadros - q0) * 1000 / (agora - t0)) + " qps · " + Math.round(recebeu * 8 / 1000 / ((agora - t0) / 1000)) + " kbit/s"
+            estadoJanelaTV("ao vivo · " + Math.round((quadros - q0) * 1000 / (agora - t0)) + " qps · " + Math.round(recebeu * 8 / 1000 / ((agora - t0) / 1000)) + " kbit/s"
               + (janelaTV.sessao ? " · toque rápido" : ""));
             q0 = quadros; recebeu = 0; t0 = agora;
           }
@@ -3333,7 +3382,7 @@
           const velho = foto.src;
           foto.src = url;
           if (velho.indexOf("blob:") === 0) setTimeout(function () { URL.revokeObjectURL(velho); }, 2000);
-          estadoJanelaTV("● fotos (modo lento)");
+          estadoJanelaTV("fotos (modo lento)");
         } catch (erro) {
           estadoJanelaTV(erro.message);
           await new Promise(function (ok) { setTimeout(ok, 2000); });
@@ -3481,12 +3530,12 @@
         if (!tocaveis.length) { caixa.textContent = "Não achei nada com esse nome nos Arquivos da casa."; return; }
         tocaveis.forEach(function (i) {
           const linha = criar("div", "linha-botoes"); linha.style.margin = "4px 0";
-          linha.appendChild(criar("span", "", ({ video: "🎞️ ", audio: "🎵 ", foto: "🖼️ " })[i.tipo] + i.nome));
-          const b = criar("button", "botao-mini", "▶ Passar na TV");
+          linha.appendChild(criar("span", "", ({ video: "", audio: "", foto: "" })[i.tipo] + i.nome));
+          const b = criar("button", "botao-mini", "Passar na TV");
           b.addEventListener("click", async function () {
             pegar("avisoBuscaTV").textContent = "Mandando pra TV...";
             try { await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/passar-arquivo", { caminho: i.caminho });
-              pegar("avisoBuscaTV").textContent = "▶ Passando " + i.nome + " na " + atual.nome + "."; }
+              pegar("avisoBuscaTV").textContent = "Passando " + i.nome + " na " + atual.nome + "."; }
             catch (e) { pegar("avisoBuscaTV").textContent = e.message; }
           });
           linha.appendChild(b); caixa.appendChild(linha);
@@ -3498,7 +3547,7 @@
     pegar("btnCinema").addEventListener("click", async function () {
       if (!atual) return;
       pegar("avisoBuscaTV").textContent = "Ligando o modo cinema...";
-      try { const r = await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/cinema", {}); pegar("avisoBuscaTV").textContent = "🍿 " + r.mensagem; }
+      try { const r = await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/cinema", {}); pegar("avisoBuscaTV").textContent = "" + r.mensagem; }
       catch (e) { pegar("avisoBuscaTV").textContent = e.message; }
     });
     async function carregarLembretes(dados) {
@@ -3509,7 +3558,7 @@
         if (!d.itens.length) { caixa.appendChild(criar("p", "detalhe", "Nenhum lembrete marcado.")); return; }
         d.itens.forEach(function (l) {
           const linha = criar("div", "linha-botoes"); linha.style.margin = "4px 0";
-          linha.appendChild(criar("span", "", "⏰ " + l.descricao.replace(/^\[\w+\] /, "")));
+          linha.appendChild(criar("span", "", "" + l.descricao.replace(/^\[\w+\] /, "")));
           const b = criar("button", "cinza botao-mini", "Apagar");
           b.addEventListener("click", async function () {
             try { carregarLembretes(await postar("/api/lembretes", { acao: "apagar", id: l.id })); } catch (e) { /* */ }
@@ -3553,7 +3602,7 @@
         d.alarmes.forEach(function (a) {
           const linha = criar("div", "linha-botoes");
           linha.style.margin = "4px 0";
-          linha.appendChild(criar("span", "", "⏰ " + a.hora + " · " + a.dias.map(function (i) { return NOMES_DIAS[i]; }).join(", ") + " · volume " + a.volume));
+          linha.appendChild(criar("span", "", "" + a.hora + " · " + a.dias.map(function (i) { return NOMES_DIAS[i]; }).join(", ") + " · volume " + a.volume));
           const b = criar("button", "cinza botao-mini", "Apagar");
           b.addEventListener("click", async function () {
             try { await postar("/api/alarmes", { acao: "apagar", id: a.id }); carregarUsoTV(); } catch (e) { pegar("avisoAlarme").textContent = e.message; }
@@ -3583,7 +3632,7 @@
       if (!atual) return;
       try {
         const r = await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/tocar", {});
-        pegar("aviso").textContent = r.som ? "📣 Tocando o celular!" : "Acordei a tela e mandei o aviso (não achei o toque pra tocar).";
+        pegar("aviso").textContent = r.som ? "Tocando o celular!" : "Acordei a tela e mandei o aviso (não achei o toque pra tocar).";
       } catch (erro) { pegar("aviso").textContent = erro.message; }
     });
 
@@ -3621,9 +3670,9 @@
       const t = pegar("statusAppAvisos");
       try {
         const r = await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/app-avisos", { acao: "status" });
-        t.textContent = r.instalado ? "✅ App de avisos instalado nessa TV. As mensagens já aparecem no canto. (Dá pra reinstalar se der problema.)" :
+        t.textContent = r.instalado ? "App de avisos instalado nessa TV. As mensagens já aparecem no canto. (Dá pra reinstalar se der problema.)" :
           "Ainda não instalado nessa TV. Clique em Instalar (leva uns 20 segundos).";
-        pegar("btnInstalarAvisos").textContent = r.instalado ? "↻ Reinstalar nesta TV" : "📲 Instalar nesta TV";
+        pegar("btnInstalarAvisos").textContent = r.instalado ? "Reinstalar nesta TV" : "Instalar nesta TV";
       } catch (erro) { t.textContent = erro.message; }
     }
     document.querySelectorAll("[data-avisos]").forEach(function (b) {
@@ -3635,7 +3684,7 @@
         t.textContent = "Instalando na TV e mandando um teste (uns 20 segundos)... se a TV perguntar alguma coisa, aceite.";
         try {
           const r = await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/app-avisos", { acao: acao });
-          t.textContent = r.funcionando ? "🎉 Instalado! Apareceu um aviso no canto da TV? A partir de agora as mensagens vão por ele."
+          t.textContent = r.funcionando ? "Instalado! Apareceu um aviso no canto da TV? A partir de agora as mensagens vão por ele."
             : "Instalou, mas o teste não passou: " + (r.erro_teste || "sem resposta") + ". Tente Reinstalar.";
         } catch (erro) { t.textContent = erro.message; }
         b.disabled = false;
@@ -3666,7 +3715,7 @@
           const t = criar("div");
           t.appendChild(criar("strong", "", d.temp + "°C"));
           t.appendChild(criar("small", "", d.texto + " · " + d.min + "° / " + d.max + "°" + (d.chuva !== null && d.chuva !== undefined ? " · 💧" + d.chuva + "%" : "")));
-          t.appendChild(criar("small", "", (d.auto ? "📍 " : "") + d.cidade + " · sensação " + d.sensacao + "°"));
+          t.appendChild(criar("small", "", (d.auto ? "" : "") + d.cidade + " · sensação " + d.sensacao + "°"));
           t.lastChild.style.display = "block";
           caixa.appendChild(t);
         }
@@ -3722,13 +3771,13 @@
           if (ir) b.addEventListener("click", function () { mostrarAba(ir); });
           caixa.appendChild(b);
         };
-        if (d.fora_agora) pilha("🌐 Internet fora do ar agora", "internet", true);
-        else if (d.internet) pilha("🌐 " + Math.round(d.internet.baixa) + " Mbps", "internet");
-        if (d.quedas_hoje) pilha("⚠️ " + d.quedas_hoje + (d.quedas_hoje === 1 ? " queda" : " quedas") + " hoje", "internet", true);
-        if (d.em_casa !== null) pilha("🏠 " + d.em_casa + (d.em_casa === 1 ? " pessoa" : " pessoas") + " em casa", meuPapel === "admin" ? "rede" : null);
-        if (d.bloqueados !== null && meuPapel === "admin") pilha("🛡️ " + d.bloqueados.toLocaleString("pt-BR") + " anúncios bloqueados", "bloqueador");
-        if (meuPapel === "admin") pilha("🖥️ " + d.servidores + (d.servidores === 1 ? " servidor" : " servidores") + " no ar", "servidores");
-        if (d.timers) pilha("⏲️ " + d.timers + " timer" + (d.timers > 1 ? "s" : "") + " ligado" + (d.timers > 1 ? "s" : ""));
+        if (d.fora_agora) pilha("Internet fora do ar agora", "internet", true);
+        else if (d.internet) pilha("" + Math.round(d.internet.baixa) + " Mbps", "internet");
+        if (d.quedas_hoje) pilha("" + d.quedas_hoje + (d.quedas_hoje === 1 ? " queda" : " quedas") + " hoje", "internet", true);
+        if (d.em_casa !== null) pilha("" + d.em_casa + (d.em_casa === 1 ? " pessoa" : " pessoas") + " em casa", meuPapel === "admin" ? "rede" : null);
+        if (d.bloqueados !== null && meuPapel === "admin") pilha("" + d.bloqueados.toLocaleString("pt-BR") + " anúncios bloqueados", "bloqueador");
+        if (meuPapel === "admin") pilha("" + d.servidores + (d.servidores === 1 ? " servidor" : " servidores") + " no ar", "servidores");
+        if (d.timers) pilha("" + d.timers + " timer" + (d.timers > 1 ? "s" : "") + " ligado" + (d.timers > 1 ? "s" : ""));
       } catch (erro) { caixa.innerHTML = ""; }
     }
 
@@ -3744,15 +3793,15 @@
         const tvs = aparelhos.filter(function (a) { return a.tipo === "tv"; });
         d.itens.slice(0, 8).forEach(function (m) {
           const r = criar("div", "recado" + (m.fixado ? " fixado" : ""));
-          r.appendChild(criar("p", "", (m.fixado ? "📌 " : "") + m.texto));
+          r.appendChild(criar("p", "", (m.fixado ? "" : "") + m.texto));
           r.appendChild(criar("small", "", m.autor_nome + " · " + tempoAtras(m.t)));
           const acoes = criar("div", "acoes-recado");
-          const fixar = criar("button", "", m.fixado ? "Desafixar" : "📌 Fixar");
+          const fixar = criar("button", "", m.fixado ? "Desafixar" : "Fixar");
           fixar.addEventListener("click", async function () { await postar("/api/mural/" + m.id + "/fixar", {}); carregarMural(); });
           acoes.appendChild(fixar);
           if (tvs.length) {
             const sel = criar("select");
-            sel.appendChild(new Option("📺 Mostrar na TV…", ""));
+            sel.appendChild(new Option("Mostrar na TV…", ""));
             tvs.forEach(function (t) { sel.appendChild(new Option(t.nome, t.id)); });
             sel.addEventListener("change", async function () {
               if (!sel.value) return;
@@ -3794,7 +3843,7 @@
       document.querySelectorAll("[data-timer-card]").forEach(function (el) {
         const fim = timersAtivos[el.getAttribute("data-timer-card")];
         el.classList.toggle("escondido", !fim);
-        if (fim) el.textContent = "⏲️ desliga em " + Math.max(1, Math.round((fim - Date.now() / 1000) / 60)) + " min";
+        if (fim) el.textContent = "desliga em " + Math.max(1, Math.round((fim - Date.now() / 1000) / 60)) + " min";
       });
     }
     function desenharTimer() {
@@ -3819,14 +3868,14 @@
     async function carregarQuedas() {
       try {
         const d = await api("/api/internet/quedas");
-        pegar("resumoQuedas").textContent = (d.fora_agora ? "⚠️ A internet está fora agora. " : "") +
+        pegar("resumoQuedas").textContent = (d.fora_agora ? "A internet está fora agora. " : "") +
           (d.total_30d ? d.total_30d + (d.total_30d === 1 ? " queda" : " quedas") + " nos últimos 30 dias, " + d.minutos_30d + " min sem internet no total." : "Nenhuma queda nos últimos 30 dias. 🎉");
         const lista = pegar("listaQuedas");
         lista.innerHTML = "";
         d.quedas.slice(0, 10).forEach(function (q) {
           const de = new Date(q.de * 1000), ate = new Date(q.ate * 1000);
           const linha = criar("div", "linha-item");
-          linha.appendChild(criar("span", "texto", "📉 " + de.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }) +
+          linha.appendChild(criar("span", "texto", "" + de.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }) +
             " · " + de.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) + " até " + ate.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })));
           linha.appendChild(criar("span", "detalhe", Math.max(1, Math.round((q.ate - q.de) / 60)) + " min"));
           lista.appendChild(linha);
@@ -3841,15 +3890,15 @@
       try {
         await postar("/api/eu/silencio", { ligar: pegar("silencioLigado").checked, de: pegar("silencioDe").value, ate: pegar("silencioAte").value });
         pegar("avisoCelular").textContent = pegar("silencioLigado").checked
-          ? "🌙 Das " + pegar("silencioDe").value + " às " + pegar("silencioAte").value + " só chegam alertas importantes." : "Não perturbe desligado.";
+          ? "Das " + pegar("silencioDe").value + " às " + pegar("silencioAte").value + " só chegam alertas importantes." : "Não perturbe desligado.";
       } catch (erro) { pegar("avisoCelular").textContent = erro.message; }
     }
 
     // ---------- Busca rápida (Ctrl+K ou /) ----------
-    const NOMES_TELAS = { dispositivos: "🏠 Início", cenas: "✨ Cenas", arquivos: "📁 Arquivos", assistente: "🤖 Assistente",
-      historico: "🕘 Histórico", usuarios: "👥 Usuários", atualizacoes: "🔄 Atualizações", conta: "👤 Minha conta", mais: "☰ Mais",
-      enviar: "📤 Enviar arquivos", servidores: "🖥️ Servidores", rede: "📶 Rede de casa", backup: "💾 Backup", internet: "🌐 Internet",
-      bloqueador: "🛡️ Bloqueador", fora: "📱 App e acesso de fora", nuvem: "☁️ Nuvem da casa" };
+    const NOMES_TELAS = { dispositivos: "Início", cenas: "Cenas", arquivos: "Arquivos", assistente: "Assistente",
+      historico: "Histórico", usuarios: "Usuários", atualizacoes: "Atualizações", conta: "Minha conta", mais: "Mais",
+      enviar: "Enviar arquivos", servidores: "Servidores", rede: "Rede de casa", backup: "Backup", internet: "Internet",
+      bloqueador: "Bloqueador", fora: "App e acesso de fora", nuvem: "Nuvem da casa" };
     let opcoesPaleta = [], posPaleta = 0, cenasPaleta = [];
     function abrirPaleta() {
       pegar("paleta").classList.remove("escondido");
@@ -3870,7 +3919,7 @@
           if (a.tipo === "notebook" || a.tipo === "servidor") abrirComputador(a); else abrirControle(a); } });
       });
       cenasPaleta.forEach(function (c) {
-        todas.push({ texto: "▶ " + c.nome, dica: "rodar cena", fazer: async function () {
+        todas.push({ texto: "" + c.nome, dica: "rodar cena", fazer: async function () {
           contarUso("c:" + c.id);
           mostrarAba("dispositivos");
           try { await postar("/api/cenas/" + encodeURIComponent(c.id) + "/executar", {}); alertaRapido("\"" + c.nome + "\" iniciada."); }
@@ -3934,7 +3983,7 @@
       pegar("tourProximo").textContent = passoTour === PASSOS_TOUR.length - 1 ? "Começar" : "Próximo";
     }
     function abrirTour() { passoTour = 0; mostrarPassoTour(); pegar("tour").classList.remove("escondido"); }
-    function fecharTour() { pegar("tour").classList.add("escondido"); guardar("tour_" + (meuUsuario || ""), "1"); }
+    function fecharTour() { pegar("tour").classList.add("escondido"); guardar("tour_" + (meuUsuario || ""), "1"); postar("/api/eu/tour", {}).catch(function () {}); }
     pegar("tourPular").addEventListener("click", fecharTour);
     pegar("tourProximo").addEventListener("click", function () {
       if (passoTour >= PASSOS_TOUR.length - 1) { fecharTour(); return; }
@@ -3991,7 +4040,7 @@
       b.addEventListener("click", async function () {
         try {
           const c = await postar("/api/cenas/prontas", { modelo: b.dataset.pronta });
-          pegar("avisoCenas").textContent = "✅ Cena \"" + c.nome + "\" criada. Toque nela pra rodar, ou ponha um horário.";
+          pegar("avisoCenas").textContent = "Cena \"" + c.nome + "\" criada. Toque nela pra rodar, ou ponha um horário.";
           carregarCenas();
         } catch (erro) { pegar("avisoCenas").textContent = erro.message; }
       });
@@ -4004,7 +4053,7 @@
         pegar("tgSemToken").classList.toggle("escondido", d.configurado);
         pegar("tgComToken").classList.toggle("escondido", !d.configurado);
         if (!d.configurado) return;
-        pegar("tgStatus").textContent = d.rodando ? "✅ Bot ligado" + (d.bot ? ": @" + d.bot : "") + "." : (d.erro || "Ligando o bot...");
+        pegar("tgStatus").textContent = d.rodando ? "Bot ligado" + (d.bot ? ": @" + d.bot : "") + "." : (d.erro || "Ligando o bot...");
         const link = pegar("tgLink");
         link.classList.toggle("escondido", !d.bot);
         if (d.bot) link.href = "https://t.me/" + d.bot + (d.codigo ? "?start=" + d.codigo : "");
@@ -4017,7 +4066,7 @@
         }
         d.chats.forEach(function (c) {
           const linha = document.createElement("div"); linha.className = "linha-botoes"; linha.style.margin = "4px 0";
-          const nome = document.createElement("span"); nome.textContent = "💬 " + c.nome + " (" + c.usuario + ")";
+          const nome = document.createElement("span"); nome.textContent = "" + c.nome + " (" + c.usuario + ")";
           const b = document.createElement("button"); b.className = "cinza botao-mini"; b.textContent = "Tirar";
           b.addEventListener("click", async function () {
             try { carregarTelegram(await postar("/api/telegram", { acao: "remover", chat: c.id })); } catch (e) { pegar("avisoTg").textContent = e.message; }
@@ -4109,7 +4158,7 @@
         if (k.indexOf("d:") === 0) {
           const a = aparelhos.find(function (x) { return x.id === k.slice(2); });
           if (!a) return;
-          const chip = criar("button", "chip", (ICONES[a.tipo] || "📺") + " " + a.nome);
+          const chip = criar("button", "chip", a.nome);
           chip.addEventListener("click", function () {
             if (a.tipo === "pc" || a.tipo === "notebook" || a.tipo === "servidor") abrirComputador(a); else abrirControle(a);
           });
@@ -4117,7 +4166,7 @@
         } else if (k.indexOf("c:") === 0) {
           const c = cenas.find(function (x) { return x.id === k.slice(2); });
           if (!c) return;
-          const chip = criar("button", "chip", "▶ " + c.nome);
+          const chip = criar("button", "chip", "" + c.nome);
           chip.addEventListener("click", async function () {
             contarUso("c:" + c.id);
             try { await postar("/api/cenas/" + encodeURIComponent(c.id) + "/executar", {}); pegar("avisoDisp").textContent = "\"" + c.nome + "\" iniciada."; }
@@ -4164,7 +4213,7 @@
           if (it.avisar) partes.push("avisa no 🔔");
           t.appendChild(criar("p", "detalhe", partes.join(" · ")));
           linha.appendChild(t);
-          const ativa = criar("button", "cinza", it.ativa ? "⏸ Pausar" : "▶ Ativar");
+          const ativa = criar("button", "cinza", it.ativa ? "Pausar" : "Ativar");
           ativa.addEventListener("click", async function () {
             await postar("/api/rotinas", Object.assign({}, it, { ativa: !it.ativa }));
             carregarRotinas();
@@ -4202,7 +4251,7 @@
           t.appendChild(criar("strong", "", new Date(b.quando * 1000).toLocaleString("pt-BR")));
           t.appendChild(criar("p", "detalhe", rotulo + " · " + tamanhoBonito(b.tamanho)));
           linha.appendChild(t);
-          const baixar = criar("button", "cinza", "⬇ Baixar");
+          const baixar = criar("button", "cinza", "Baixar");
           baixar.addEventListener("click", async function () {
             const l = await api("/api/backups/link?nome=" + encodeURIComponent(b.nome));
             const a = document.createElement("a");
@@ -4210,7 +4259,7 @@
             document.body.appendChild(a); a.click(); a.remove();
           });
           linha.appendChild(baixar);
-          const restaurar = criar("button", "cinza", "↩ Restaurar");
+          const restaurar = criar("button", "cinza", "Restaurar");
           let armado = false;
           restaurar.addEventListener("click", async function () {
             if (!armado) { armado = true; restaurar.textContent = "Clique de novo pra confirmar"; return; }
@@ -4305,7 +4354,7 @@
         const d = await api("/api/bloqueador");
         pegar("dnsLigado").checked = d.ligado;
         pegar("dnsIp").textContent = d.ip;
-        pegar("dnsStatus").textContent = d.erro ? "⚠️ " + d.erro :
+        pegar("dnsStatus").textContent = d.erro ? "" + d.erro :
           d.rodando ? "Funcionando desde " + new Date(d.desde * 1000).toLocaleString("pt-BR") + " · lista com " + d.total_lista.toLocaleString("pt-BR") + " endereços." :
           "Desligado.";
         const caixa = pegar("numerosDns");
@@ -4333,7 +4382,7 @@
         lib.innerHTML = "";
         d.liberados.forEach(function (dom) {
           const linha = criar("div", "linha-item");
-          linha.appendChild(criar("span", "texto", "✅ " + dom));
+          linha.appendChild(criar("span", "texto", "" + dom));
           const b = criar("button", "cinza", "Bloquear de novo");
           b.addEventListener("click", function () { liberarDominio(dom, false); });
           linha.appendChild(b);
@@ -4380,7 +4429,7 @@
     });
     async function carregarFora() {
       const instalado = window.matchMedia("(display-mode: standalone)").matches;
-      pegar("textoInstalar").textContent = instalado ? "✅ Você já está usando o app." :
+      pegar("textoInstalar").textContent = instalado ? "Você já está usando o app." :
         !window.isSecureContext ? "No celular, o Chrome só deixa instalar pelo endereço https (o de fora, abaixo). Abra ele no celular e use ⋮ → Instalar app / Adicionar à tela inicial." :
         pedidoInstalar ? "Toque no botão pra instalar." : "No Chrome: ⋮ → Instalar app. No iPhone (Safari): Compartilhar → Adicionar à Tela de Início.";
       if (meuPapel !== "admin") { pegar("foraLigado").disabled = true; }
@@ -4394,7 +4443,7 @@
         pegar("enderecoFora").textContent = d.url || "";
         pegar("foraStatus").textContent = !d.tem_programa
           ? "Falta o programa do Cloudflare: baixe o cloudflared-windows-amd64.exe no GitHub oficial do Cloudflare (github.com/cloudflare/cloudflared/releases), renomeie pra cloudflared.exe e coloque em " + d.pasta + "."
-          : d.erro ? "⚠️ " + d.erro : d.ligado && !d.url ? "Criando o endereço... (uns 10 segundos)" : d.ligado ? "Abra esse endereço no celular. Ele também chega no 🔔 quando muda." : "Desligado.";
+          : d.erro ? "" + d.erro : d.ligado && !d.url ? "Criando o endereço... (uns 10 segundos)" : d.ligado ? "Abra esse endereço no celular. Ele também chega no 🔔 quando muda." : "Desligado.";
         if (d.ligado && !d.url) setTimeout(function () { if (!pegar("secFora").classList.contains("escondido")) carregarFora(); }, 3000);
       } catch (erro) { pegar("foraStatus").textContent = erro.message; }
     }
@@ -4428,7 +4477,7 @@
           t.appendChild(criar("strong", "", j.nome || "Jellyfin"));
           t.appendChild(criar("p", "detalhe", j.url + (j.versao ? " · versão " + j.versao : "")));
           linha.appendChild(t);
-          const a = criar("a", "", "▶ Abrir");
+          const a = criar("a", "", "Abrir");
           a.href = j.url; a.target = "_blank"; a.rel = "noopener";
           a.className = "botao-link";
           linha.appendChild(a);
@@ -4447,7 +4496,7 @@
         aviso.textContent = "Conferindo o que já está no servidor...";
         const r = await postar("/api/fotos/faltando", { itens: arquivos.map(function (f) { return { nome: f.name, tamanho: f.size }; }) });
         const faltam = r.faltando.map(function (n) { return arquivos[n]; });
-        if (!faltam.length) { aviso.textContent = "✅ Tudo isso já estava no servidor."; return; }
+        if (!faltam.length) { aviso.textContent = "Tudo isso já estava no servidor."; return; }
         const total = faltam.reduce(function (s, f) { return s + f.size; }, 0) || 1;
         let feito = 0;
         pegar("progressoFotos").classList.remove("escondido");
@@ -4457,7 +4506,7 @@
           feito += faltam[i].size;
         }
         pegar("barraFotos").style.width = "100%";
-        aviso.textContent = "✅ " + faltam.length + " arquivos guardados em Arquivos → " + r.caminho + ".";
+        aviso.textContent = "" + faltam.length + " arquivos guardados em Arquivos → " + r.caminho + ".";
       } catch (erro) { aviso.textContent = erro.message; }
     });
 
@@ -4476,13 +4525,13 @@
           const texto = criar("div", "texto");
           const titulo = criar("strong", "", i.este ? (i.nome || "Este servidor") + " (este servidor)"
             : i.apelido || i.cadastrado || (i.roteador ? "Roteador" : "") || i.nome || i.fabricante || "Aparelho desconhecido");
-          if (i.dono_nome) titulo.appendChild(criar("span", "etiqueta recebe", "👤 " + i.dono_nome));
+          if (i.dono_nome) titulo.appendChild(criar("span", "etiqueta recebe", "" + i.dono_nome));
           if (i.cadastrado) titulo.appendChild(criar("span", "etiqueta", "cadastrado"));
           texto.appendChild(titulo);
           texto.appendChild(criar("small", "detalhe", [i.ip, i.mac, i.fabricante, i.cadastrado && i.nome ? i.nome : ""].filter(Boolean).join(" · ")));
           item.appendChild(texto);
           if (i.mac && !i.este) {
-            const editar = criar("button", "cinza botao-mini", "✏️ Nome");
+            const editar = criar("button", "cinza botao-mini", "Nome");
             editar.addEventListener("click", function () {
               if (texto.querySelector(".editar-nome")) return;
               const caixa = criar("div", "editar-nome");
@@ -4524,7 +4573,7 @@
                   const dia = de.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" });
                   const hora = function (d) { return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); };
                   const agoraConectado = Date.now() / 1000 - sx.ate < 400;
-                  caixa.appendChild(criar("div", "", "📶 " + dia + " · " + hora(de) + " até " + (agoraConectado ? "agora" : hora(ate))));
+                  caixa.appendChild(criar("div", "", "" + dia + " · " + hora(de) + " até " + (agoraConectado ? "agora" : hora(ate))));
                 });
               } catch (erro) { caixa.textContent = erro.message; }
             });
@@ -4608,12 +4657,12 @@
 
           const botoes = criar("div", "linha-botoes");
           if (!sv.este) {
-            const abrir = criar("button", "cinza", "🌐 Abrir o site dele");
+            const abrir = criar("button", "cinza", "Abrir o site dele");
             abrir.addEventListener("click", function () { window.open(sv.site, "_blank", "noopener"); });
             botoes.appendChild(abrir);
           }
           if (sv.aparelho_id) {
-            const ctl = criar("button", "", "💻 Controlar");
+            const ctl = criar("button", "", "Controlar");
             ctl.addEventListener("click", function () {
               const a = aparelhos.find(function (x) { return x.id === sv.aparelho_id; });
               if (a) abrirComputador(a);
@@ -4631,12 +4680,12 @@
             botoes.appendChild(cad);
           }
           if (sv.este) {
-            const atu = criar("button", "cinza", "🔄 Atualizações");
+            const atu = criar("button", "cinza", "Atualizações");
             atu.addEventListener("click", function () { mostrarAba("atualizacoes"); });
             botoes.appendChild(atu);
           }
           if (sv.online && i.inicia_com_windows !== undefined && i.inicia_com_windows !== null) {
-            const ini = criar("button", i.inicia_com_windows ? "" : "cinza", i.inicia_com_windows ? "⚡ Liga com o Windows: Sim" : "⚡ Liga com o Windows: Não");
+            const ini = criar("button", i.inicia_com_windows ? "" : "cinza", i.inicia_com_windows ? "Liga com o Windows: Sim" : "Liga com o Windows: Não");
             ini.title = "Abrir o Casa Conectada sozinho (minimizado) quando este computador ligar";
             ini.addEventListener("click", async function () {
               ini.disabled = true;
@@ -4750,7 +4799,7 @@
       const h = new Date().getHours();
       const parte = h < 12 ? "Bom dia" : (h < 18 ? "Boa tarde" : "Boa noite");
       const primeiro = String(nome || meuUsuario || "").split(" ")[0];
-      pegar("saudacao").textContent = parte + (primeiro ? ", " + primeiro : "") + " 👋";
+      pegar("saudacao").textContent = parte + (primeiro ? ", " + primeiro : "");
       const hoje = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
       pegar("dataHoje").textContent = hoje.charAt(0).toUpperCase() + hoje.slice(1);
     }
@@ -4806,7 +4855,7 @@
               if (f.url) {
                 const dica = pegar("respostaCasa");
                 dica.innerHTML = "";
-                dica.appendChild(document.createTextNode("🎤 Pra falar com a casa por voz no celular, abra pelo endereço seguro: "));
+                dica.appendChild(document.createTextNode("Pra falar com a casa por voz no celular, abra pelo endereço seguro: "));
                 const a = document.createElement("a"); a.href = f.url; a.textContent = f.url; a.style.color = "#8FB8FF";
                 dica.appendChild(a);
                 dica.classList.remove("escondido", "erro");
@@ -4828,7 +4877,7 @@
         r.onerror = function (e) {
           respostaCasa(e.error === "not-allowed" ? "O microfone está bloqueado neste site. Libere nas permissões do navegador." : "Não ouvi direito, tenta de novo.", true);
         };
-        r.onend = function () { ouvindo = null; botao.classList.remove("gravando"); botao.textContent = "🎤"; };
+        r.onend = function () { ouvindo = null; botao.classList.remove("gravando"); botao.innerHTML = icone("microfone"); };
         ouvindo = r;
         botao.classList.add("gravando");
         botao.textContent = "⏹";
@@ -4851,7 +4900,7 @@
           return;
         }
         dados.cenas.forEach(function (c) {
-          const chip = criar("button", "chip", "▶ " + c.nome);
+          const chip = criar("button", "chip", "" + c.nome);
           chip.title = c.resumo.join(" → ");
           chip.addEventListener("click", async function () {
             chip.disabled = true;
@@ -5111,7 +5160,7 @@
         r.onend = function () {
           ouvindo = null;
           botao.classList.remove("gravando");
-          botao.textContent = "🎤";
+          botao.innerHTML = icone("microfone");
         };
         r.start();
         ouvindo = r;
@@ -5138,7 +5187,7 @@
     }
     if (window.speechSynthesis) speechSynthesis.getVoices();  // já carrega a lista de vozes
     function pintarBotaoVoz() {
-      pegar("btnVozResposta").textContent = voz.ligada ? "🔊 Respostas faladas" : "🔇 Respostas em silêncio";
+      pegar("btnVozResposta").textContent = voz.ligada ? "Respostas faladas" : "Respostas em silêncio";
     }
     pintarBotaoVoz();
     pegar("btnVozResposta").addEventListener("click", function () {
@@ -5168,13 +5217,13 @@
       r.onerror = function (e) { if (e.error === "not-allowed") { pararConversa(); pegar("avisoIA").textContent = "O microfone está bloqueado neste site."; } };
       r.onend = function () { if (voz.conversando && !ouviu) setTimeout(ouvirConversa, 200); };
       voz.reconhecendo = r;
-      pegar("btnConversar").textContent = "⏹ Parar a conversa (ouvindo…)";
+      pegar("btnConversar").textContent = "Parar a conversa (ouvindo…)";
       try { r.start(); } catch (e) { /* já estava ouvindo */ }
     }
     function pararConversa() {
       voz.conversando = false;
       if (voz.reconhecendo) { try { voz.reconhecendo.abort(); } catch (e) { /* */ } }
-      pegar("btnConversar").textContent = "🗣️ Conversar por voz";
+      pegar("btnConversar").textContent = "Conversar por voz";
       pegar("btnConversar").classList.remove("gravando");
     }
     pegar("btnConversar").addEventListener("click", function () {
@@ -5285,7 +5334,7 @@
           item.appendChild(texto);
 
           if (u.pendente) {
-            const btnAprovar = criar("button", "", "✔ Aprovar");
+            const btnAprovar = criar("button", "", "Aprovar");
             btnAprovar.addEventListener("click", async function () {
               try {
                 await api("/api/usuarios/" + encodeURIComponent(u.usuario), { method: "PUT", body: JSON.stringify({ aprovar: true }) });
@@ -5380,7 +5429,11 @@
       telaDeEntrada(null);
       pegar("telaApp").classList.remove("escondido");
       mostrarAba("dispositivos");
-      if (!lerGuardado("tour_" + usuario)) abrirTour();
+      api("/api/eu").then(function (eu) {  // o "já vi o tour" fica no servidor (vale em qualquer endereço)
+        if (eu.tour_visto) return;
+        if (lerGuardado("tour_" + usuario)) postar("/api/eu/tour", {}).catch(function () {});
+        else abrirTour();
+      }).catch(function () { if (!lerGuardado("tour_" + usuario)) abrirTour(); });
       if (meuPapel === "admin") await migrarAntigos();
       await carregarDispositivos();
     }

@@ -301,7 +301,8 @@ def ler_usuarios():
         elif isinstance(valor, dict) and valor.get("hash"):
             papel = valor.get("papel") if valor.get("papel") in PAPEIS else "usuario"
             usuarios[nome] = {"hash": valor["hash"], "papel": papel}
-            for extra in ("email", "telefone", "nome", "foto", "foto_v", "pendente", "atualizado", "ntfy", "silencio"):
+            for extra in ("email", "telefone", "nome", "foto", "foto_v", "pendente", "atualizado", "ntfy", "silencio",
+                          "tour_visto"):
                 if valor.get(extra):
                     usuarios[nome][extra] = valor[extra]
     return usuarios
@@ -615,7 +616,19 @@ def login():
 def eu():
     info = ler_usuarios().get(request.usuario, {})
     return jsonify({"usuario": request.usuario, "papel": request.papel,
-                    "nome": info.get("nome") or request.usuario, "foto_v": info.get("foto_v", 0)})
+                    "nome": info.get("nome") or request.usuario, "foto_v": info.get("foto_v", 0),
+                    "tour_visto": bool(info.get("tour_visto"))})
+
+
+@app.route("/api/eu/tour", methods=["POST"])
+@exige_login
+def marcar_tour_visto():
+    """Guarda no servidor que a pessoa já viu o tour (vale em qualquer aparelho e endereço)."""
+    usuarios = ler_usuarios()
+    if request.usuario in usuarios and not usuarios[request.usuario].get("tour_visto"):
+        usuarios[request.usuario]["tour_visto"] = True
+        salvar_usuarios(usuarios)
+    return jsonify({"ok": True})
 
 
 # ---------- Usuários (só o administrador mexe) ----------
@@ -5152,7 +5165,7 @@ def rota_testar_internet():
 
 # ---------- Acesso de fora de casa (túnel do Cloudflare) ----------
 ARQ_TUNEL = PASTA_DADOS / "tunel.json"
-estado_tunel = {"proc": None, "url": "", "erro": ""}
+estado_tunel = {"proc": None, "url": "", "erro": "", "pid_externo": None}
 trava_tunel = threading.Lock()
 
 
@@ -5163,9 +5176,35 @@ def achar_cloudflared():
     return shutil.which("cloudflared") or ""
 
 
+def processo_vivo(pid):
+    """O programa com esse número ainda está rodando? (sem matar nada)"""
+    if not pid:
+        return False
+    try:
+        if sys.platform == "win32":
+            r = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/FO", "CSV", "/NH"], capture_output=True,
+                               text=True, timeout=8, creationflags=SEM_JANELA)
+            return "cloudflared" in r.stdout.lower()
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
+
+
+def tunel_rodando():
+    if estado_tunel["proc"] and estado_tunel["proc"].poll() is None:
+        return True
+    return bool(estado_tunel.get("pid_externo") and processo_vivo(estado_tunel["pid_externo"]))
+
+
 def ligar_tunel():
     with trava_tunel:
         if estado_tunel["proc"] and estado_tunel["proc"].poll() is None:
+            return True
+        cfg_salvo = ler_json(ARQ_TUNEL, {})
+        if cfg_salvo.get("pid") and cfg_salvo.get("url_atual") and processo_vivo(cfg_salvo["pid"]):
+            # o túnel continuou rodando quando o servidor religou: reaproveita (o endereço não muda)
+            estado_tunel.update(url=cfg_salvo["url_atual"], pid_externo=cfg_salvo["pid"], erro="")
             return True
         exe = achar_cloudflared()
         if not exe:
@@ -5189,6 +5228,9 @@ def ligar_tunel():
             achado = re.search(rb"https://[a-z0-9-]+\.trycloudflare\.com", linha)
             if achado and not estado_tunel["url"]:
                 estado_tunel["url"] = achado.group().decode()
+                cfg_novo = ler_json(ARQ_TUNEL, {})
+                cfg_novo.update(url_atual=estado_tunel["url"], pid=proc.pid)
+                salvar_json(ARQ_TUNEL, cfg_novo)
                 notificar(f"🌍 Acesso de fora ligado: {estado_tunel['url']}", "servidor", "admin", "fora")
         with trava_tunel:
             if estado_tunel["proc"] is proc:
@@ -5202,7 +5244,20 @@ def ligar_tunel():
 def desligar_tunel():
     with trava_tunel:
         proc = estado_tunel["proc"]
-        estado_tunel.update(proc=None, url="", erro="")
+        externo = estado_tunel.get("pid_externo")
+        estado_tunel.update(proc=None, url="", erro="", pid_externo=None)
+    cfg_t = ler_json(ARQ_TUNEL, {})
+    if cfg_t.pop("pid", None) or cfg_t.pop("url_atual", None):
+        salvar_json(ARQ_TUNEL, cfg_t)
+    if externo and processo_vivo(externo):
+        try:
+            if sys.platform == "win32":
+                subprocess.run(["taskkill", "/PID", str(int(externo)), "/F"], capture_output=True, timeout=10,
+                               creationflags=SEM_JANELA)
+            else:
+                os.kill(int(externo), 15)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            pass
     if proc:
         try:
             proc.terminate()
@@ -5213,7 +5268,7 @@ def desligar_tunel():
 @app.route("/api/fora")
 @exige_admin
 def rota_fora():
-    ligado = bool(estado_tunel["proc"] and estado_tunel["proc"].poll() is None)
+    ligado = tunel_rodando()
     cfg_tunel = ler_json(ARQ_TUNEL, {})
     return jsonify({"tem_programa": bool(achar_cloudflared()), "ligado": ligado, "url": estado_tunel["url"],
                     "fixo": bool(cfg_tunel.get("token")), "endereco_fixo": cfg_tunel.get("endereco_fixo", ""),
@@ -6560,7 +6615,7 @@ def abrir_scrcpy(aparelho, tamanho, taxa, opcoes_codec, com_controle, sessao):
                              f"CLASSPATH={JAR_TV} app_process / com.genymobile.scrcpy.Server {VERSAO_SCRCPY} "
                              f"scid={scid} tunnel_forward=true audio=false control={'true' if com_controle else 'false'} "
                              f"cleanup=false raw_stream=true video_codec=h264 max_size={tamanho} video_bit_rate={taxa} "
-                             f"max_fps=60 stay_awake=false clipboard_autosync=false log_level=warn "
+                             f"max_fps=30 stay_awake=false clipboard_autosync=false log_level=warn "
                              f"video_codec_options={opcoes_codec}"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=SEM_JANELA)
 
@@ -7599,10 +7654,10 @@ def _tv_principal(tvs):
 
 
 MODELOS_CENA = {
-    "dormir": "Hora de dormir 🌙",
-    "sair": "Saí de casa 🚪",
-    "cinema": "Cinema 🍿",
-    "bomdia": "Bom dia ☀️",
+    "dormir": "Hora de dormir",
+    "sair": "Saí de casa",
+    "cinema": "Cinema",
+    "bomdia": "Bom dia",
 }
 
 
@@ -7655,7 +7710,8 @@ def laco_tunel():
     time.sleep(90)
     while True:
         try:
-            if ler_json(ARQ_TUNEL, {}).get("ligado") and not (estado_tunel["proc"] and estado_tunel["proc"].poll() is None):
+            if ler_json(ARQ_TUNEL, {}).get("ligado") and not tunel_rodando():
+                estado_tunel.update(url="", pid_externo=None)
                 ligar_tunel()
         except Exception as erro:
             print("Túnel:", erro)
@@ -8347,6 +8403,14 @@ if __name__ == "__main__":
         threading.Thread(target=instalar_ffmpeg, daemon=True).start()
     if config_bloqueador()["ligado"]:
         threading.Thread(target=ligar_bloqueador, daemon=True).start()
+    if sys.platform == "win32" and achar_cloudflared():
+        try:  # túneis velhos que ficaram rodando de religamentos antigos (menos o atual)
+            manter = ler_json(ARQ_TUNEL, {}).get("pid") or 0
+            subprocess.run(["powershell", "-NoProfile", "-Command",
+                            f"Get-Process cloudflared -ErrorAction SilentlyContinue | Where-Object {{ $_.Id -ne {int(manter)} }} | "
+                            "Stop-Process -Force"], capture_output=True, timeout=20, creationflags=SEM_JANELA)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            pass
     if ler_json(ARQ_TUNEL, {}).get("ligado"):
         ligar_tunel()
     app.run(host="0.0.0.0", port=PORTA, threaded=True)

@@ -3377,6 +3377,7 @@
     }
     function iniciarJanelaTV() {
       clearTimeout(janelaTV.avisoEspera);
+      janelaTV.tentativas = 0;
       if (janelaTV.alvo && janelaTV.alvo !== "tv") {
         janelaTV.avisoEspera = setTimeout(function () {
           if (janelaTV.aberta && !janelaTV.sessao) estadoJanelaTV(janelaTV.info && janelaTV.info.sem_pedir ? "conectando..." : "esperando aceitarem no aparelho (a pergunta aparece na tela dele)...");
@@ -3525,6 +3526,7 @@
         if (janelaTV.aberta && janelaTV.modo === "video") { estadoJanelaTV("reconectando..."); setTimeout(function () { if (janelaTV.aberta) iniciarJanelaTV(); }, 800); }
       } catch (erro) {
         if (!janelaTV.aberta || erro.name === "AbortError") return;
+        if (janelaTV.alvo && janelaTV.alvo !== "tv") { estadoJanelaTV("Sem vídeo: " + erro.message); return; }  // fotos só existe pra TV
         iniciarFotosJanelaTV("Sem vídeo (" + erro.message + "). Mostrando fotos.");
       }
     }
@@ -3572,6 +3574,13 @@
       } catch (erro) {
         if (!janelaTV.aberta || !ligado) return;
         diag("imagens rápidas falhou: " + erro.message);
+        if (janelaTV.alvo && janelaTV.alvo !== "tv") {  // computador/celular: os modos de reserva da TV não servem, tenta de novo
+          janelaTV.tentativas = (janelaTV.tentativas || 0) + 1;
+          if (janelaTV.tentativas > 3 || /aceit|recus/i.test(erro.message)) { estadoJanelaTV(erro.message); return; }
+          estadoJanelaTV("reconectando... (" + erro.message + ")");
+          setTimeout(function () { if (janelaTV.aberta) iniciarJpegJanelaTV(); }, 2000);
+          return;
+        }
         if (/preparando/.test(erro.message)) estadoJanelaTV(erro.message);
         janelaTV.semMjpeg = true;
         setTimeout(function () { janelaTV.semMjpeg = false; }, 60000);
@@ -3750,6 +3759,7 @@
           setTimeout(function () { if (janelaTV.aberta) iniciarJanelaTV(); }, 800);
           return;
         }
+        if (janelaTV.alvo && janelaTV.alvo !== "tv") { estadoJanelaTV("Sem vídeo: " + erro.message); return; }  // fotos só existe pra TV
         iniciarFotosJanelaTV("Sem vídeo (" + erro.message + "). Mostrando fotos.");
       }
     }

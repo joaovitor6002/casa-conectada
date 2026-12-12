@@ -9,6 +9,7 @@
 Precisa: pip install aiortc   (traz o PyAV junto)
 """
 import asyncio
+import concurrent.futures
 import fractions
 import hashlib
 import hmac
@@ -200,7 +201,7 @@ class TelaTrack(VideoStreamTrack):
         quadro = None
         if s.liberado:
             try:
-                quadro = await asyncio.get_running_loop().run_in_executor(None, s.capturar)
+                quadro = await asyncio.get_running_loop().run_in_executor(s.captura, s.capturar)
             except Exception as e:  # tela de bloqueio, etc.: manda preto e avisa uma vez
                 s.avisar_erro(str(e))
         if quadro is None:
@@ -230,6 +231,7 @@ class SessaoRemota:
         self.tela = None
         self.entrada = None
         self.trava_tela = threading.Lock()
+        self.captura = concurrent.futures.ThreadPoolExecutor(max_workers=1)  # a tela do Windows sempre lida pela mesma thread
         self.arquivos = {}
         self.encerrada = False
         self.aviso_erro = ""
@@ -409,6 +411,7 @@ class SessaoRemota:
             if self.tela:
                 self.tela.fechar()
                 self.tela = None
+        self.captura.shutdown(wait=False)
         for f, _c in self.arquivos.values():
             try:
                 f.close()

@@ -940,6 +940,11 @@
         <!-- Controle de computador (notebook / servidor) -->
         <section id="secComputador" class="escondido">
           <h2 class="titulo-secao" id="tituloComputador">Computador</h2>
+          <div class="painel escondido" id="painelTelaPc">
+            <h3>Tela do computador</h3>
+            <p class="detalhe" style="margin-bottom:10px">Ver e controlar com mouse e teclado, como no AnyDesk.</p>
+            <button id="btnTelaPc">Ver e controlar a tela</button>
+          </div>
           <div class="painel">
             <div id="infoPc" class="info-aparelho"></div>
             <p id="semAgente" class="detalhe escondido" style="margin-bottom:12px"></p>
@@ -1866,10 +1871,28 @@
         elementosStatus[a.id] = { ponto: ponto, texto: texto, banner: banner, tipo: tipo };
         banner.appendChild(linhaStatus);
 
+        const semApp = !a.agente && tipo === "celular" && (a.so === "android" || a.so === "ios");
         if (tipo === "notebook" || tipo === "servidor") {
-          const btnPc = criar("button", "", "Controlar");
+          const btnPc = criar("button", a.agente ? "cinza" : "", "Controlar");
           btnPc.addEventListener("click", function () { abrirComputador(a); });
+          if (a.agente) {
+            const btnTela = criar("button", "", "Ver a tela");
+            btnTela.addEventListener("click", function () { abrirAcessoRemoto(a); });
+            corpo.appendChild(btnTela);
+          }
           corpo.appendChild(btnPc);
+        } else if (a.agente) {  // celular com o app de acesso: vai direto pra tela
+          const btnTela = criar("button", "", "Ver e controlar a tela");
+          btnTela.addEventListener("click", function () { abrirAcessoRemoto(a); });
+          corpo.appendChild(btnTela);
+        } else if (semApp) {
+          corpo.appendChild(criar("p", "detalhe", a.so === "ios" ? "iPhone: a Apple não deixa ver nem controlar a tela por app."
+            : "Pra ver e controlar, instale o app Casa Conectada Acesso no celular (não precisa de depuração)."));
+          if (a.so !== "ios") {
+            const btnApp = criar("button", "", "Instalar o app");
+            btnApp.addEventListener("click", function () { irParearRemoto(a.id); });
+            corpo.appendChild(btnApp);
+          }
         } else {
           const rapidas = criar("div", "acoes-rapidas");
           [["volMenos", "VOLUME_DOWN", "Volume −"], ["volMais", "VOLUME_UP", "Volume +"], ["mudo", "MUTE", "Mudo"],
@@ -2257,6 +2280,8 @@
 
     // ---------- Abrir o controle certo para cada tipo ----------
     function abrirControle(a) {
+      if (a.agente && a.tipo !== "tv") { abrirAcessoRemoto(a); return; }  // celular com o app: a tela de acesso é o controle
+      if (a.tipo === "celular" && (a.so === "android" || a.so === "ios")) { irParearRemoto(a.id); return; }
       atual = a;
       contarUso("d:" + a.id);
       setTimeout(desenharTimer, 0);
@@ -2301,6 +2326,7 @@
       }
     }
     pegar("btnAtualizarCelular").addEventListener("click", carregarInfoCelular);
+    pegar("btnTelaPc").addEventListener("click", function () { if (pcAtual) abrirAcessoRemoto(pcAtual); });
     pegar("btnVerTela").addEventListener("click", async function () {
       const b = pegar("btnVerTela");
       b.disabled = true;
@@ -2328,6 +2354,7 @@
       pegar("secComputador").classList.remove("escondido");
       history.pushState({ aba: "dispositivos", painel: true }, "", "#computador");
       pegar("tituloComputador").textContent = a.nome;
+      pegar("painelTelaPc").classList.toggle("escondido", !a.agente);
       pegar("pcLigar").classList.toggle("escondido", !a.mac);
       pegar("avisoPc").textContent = "";
       window.scrollTo(0, 0);
@@ -3886,6 +3913,16 @@
     pegar("btnGerarCodigo").addEventListener("click", gerarCodigoRemoto);
     pegar("btnFecharParear").addEventListener("click", function () { pegar("painelParear").classList.add("escondido"); clearInterval(remoto.relogio); remoto.esperandoId = null; });
     pegar("parearAparelho").addEventListener("change", ajustarParearNovo);
+    async function abrirAcessoRemoto(a) {  // de qualquer lugar do site: abre a janela de acesso do aparelho
+      if (!remoto.lista.length) { try { const d = await api("/api/remoto/aparelhos"); remoto.lista = d.aparelhos; remoto.endereco = d.endereco; remoto.fora = d.fora; remoto.temApk = d.apk; } catch (e) { /* */ } }
+      const info = remoto.lista.find(function (x) { return x.id === a.id; });
+      abrirJanelaRemota(info || { id: a.id, nome: a.nome, tipo: a.tipo, agente: a.agente, so: a.so });
+    }
+    async function irParearRemoto(id) {
+      mostrarAba("remoto");
+      await carregarRemoto();
+      abrirPareamento(id);
+    }
     function abrirJanelaRemota(a) {
       atual = aparelhos.find(function (x) { return x.id === a.id; }) || { id: a.id, nome: a.nome, tipo: a.tipo, agente: a.agente, so: a.so };
       atual.agente = a.agente; atual.so = a.so;

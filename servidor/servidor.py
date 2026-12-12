@@ -5988,12 +5988,14 @@ def executar_no_linux(acao):
 def conflitos_de_ip(lista):
     eu = ip_da_rede()
     contagem = {}
+    def conta(d):  # aparelho com o app de acesso é achado pelo app, o IP dele não importa
+        return d.get("tipo") not in ("servidor", "notebook") and not d.get("agente") and d.get("ip")
     for d in lista:
-        if d.get("tipo") not in ("servidor", "notebook"):
+        if conta(d):
             contagem[d.get("ip")] = contagem.get(d.get("ip"), 0) + 1
     avisos = {}
     for d in lista:
-        if d.get("tipo") in ("servidor", "notebook"):
+        if not conta(d):
             continue
         if contagem.get(d.get("ip"), 0) > 1:
             avisos[d["id"]] = "Outro aparelho está salvo com o mesmo IP."

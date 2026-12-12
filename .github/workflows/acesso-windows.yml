@@ -1,0 +1,42 @@
+name: Casa Conectada Acesso (Windows)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "acesso-pc/**"
+      - "servidor/agente.py"
+      - ".github/workflows/acesso-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar
+        run: pip install aiortc pyinstaller
+      - name: Testar (liga no ponto de encontro de verdade)
+        run: python acesso-pc/acesso.py --teste
+      - name: Montar o .exe
+        run: >
+          pyinstaller --onefile --noconsole --name CasaConectadaAcesso --icon acesso-pc/icone.ico
+          --paths servidor --hidden-import agente
+          --collect-all aiortc --collect-all av --collect-all aioice --collect-all pylibsrtp
+          acesso-pc/acesso.py
+      - name: Publicar
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: acesso-v1.0.${{ github.run_number }}
+          name: Casa Conectada Acesso 1.0.${{ github.run_number }}
+          body: |
+            O nosso AnyDesk. Baixe o CasaConectadaAcesso.exe, abra e passe o ID pra quem vai acessar.
+            Pra acessar: https://joaovitor6002.github.io/casa-conectada/acesso/
+          files: dist/CasaConectadaAcesso.exe
+          make_latest: true

@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="CC Acesso">
+<meta name="theme-color" content="#14213D">
+<title>Casa Conectada Acesso</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-192.png">
+<style>
+  :root { --fundo: #14213D; --cartao: #1D2D50; --borda: #2A3A63; --texto: #E9EEF8; --fraco: #AEB9D6; --destaque: #4FD1A5; --verde: #1f6f5c; --vermelho: #c0392b; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--texto); font-family: -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { overscroll-behavior: none; }
+  .escondido { display: none !important; }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 11px 16px; background: var(--verde); color: #fff; cursor: pointer; }
+  button.cinza { background: #2A3658; }
+  button:disabled { opacity: .5; cursor: default; }
+  input, select, textarea { font: inherit; font-size: 16px; width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--borda); background: #101A33; color: var(--texto); }
+  label { display: block; color: var(--fraco); font-size: 14px; margin: 12px 0 6px; }
+  #inicio { max-width: 520px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 24px) 18px calc(env(safe-area-inset-bottom) + 24px); }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 10px; }
+  .sub { color: var(--fraco); margin: 0 0 20px; }
+  .painel { background: var(--cartao); border: 1px solid var(--borda); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
+  #campoId { font-size: 26px; letter-spacing: 3px; font-variant-numeric: tabular-nums; text-align: center; }
+  .opcao { display: flex; align-items: center; gap: 8px; color: var(--fraco); font-size: 14px; }
+  .opcao input { width: auto; margin: 0; }
+  #btnConectar { width: 100%; margin-top: 16px; font-size: 17px; padding: 14px; }
+  .aviso { min-height: 20px; color: #F5C26B; font-size: 14px; margin: 10px 0 0; }
+  .recente { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--borda); }
+  .recente:first-child { border-top: 0; }
+  .recente div { flex: 1; min-width: 0; }
+  .recente strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .recente small { color: var(--fraco); font-variant-numeric: tabular-nums; }
+  .recente button { padding: 8px 12px; font-size: 14px; }
+  .passos { color: var(--fraco); padding-left: 20px; line-height: 1.6; font-size: 14px; margin: 0; }
+  .passos a { color: var(--destaque); }
+  .rodape { color: var(--fraco); font-size: 12px; text-align: center; }
+  /* sessão */
+  #sessao { position: fixed; inset: 0; background: #000; display: flex; flex-direction: column; }
+  #barra { display: flex; gap: 6px; padding: calc(env(safe-area-inset-top) + 6px) 8px 6px; background: #101A33; overflow-x: auto; align-items: center; flex: 0 0 auto; }
+  #barra button, #barra select { flex: 0 0 auto; padding: 7px 10px; font-size: 13px; border-radius: 8px; width: auto; }
+  #barra .nome { flex: 1 0 auto; font-weight: 600; font-size: 14px; padding: 0 6px; white-space: nowrap; }
+  #barra button.ligado { background: var(--destaque); color: #0b1a14; }
+  #barra button.gravando { background: var(--vermelho); }
+  #sessao.sem-barra #barra { display: none; }
+  #palco { position: relative; flex: 1; min-height: 0; touch-action: none; overflow: hidden; user-select: none; -webkit-user-select: none; }
+  #video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; pointer-events: none; }
+  #estado { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(20, 33, 61, .95); padding: 14px 18px; border-radius: 14px; max-width: 85%; text-align: center; line-height: 1.5; }
+  #estado button { margin-top: 10px; }
+  #info { position: absolute; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 6px); font-size: 11px; color: #cfd8ef; background: rgba(0, 0, 0, .45); padding: 3px 8px; border-radius: 8px; pointer-events: none; }
+  #recado { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 34px); transform: translateX(-50%); background: rgba(20, 33, 61, .95); padding: 8px 14px; border-radius: 999px; font-size: 13px; max-width: 90%; text-align: center; pointer-events: none; }
+  #cursor { position: absolute; width: 18px; height: 18px; margin: -2px 0 0 -2px; pointer-events: none; }
+  #mostrarBarra { position: absolute; top: calc(env(safe-area-inset-top) + 6px); right: 8px; padding: 6px 10px; font-size: 12px; background: rgba(16, 26, 51, .8); }
+  .pop { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: min(560px, 94%); background: #16223F; border: 1px solid var(--borda); border-radius: 14px; padding: 12px; z-index: 5; }
+  .pop .linha { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .pop .linha button { padding: 8px 11px; font-size: 13px; }
+  .pop textarea { min-height: 80px; }
+  .pop p { margin: 6px 0 0; color: var(--fraco); font-size: 13px; }
+  .oculto { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; }
+</style>
+</head>
+<body>
+<main id="inicio">
+  <h1>Casa Conectada Acesso</h1>
+  <p class="sub">Veja e controle outro aparelho pelo ID dele, de qualquer lugar.</p>
+  <div class="painel">
+    <label for="campoId">ID do aparelho</label>
+    <input id="campoId" inputmode="numeric" placeholder="123 456 789" maxlength="11" autocomplete="off">
+    <label for="campoSenha">Senha (se tiver)</label>
+    <input id="campoSenha" type="password" placeholder="Sem senha, o dono aceita na tela dele" autocomplete="off">
+    <label for="campoNome">Seu nome (o outro lado vê)</label>
+    <input id="campoNome" maxlength="30" placeholder="Ex: João Vitor" autocomplete="off">
+    <label class="opcao"><input type="checkbox" id="lembrar" checked> Lembrar deste aparelho (e da senha, guardada embaralhada)</label>
+    <button id="btnConectar">Conectar</button>
+    <p class="aviso" id="avisoInicio"></p>
+  </div>
+  <div class="painel" id="painelRecentes">
+    <h2>Recentes</h2>
+    <div id="recentes"></div>
+  </div>
+  <div class="painel">
+    <h2>Deixar um computador ser acessado</h2>
+    <ol class="passos">
+      <li>No computador, baixe o <a href="https://github.com/joaovitor6002/casa-conectada/releases/latest/download/CasaConectadaAcesso.exe">Casa Conectada Acesso para Windows</a> e abra.</li>
+      <li>Ele mostra o ID de 9 números. Digite aqui pra conectar.</li>
+      <li>Se quiser entrar sem ninguém aceitar lá, crie uma senha no programa.</li>
+    </ol>
+  </div>
+  <div class="painel" id="painelInstalar">
+    <h2>Instalar este app</h2>
+    <ol class="passos" id="passosInstalar"></ol>
+  </div>
+  <p class="rodape">Ponto de encontro: <span id="estadoSinal">conectando...</span> · <a style="color:inherit" href="https://github.com/joaovitor6002/casa-conectada">código aberto</a></p>
+</main>
+
+<div id="sessao" class="escondido">
+  <div id="barra">
+    <span class="nome" id="nomeSessao">Conectando</span>
+    <button class="cinza" id="bTeclado" title="Abrir o teclado">Teclado</button>
+    <button class="cinza" id="bModo" title="Dedo direto na tela ou como touchpad de notebook">Touchpad</button>
+    <button class="cinza" id="bTeclas">Teclas</button>
+    <button class="cinza" id="bArea">Copiar/colar</button>
+    <button class="cinza" id="bArquivo">Arquivo</button>
+    <button class="cinza escondido" id="bMonitor">Tela</button>
+    <select id="qualidade" title="Qualidade">
+      <option value="fluida">Fluida</option><option value="rapida">Rápida</option><option value="normal" selected>Normal</option><option value="alta">Alta</option>
+    </select>
+    <button class="cinza" id="bFoto">Foto</button>
+    <button class="cinza" id="bGravar">Gravar</button>
+    <button class="cinza" id="bCheia">Tela cheia</button>
+    <button class="cinza" id="bEsconder" title="Esconder esta barra">Esconder</button>
+    <button id="bSair" style="background:var(--vermelho)">Sair</button>
+  </div>
+  <div id="palco">
+    <video id="video" autoplay playsinline muted></video>
+    <svg id="cursor" class="escondido" viewBox="0 0 18 18"><path d="M2 2 L2 15 L6 11 L9 17 L11 16 L8 10 L14 10 Z" fill="#fff" stroke="#000" stroke-width="1.2"/></svg>
+    <div id="estado"></div>
+    <div id="recado" class="escondido"></div>
+    <div id="info"></div>
+    <button id="mostrarBarra" class="escondido">Barra</button>
+    <div class="pop escondido" id="popArea">
+      <textarea id="textoArea" placeholder="Escreva aqui pra mandar, ou pegue o que está copiado lá"></textarea>
+      <div class="linha">
+        <button id="aColar">Colar lá</button>
+        <button class="cinza" id="aMandar">Copiar lá</button>
+        <button class="cinza" id="aPegar">Pegar de lá</button>
+        <button class="cinza" id="aAqui">Copiar aqui</button>
+        <button class="cinza" id="aFechar">Fechar</button>
+      </div>
+      <p id="avisoArea"></p>
+    </div>
+    <div class="pop escondido" id="popTeclas">
+      <div class="linha">
+        <button class="cinza" data-atalho="win">Iniciar (Win)</button>
+        <button class="cinza" data-atalho="alt_tab">Alt+Tab</button>
+        <button class="cinza" data-atalho="win_tab">Janelas</button>
+        <button class="cinza" data-atalho="win_d">Área de trabalho</button>
+        <button class="cinza" data-atalho="ctrl_shift_esc">Gerenciador de tarefas</button>
+        <button class="cinza" data-atalho="alt_f4">Fechar (Alt+F4)</button>
+        <button class="cinza" data-atalho="win_e">Explorador</button>
+        <button class="cinza" data-atalho="win_r">Executar</button>
+        <button class="cinza" data-atalho="print">Print</button>
+        <button class="cinza" data-tecla="Escape">Esc</button>
+        <button class="cinza" data-tecla="Tab">Tab</button>
+        <button class="cinza" data-tecla="Delete">Delete</button>
+        <button class="cinza" data-atalho="ctrl_a">Ctrl+A</button>
+        <button class="cinza" data-atalho="ctrl_c">Ctrl+C</button>
+        <button class="cinza" data-atalho="ctrl_v">Ctrl+V</button>
+        <button class="cinza" data-atalho="ctrl_z">Ctrl+Z</button>
+        <button class="cinza" data-tecla="ArrowLeft">←</button>
+        <button class="cinza" data-tecla="ArrowUp">↑</button>
+        <button class="cinza" data-tecla="ArrowDown">↓</button>
+        <button class="cinza" data-tecla="ArrowRight">→</button>
+        <button class="cinza" data-atalho="bloquear">Bloquear o PC</button>
+        <button class="cinza" id="tFechar">Fechar</button>
+      </div>
+      <p>Ctrl+Alt+Del o Windows não deixa mandar: use o Gerenciador de tarefas.</p>
+    </div>
+    <div class="pop escondido" id="popMonitor"><div class="linha" id="listaMonitores"></div></div>
+  </div>
+  <input id="teclado" class="oculto" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Teclado">
+  <input type="file" id="arquivo" multiple class="escondido">
+</div>
+
+<script>
+"use strict";
+const $ = function (id) { return document.getElementById(id); };
+const PARAMS = new URLSearchParams(location.search);
+const SINAL = (PARAMS.get("sinal") || "wss://0.peerjs.com").replace(/\/$/, "");
+const ICE = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }];
+const PREFIXO = "cc-";
+function aleatorio(n) { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, function (b) { return b.toString(16).padStart(2, "0"); }).join(""); }
+function idBonito(id) { return id.slice(0, 3) + " " + id.slice(3, 6) + " " + id.slice(6); }
+function hex(buf) { return Array.from(new Uint8Array(buf), function (b) { return b.toString(16).padStart(2, "0"); }).join(""); }
+function deHex(h) { const a = new Uint8Array(h.length / 2); for (let i = 0; i < a.length; i++) a[i] = parseInt(h.substr(i * 2, 2), 16); return a; }
+function ler(k, padrao) { try { const v = localStorage.getItem(k); return v === null ? padrao : JSON.parse(v); } catch (e) { return padrao; } }
+function gravar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* */ } }
+
+// ---------- senha: a mesma conta do programa do computador (a senha nunca vai pela internet) ----------
+async function derivarChave(senha, id) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(senha), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode("casaconectada:" + id), iterations: 100000 }, base, 256);
+  return hex(bits);
+}
+async function provar(chaveHex, nonce) {
+  const k = await crypto.subtle.importKey("raw", deHex(chaveHex), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(nonce)));
+}
+
+// ---------- ponto de encontro (PeerJS) ----------
+const sinal = { ws: null, pronto: false, meuId: PREFIXO + "v-" + aleatorio(8), batida: null, esperas: [] };
+function ligarSinal() {
+  const url = SINAL + "/peerjs?key=peerjs&id=" + sinal.meuId + "&token=" + aleatorio(6) + "&version=1.5.4";
+  let ws;
+  try { ws = new WebSocket(url); } catch (e) { $("estadoSinal").textContent = "sem conexão"; setTimeout(ligarSinal, 3000); return; }
+  sinal.ws = ws;
+  ws.onmessage = function (e) {
+    let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (m.type === "OPEN") {
+      sinal.pronto = true;
+      $("estadoSinal").textContent = "ok";
+      sinal.esperas.splice(0).forEach(function (f) { f(); });
+    } else if (m.type === "ID-TAKEN") {
+      sinal.meuId = PREFIXO + "v-" + aleatorio(8);
+    } else if (m.type === "ANSWER") {
+      chegouResposta(m.src, m.payload || {});
+    } else if (m.type === "EXPIRE") {
+      if (S.pc && m.src === PREFIXO + S.alvo && !S.respondeu) estadoSessao("O aparelho " + idBonito(S.alvo) + " está desligado, sem internet ou com o programa fechado.", true);
+    }
+  };
+  ws.onclose = function () {
+    sinal.pronto = false;
+    clearInterval(sinal.batida);
+    $("estadoSinal").textContent = "reconectando...";
+    setTimeout(ligarSinal, 2500);
+  };
+  clearInterval(sinal.batida);
+  sinal.batida = setInterval(function () { if (ws.readyState === 1) ws.send(JSON.stringify({ type: "HEARTBEAT" })); }, 5000);
+}
+function esperarSinal(ms) {
+  return new Promise(function (ok, erro) {
+    if (sinal.pronto) { ok(); return; }
+    const t = setTimeout(function () { erro(new Error("Sem conexão com o ponto de encontro. Confira a internet.")); }, ms);
+    sinal.esperas.push(function () { clearTimeout(t); ok(); });
+  });
+}
+function enviarSinal(tipo, destino, payload) {
+  if (!sinal.ws || sinal.ws.readyState !== 1) return false;
+  sinal.ws.send(JSON.stringify({ type: tipo, dst: destino, payload: payload }));
+  return true;
+}
+
+// ---------- recentes ----------
+function recentes() { return ler("cc_recentes", []); }
+function lembrarRecente(r) {
+  const lista = recentes().filter(function (x) { return x.id !== r.id; });
+  lista.unshift(r);
+  gravar("cc_recentes", lista.slice(0, 10));
+  desenharRecentes();
+}
+function desenharRecentes() {
+  const caixa = $("recentes"), lista = recentes();
+  caixa.innerHTML = "";
+  $("painelRecentes").classList.toggle("escondido", !lista.length);
+  lista.forEach(function (r) {
+    const l = document.createElement("div"); l.className = "recente";
+    const t = document.createElement("div");
+    const n = document.createElement("strong"); n.textContent = r.nome || "Aparelho";
+    const s = document.createElement("small"); s.textContent = idBonito(r.id) + (r.chave ? " · com senha" : "");
+    t.appendChild(n); t.appendChild(s); l.appendChild(t);
+    const b = document.createElement("button"); b.textContent = "Conectar";
+    b.addEventListener("click", function () { $("campoId").value = idBonito(r.id); conectar(r.id, "", true); });
+    const x = document.createElement("button"); x.className = "cinza"; x.textContent = "Tirar";
+    x.addEventListener("click", function () { gravar("cc_recentes", recentes().filter(function (y) { return y.id !== r.id; })); desenharRecentes(); });
+    l.appendChild(b); l.appendChild(x);
+    caixa.appendChild(l);
+  });
+}
+
+// ---------- sessão ----------
+const S = { pc: null, dc: null, alvo: "", sid: "", liberado: false, chave: "", lembrar: true, respondeu: false, nomeHost: "", nonce: "",
+            monitores: [], modo: ler("cc_modo", "") || (matchMedia("(pointer: coarse)").matches ? "touchpad" : "direto"), relogios: [], tentouSenha: false };
+function estadoSessao(texto, comBotao) {
+  const e = $("estado");
+  e.innerHTML = "";
+  if (!texto) { e.classList.add("escondido"); return; }
+  e.classList.remove("escondido");
+  e.appendChild(document.createTextNode(texto));
+  if (comBotao) {
+    const b = document.createElement("div");
+    const v = document.createElement("button"); v.textContent = "Voltar"; v.addEventListener("click", sair);
+    const t = document.createElement("button"); t.className = "cinza"; t.textContent = "Tentar de novo"; t.style.marginLeft = "8px";
+    t.addEventListener("click", function () { conectar(S.alvo, "", S.lembrar); });
+    b.appendChild(v); b.appendChild(t); e.appendChild(b);
+  }
+}
+function recado(texto) {
+  const r = $("recado");
+  r.textContent = texto; r.classList.remove("escondido");
+  clearTimeout(recado.t); recado.t = setTimeout(function () { r.classList.add("escondido"); }, 4000);
+}
+function mandar(obj) { if (S.dc && S.dc.readyState === "open") S.dc.send(JSON.stringify(obj)); }
+function eventos(lista) { if (S.liberado) mandar({ t: "eventos", eventos: lista }); }
+
+async function conectar(id, senha, lembrar) {
+  id = String(id).replace(/\D/g, "");
+  if (id.length !== 9) { $("avisoInicio").textContent = "O ID tem 9 números."; return; }
+  encerrarSessao(true);
+  S.alvo = id; S.sid = aleatorio(8); S.liberado = false; S.respondeu = false; S.lembrar = lembrar; S.tentouSenha = false;
+  const salvo = recentes().find(function (r) { return r.id === id; });
+  S.chave = senha ? await derivarChave(senha, id) : ((salvo && salvo.chave) || "");
+  S.nomeHost = (salvo && salvo.nome) || idBonito(id);
+  $("inicio").classList.add("escondido");
+  $("sessao").classList.remove("escondido");
+  $("nomeSessao").textContent = S.nomeHost;
+  $("info").textContent = "";
+  estadoSessao("Procurando o aparelho " + idBonito(id) + "...");
+  history.pushState({ sessao: true }, "", "#sessao");
+  try { await esperarSinal(8000); } catch (e) { estadoSessao(e.message, true); return; }
+  const pc = S.pc = new RTCPeerConnection({ iceServers: ICE });
+  const tr = pc.addTransceiver("video", { direction: "recvonly" });
+  try {  // prefere H.264 (o chip de vídeo decodifica)
+    const caps = RTCRtpReceiver.getCapabilities("video").codecs;
+    const h264 = caps.filter(function (c) { return /h264/i.test(c.mimeType); });
+    if (h264.length && tr.setCodecPreferences) tr.setCodecPreferences(h264.concat(caps.filter(function (c) { return !/h264/i.test(c.mimeType); })));
+  } catch (e) { /* */ }
+  const dc = S.dc = pc.createDataChannel("controle", { ordered: true });
+  dc.binaryType = "arraybuffer";
+  dc.onopen = function () { estadoSessao("Conectado! Entrando..."); };
+  dc.onmessage = function (e) { mensagemDoHost(e.data); };
+  dc.onclose = function () { if (S.dc === dc && S.liberado) { S.liberado = false; estadoSessao("A conexão terminou.", true); } };
+  pc.ontrack = function (e) {
+    const v = $("video");
+    v.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
+    v.play().catch(function () {});
+  };
+  pc.onconnectionstatechange = function () {
+    if (S.pc !== pc) return;
+    if (pc.connectionState === "failed") estadoSessao("Não deu pra ligar os dois aparelhos (a rede de um deles bloqueia conexão direta). Tente outra rede (Wi-Fi ou 4G).", true);
+    if (pc.connectionState === "disconnected") recado("A conexão está instável...");
+  };
+  const oferta = await pc.createOffer();
+  await pc.setLocalDescription(oferta);
+  await new Promise(function (ok) {  // junta os caminhos possíveis antes de mandar (mais simples e confiável)
+    if (pc.iceGatheringState === "complete") { ok(); return; }
+    const t = setTimeout(ok, 2500);
+    pc.addEventListener("icegatheringstatechange", function () { if (pc.iceGatheringState === "complete") { clearTimeout(t); ok(); } });
+  });
+  if (S.pc !== pc) return;
+  const nome = ($("campoNome").value || "").trim() || "Alguém";
+  enviarSinal("OFFER", PREFIXO + id, { t: "oferta", sessao: S.sid, sdp: pc.localDescription.sdp, nome: nome });
+  S.relogios.push(setTimeout(function () {
+    if (S.pc === pc && !S.respondeu) estadoSessao("O aparelho " + idBonito(id) + " não respondeu. Ele está ligado e com o programa aberto?", true);
+  }, 15000));
+  S.relogios.push(setInterval(estatisticas, 1000));
+}
+function chegouResposta(origem, p) {
+  if (!S.pc || origem !== PREFIXO + S.alvo || p.sessao !== S.sid) return;
+  S.respondeu = true;
+  if (p.t === "ocupado") { estadoSessao("O aparelho já está com muita gente conectada.", true); return; }
+  if (p.t === "resposta" && p.sdp) {
+    estadoSessao("Ligando os dois aparelhos...");
+    S.pc.setRemoteDescription({ type: "answer", sdp: p.sdp }).catch(function (e) { estadoSessao("Erro ao conectar: " + e.message, true); });
+  }
+}
+async function mensagemDoHost(dados) {
+  if (typeof dados !== "string") return;
+  let m; try { m = JSON.parse(dados); } catch (e) { return; }
+  if (m.t === "oi") {
+    S.nonce = m.nonce; S.monitores = m.monitores || [];
+    if (m.nome) { S.nomeHost = m.nome; $("nomeSessao").textContent = m.nome; }
+    if (S.chave) { mandar({ t: "entrar", prova: await provar(S.chave, S.nonce) }); estadoSessao("Conferindo a senha..."); }
+    else { mandar({ t: "entrar" }); estadoSessao(m.pede_senha ? "Pedindo pra entrar (ou digite a senha na próxima vez)..." : "Pedindo pra entrar..."); }
+  } else if (m.t === "esperando") {
+    estadoSessao((m.texto || "Esperando aceitarem...") + " A pergunta aparece na tela do " + S.nomeHost + ".");
+  } else if (m.t === "senha_errada") {
+    S.nonce = m.nonce;
+    const s = prompt("Senha errada. Digite a senha do " + S.nomeHost + " (ou deixe vazio pra pedir que aceitem lá):");
+    if (s) { S.chave = await derivarChave(s, S.alvo); mandar({ t: "entrar", prova: await provar(S.chave, S.nonce) }); }
+    else { S.chave = ""; mandar({ t: "entrar" }); }
+  } else if (m.t === "liberado") {
+    S.liberado = true;
+    if (m.monitores) S.monitores = m.monitores;
+    estadoSessao("");
+    $("bMonitor").classList.toggle("escondido", S.monitores.length < 2);
+    if (S.lembrar) lembrarRecente({ id: S.alvo, nome: S.nomeHost, chave: S.chave || "", quando: Date.now() });
+    mandar({ t: "qualidade", q: $("qualidade").value });
+    aplicarModo();
+  } else if (m.t === "recusado") {
+    S.liberado = false; estadoSessao(m.motivo || "Não deixaram entrar.", true);
+  } else if (m.t === "fim") {
+    S.liberado = false; estadoSessao("Acabou: " + (m.motivo || "o outro lado encerrou") + ".", true);
+  } else if (m.t === "area") {
+    $("textoArea").value = m.texto || ""; $("avisoArea").textContent = m.texto ? "Veio o que estava copiado lá." : "Não tem texto copiado lá.";
+  } else if (m.t === "colado") {
+    $("avisoArea").textContent = m.ok ? (m.e_colar ? "Colado lá." : "Copiado lá.") : "Não deu.";
+  } else if (m.t === "arquivo_ok") {
+    recado(m.ok ? "Arquivo salvo lá em " + m.caminho : "O arquivo não chegou.");
+  } else if (m.t === "aviso") {
+    recado(m.texto);
+  }
+}
+async function estatisticas() {
+  if (!S.pc) return;
+  try {
+    const r = await S.pc.getStats();
+    let qps = 0, larg = 0, alt = 0, rtt = null, par = null, tipos = {};
+    r.forEach(function (s) {
+      if (s.type === "inbound-rtp" && s.kind === "video") { qps = s.framesPerSecond || 0; larg = s.frameWidth || 0; alt = s.frameHeight || 0; }
+      if (s.type === "candidate-pair" && (s.nominated || s.selected) && s.state === "succeeded") par = s;
+    });
+    if (par) {
+      rtt = par.currentRoundTripTime;
+      r.forEach(function (s) { if (s.id === par.localCandidateId || s.id === par.remoteCandidateId) tipos[s.candidateType] = true; });
+    }
+    const via = tipos.relay ? "por servidor" : (tipos.host && !tipos.srflx && !tipos.prflx ? "direto (mesma rede)" : "direto pela internet");
+    $("info").textContent = (S.liberado ? Math.round(qps) + " qps · " + larg + "x" + alt : "") + (rtt != null ? " · " + Math.round(rtt * 1000) + " ms" : "") + (par ? " · " + via : "");
+  } catch (e) { /* */ }
+}
+function encerrarSessao(silencioso) {
+  if (gravacao.rec) { try { gravacao.rec.stop(); } catch (e) { /* */ } }
+  S.relogios.forEach(function (t) { clearTimeout(t); clearInterval(t); });
+  S.relogios = [];
+  if (S.dc) { try { if (S.dc.readyState === "open") S.dc.send(JSON.stringify({ t: "sair" })); } catch (e) { /* */ } }
+  if (S.pc) { try { S.pc.close(); } catch (e) { /* */ } }
+  S.pc = null; S.dc = null; S.liberado = false;
+  const v = $("video"); if (v.srcObject) { v.srcObject = null; }
+  ["popArea", "popTeclas", "popMonitor"].forEach(function (p) { $(p).classList.add("escondido"); });
+  if (!silencioso) { $("sessao").classList.add("escondido"); $("inicio").classList.remove("escondido"); }
+}
+function sair() {
+  encerrarSessao(false);
+  if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+  if (location.hash === "#sessao") history.back();
+}
+window.addEventListener("popstate", function () { if (S.pc || !$("sessao").classList.contains("escondido")) encerrarSessao(false); });
+
+// ---------- mouse, dedo e teclado ----------
+const video = $("video"), palco = $("palco"), cursor = $("cursor");
+function areaVideo() {  // onde a imagem está de verdade (object-fit: contain deixa faixas pretas)
+  const r = palco.getBoundingClientRect(), vw = video.videoWidth || 16, vh = video.videoHeight || 9;
+  const esc = Math.min(r.width / vw, r.height / vh), w = vw * esc, h = vh * esc;
+  return { x0: r.left + (r.width - w) / 2, y0: r.top + (r.height - h) / 2, w: w, h: h, vw: vw, vh: vh, r: r };
+}
+function pontoDe(cx, cy) {
+  const a = areaVideo();
+  const fx = Math.max(0, Math.min(1, (cx - a.x0) / a.w)), fy = Math.max(0, Math.min(1, (cy - a.y0) / a.h));
+  return { x: Math.round(fx * a.vw), y: Math.round(fy * a.vh), w: a.vw, h: a.vh, dentro: cx >= a.x0 && cx <= a.x0 + a.w && cy >= a.y0 && cy <= a.y0 + a.h };
+}
+function ev(acao, botao, p) { return { t: "mouse", a: acao, b: botao, x: p.x, y: p.y, w: p.w, h: p.h }; }
+const T = { botoes: {}, toques: {}, inicio: null, arrastando: false, rolando: false, longo: null, ultimo: 0, ultimaY: 0, cur: { x: 0.5, y: 0.5 }, tapAnterior: 0, segurandoArraste: false };
+function mediaY() { const k = Object.keys(T.toques); return k.reduce(function (s, i) { return s + T.toques[i].y; }, 0) / Math.max(1, k.length); }
+function aplicarModo() {
+  $("bModo").textContent = S.modo === "touchpad" ? "Modo: touchpad" : "Modo: toque direto";
+  cursor.classList.toggle("escondido", S.modo !== "touchpad" || !S.liberado);
+  desenharCursor();
+}
+function desenharCursor() {
+  if (S.modo !== "touchpad") return;
+  const a = areaVideo(), r = a.r;
+  cursor.style.left = (a.x0 - r.left + T.cur.x * a.w) + "px";
+  cursor.style.top = (a.y0 - r.top + T.cur.y * a.h) + "px";
+}
+function pontoCursor() { const a = areaVideo(); return { x: Math.round(T.cur.x * a.vw), y: Math.round(T.cur.y * a.vh), w: a.vw, h: a.vh }; }
+palco.addEventListener("pointerdown", function (e) {
+  if (!S.liberado || e.target.closest(".pop") || e.target.closest("button")) return;
+  e.preventDefault();
+  try { palco.setPointerCapture(e.pointerId); } catch (x) { /* */ }
+  if (e.pointerType === "mouse") { const p = pontoDe(e.clientX, e.clientY); if (p.dentro) { T.botoes[e.button] = true; eventos([ev("down", e.button, p)]); } return; }
+  T.toques[e.pointerId] = { x: e.clientX, y: e.clientY };
+  if (Object.keys(T.toques).length >= 2) {  // dois dedos: rolar
+    clearTimeout(T.longo);
+    if (T.arrastando) eventos([ev("up", 0, S.modo === "touchpad" ? pontoCursor() : T.inicio.p)]);
+    T.rolando = true; T.arrastando = false; T.dois = Date.now(); T.mexeuDois = false; T.ultimaY = mediaY();
+    return;
+  }
+  const agora = Date.now();
+  T.inicio = { cx: e.clientX, cy: e.clientY, t: agora, p: pontoDe(e.clientX, e.clientY), cur: { x: T.cur.x, y: T.cur.y } };
+  T.rolando = false; T.arrastando = false;
+  T.segurandoArraste = S.modo === "touchpad" && agora - T.tapAnterior < 300;  // toque-e-segura logo depois de um toque: arrastar
+  if (S.modo === "direto") eventos([ev("move", 0, T.inicio.p)]);
+  clearTimeout(T.longo);
+  T.longo = setTimeout(function () {  // segurou parado: botão direito
+    if (T.inicio && !T.arrastando && !T.rolando) {
+      const p = S.modo === "touchpad" ? pontoCursor() : T.inicio.p;
+      eventos([ev("down", 2, p), ev("up", 2, p)]);
+      if (navigator.vibrate) navigator.vibrate(25);
+      T.inicio = null;
+    }
+  }, 600);
+});
+palco.addEventListener("pointermove", function (e) {
+  if (!S.liberado) return;
+  const agora = Date.now();
+  if (e.pointerType === "mouse") {
+    if (agora - T.ultimo < 15 || (e.target.closest && e.target.closest(".pop"))) return;
+    T.ultimo = agora;
+    const p = pontoDe(e.clientX, e.clientY);
+    if (p.dentro) eventos([ev("move", 0, p)]);
+    return;
+  }
+  if (!T.toques[e.pointerId]) return;
+  const antes = T.toques[e.pointerId];
+  T.toques[e.pointerId] = { x: e.clientX, y: e.clientY };
+  if (T.rolando) {
+    const y = mediaY(), dy = T.ultimaY - y;
+    if (Math.abs(dy) > 5) { eventos([{ t: "roda", dy: Math.round(dy * 4), dx: 0 }]); T.ultimaY = y; T.mexeuDois = true; }
+    return;
+  }
+  if (!T.inicio) return;
+  const longe = Math.hypot(e.clientX - T.inicio.cx, e.clientY - T.inicio.cy) > 10;
+  if (S.modo === "touchpad") {
+    const a = areaVideo();
+    if (longe) clearTimeout(T.longo);
+    const vel = 1.6;
+    T.cur.x = Math.max(0, Math.min(1, T.cur.x + (e.clientX - antes.x) * vel / a.w));
+    T.cur.y = Math.max(0, Math.min(1, T.cur.y + (e.clientY - antes.y) * vel / a.h));
+    desenharCursor();
+    if (T.segurandoArraste && !T.arrastando && longe) { T.arrastando = true; eventos([ev("down", 0, pontoCursor())]); }
+    if (agora - T.ultimo >= 15) { T.ultimo = agora; eventos([ev("move", 0, pontoCursor())]); }
+    return;
+  }
+  if (!T.arrastando && longe) { clearTimeout(T.longo); T.arrastando = true; eventos([ev("down", 0, T.inicio.p)]); }
+  if (T.arrastando && agora - T.ultimo >= 15) { T.ultimo = agora; eventos([ev("move", 0, pontoDe(e.clientX, e.clientY))]); }
+});
+function terminar(e) {
+  if (!S.liberado) return;
+  if (e.pointerType === "mouse") {  // só solta o botão que foi apertado na tela (não os cliques na barra)
+    if (T.botoes[e.button]) { delete T.botoes[e.button]; eventos([ev("up", e.button, pontoDe(e.clientX, e.clientY))]); }
+    return;
+  }
+  delete T.toques[e.pointerId];
+  clearTimeout(T.longo);
+  if (T.rolando) {
+    if (!Object.keys(T.toques).length) {
+      T.rolando = false;
+      if (S.modo === "touchpad" && !T.mexeuDois && Date.now() - T.dois < 300) { const p = pontoCursor(); eventos([ev("down", 2, p), ev("up", 2, p)]); }  // toque com 2 dedos: botão direito
+    }
+    return;
+  }
+  if (!T.inicio) return;
+  if (S.modo === "touchpad") {
+    if (T.arrastando) eventos([ev("up", 0, pontoCursor())]);
+    else if (Date.now() - T.inicio.t < 250 && Math.hypot(e.clientX - T.inicio.cx, e.clientY - T.inicio.cy) < 10) {
+      const p = pontoCursor(); eventos([ev("down", 0, p), ev("up", 0, p)]); T.tapAnterior = Date.now();
+    }
+  } else {
+    if (T.arrastando) eventos([ev("up", 0, pontoDe(e.clientX, e.clientY))]);
+    else eventos([ev("down", 0, T.inicio.p), ev("up", 0, T.inicio.p)]);
+  }
+  if (navigator.vibrate) navigator.vibrate(6);
+  T.inicio = null; T.arrastando = false; T.segurandoArraste = false;
+}
+palco.addEventListener("pointerup", terminar);
+palco.addEventListener("pointercancel", terminar);
+palco.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+palco.addEventListener("wheel", function (e) {
+  if (!S.liberado) return;
+  e.preventDefault();
+  const f = e.deltaMode === 1 ? 40 : (e.deltaMode === 2 ? 800 : 1);
+  eventos([{ t: "roda", dy: Math.round(e.deltaY * f * 1.2), dx: Math.round(e.deltaX * f * 1.2) }]);
+}, { passive: false });
+window.addEventListener("resize", desenharCursor);
+const apertadas = {};
+function digitandoEmCampo(e) { return e.target && (e.target.closest && (e.target.closest(".pop") || e.target.id === "teclado")); }
+document.addEventListener("keydown", function (e) {
+  if (!S.liberado || $("sessao").classList.contains("escondido") || digitandoEmCampo(e)) return;
+  e.preventDefault();
+  apertadas[e.code] = true;
+  eventos([{ t: "pctecla", code: e.code, key: e.key, down: true }]);
+});
+document.addEventListener("keyup", function (e) {
+  if (!S.liberado || $("sessao").classList.contains("escondido") || digitandoEmCampo(e)) return;
+  e.preventDefault();
+  delete apertadas[e.code];
+  eventos([{ t: "pctecla", code: e.code, key: e.key, down: false }]);
+});
+window.addEventListener("blur", function () {
+  const lista = Object.keys(apertadas).map(function (c) { delete apertadas[c]; return { t: "pctecla", code: c, key: "", down: false }; });
+  if (lista.length) eventos(lista);
+});
+function tecla(codigo) { eventos([{ t: "pctecla", code: codigo, key: "", down: true }, { t: "pctecla", code: codigo, key: "", down: false }]); }
+(function tecladoDoCelular() {  // campo escondido: o teclado do celular manda o que for digitado
+  const c = $("teclado");
+  c.value = " ";
+  $("bTeclado").addEventListener("click", function () { c.value = " "; c.focus(); });
+  c.addEventListener("input", function () {
+    const v = c.value;
+    if (v.length < 1) tecla("Backspace");
+    else if (v.length > 1) { const novo = v.charAt(0) === " " ? v.slice(1) : v; if (novo) eventos([{ t: "texto", v: novo }]); }
+    c.value = " ";
+  });
+  c.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); tecla("Enter"); }
+    else if (e.key === "Backspace" && c.value === " ") { /* o input cuida */ }
+  });
+})();
+
+// ---------- ferramentas ----------
+function alternarPop(id) {
+  ["popArea", "popTeclas", "popMonitor"].forEach(function (p) { if (p !== id) $(p).classList.add("escondido"); });
+  $(id).classList.toggle("escondido");
+}
+$("bArea").addEventListener("click", function () { alternarPop("popArea"); });
+$("aFechar").addEventListener("click", function () { $("popArea").classList.add("escondido"); });
+$("aColar").addEventListener("click", function () { mandar({ t: "colar", texto: $("textoArea").value, e_colar: true }); });
+$("aMandar").addEventListener("click", function () { mandar({ t: "colar", texto: $("textoArea").value, e_colar: false }); });
+$("aPegar").addEventListener("click", function () { $("avisoArea").textContent = "..."; mandar({ t: "copiar" }); });
+$("aAqui").addEventListener("click", async function () {
+  try { await navigator.clipboard.writeText($("textoArea").value); $("avisoArea").textContent = "Copiado aqui."; }
+  catch (e) { $("textoArea").select(); document.execCommand("copy"); $("avisoArea").textContent = "Copiado aqui."; }
+});
+$("bTeclas").addEventListener("click", function () { alternarPop("popTeclas"); });
+$("tFechar").addEventListener("click", function () { $("popTeclas").classList.add("escondido"); });
+document.querySelectorAll("[data-atalho]").forEach(function (b) { b.addEventListener("click", function () { eventos([{ t: "atalho", nome: b.dataset.atalho }]); }); });
+document.querySelectorAll("[data-tecla]").forEach(function (b) { b.addEventListener("click", function () { tecla(b.dataset.tecla); }); });
+$("bModo").addEventListener("click", function () { S.modo = S.modo === "touchpad" ? "direto" : "touchpad"; gravar("cc_modo", S.modo); aplicarModo(); recado(S.modo === "touchpad" ? "Touchpad: arraste o dedo pra mover a seta, toque pra clicar, 2 dedos rolam." : "Toque direto: onde você toca, clica."); });
+$("bMonitor").addEventListener("click", function () {
+  const l = $("listaMonitores"); l.innerHTML = "";
+  S.monitores.forEach(function (m) {
+    const b = document.createElement("button"); b.className = "cinza";
+    b.textContent = "Tela " + (m.n + 1) + (m.principal ? " (principal)" : "") + " · " + m.w + "x" + m.h;
+    b.addEventListener("click", function () { mandar({ t: "monitor", n: m.n }); $("popMonitor").classList.add("escondido"); });
+    l.appendChild(b);
+  });
+  alternarPop("popMonitor");
+});
+$("qualidade").addEventListener("change", function () { mandar({ t: "qualidade", q: this.value }); });
+$("bEsconder").addEventListener("click", function () { $("sessao").classList.add("sem-barra"); $("mostrarBarra").classList.remove("escondido"); desenharCursor(); });
+$("mostrarBarra").addEventListener("click", function () { $("sessao").classList.remove("sem-barra"); $("mostrarBarra").classList.add("escondido"); desenharCursor(); });
+$("bSair").addEventListener("click", sair);
+$("bCheia").addEventListener("click", function () {
+  const el = $("sessao");
+  if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); return; }
+  if (el.requestFullscreen) {
+    el.requestFullscreen().then(function () {
+      if (screen.orientation && screen.orientation.lock && innerWidth < innerHeight) screen.orientation.lock("landscape").catch(function () {});
+    }).catch(function () { recado("Este navegador não deixa tela cheia."); });
+  } else if (navigator.standalone === false || /iPhone|iPad/.test(navigator.userAgent)) {
+    recado("No iPhone: Compartilhar > Adicionar à Tela de Início. Aberto por lá, o app já ocupa a tela toda. Gire o celular pra deitar.");
+  }
+});
+document.addEventListener("fullscreenchange", desenharCursor);
+function baixar(blob, nome) {
+  const u = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = u; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(u); }, 5000);
+}
+function nomeArquivo(prefixo, ext) { const d = new Date(), z = function (n) { return String(n).padStart(2, "0"); }; return prefixo + "-" + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + "-" + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()) + "." + ext; }
+$("bFoto").addEventListener("click", function () {
+  if (!video.videoWidth) return;
+  const c = document.createElement("canvas"); c.width = video.videoWidth; c.height = video.videoHeight;
+  c.getContext("2d").drawImage(video, 0, 0);
+  c.toBlob(function (b) { if (b) { baixar(b, nomeArquivo("foto", "png")); recado("Foto salva"); } }, "image/png");
+});
+const gravacao = { rec: null, partes: [] };
+$("bGravar").addEventListener("click", function () {
+  const b = $("bGravar");
+  if (gravacao.rec) { gravacao.rec.stop(); return; }
+  if (!video.srcObject || !window.MediaRecorder) { recado("Este navegador não grava."); return; }
+  const tipo = ["video/webm;codecs=vp9", "video/webm", "video/mp4"].find(function (t) { return MediaRecorder.isTypeSupported(t); }) || "";
+  try { gravacao.rec = new MediaRecorder(video.srcObject, tipo ? { mimeType: tipo } : {}); } catch (e) { recado("Não deu pra gravar."); return; }
+  gravacao.partes = [];
+  gravacao.rec.ondataavailable = function (e) { if (e.data && e.data.size) gravacao.partes.push(e.data); };
+  gravacao.rec.onstop = function () {
+    const t = gravacao.rec.mimeType || tipo || "video/webm";
+    if (gravacao.partes.length) baixar(new Blob(gravacao.partes, { type: t }), nomeArquivo("gravacao", t.indexOf("mp4") >= 0 ? "mp4" : "webm"));
+    gravacao.rec = null; b.textContent = "Gravar"; b.classList.remove("gravando");
+  };
+  gravacao.rec.start(1000);
+  b.textContent = "Parar gravação"; b.classList.add("gravando");
+  recado("Gravando. Toque em Parar gravação pra salvar.");
+});
+$("bArquivo").addEventListener("click", function () { $("arquivo").click(); });
+$("arquivo").addEventListener("change", function () { enviarArquivos(this.files); this.value = ""; });
+palco.addEventListener("dragover", function (e) { if (S.liberado) e.preventDefault(); });
+palco.addEventListener("drop", function (e) { e.preventDefault(); if (S.liberado && e.dataTransfer) enviarArquivos(e.dataTransfer.files); });
+async function enviarArquivos(arquivos) {
+  for (const arq of Array.from(arquivos || [])) {
+    if (!S.liberado || !S.dc) return;
+    const id = aleatorio(8), cab = deHex(id), dc = S.dc;
+    mandar({ t: "arquivo", id: id, nome: arq.name, tamanho: arq.size });
+    const PEDACO = 16384;
+    dc.bufferedAmountLowThreshold = 256 * 1024;
+    for (let pos = 0; pos < arq.size; pos += PEDACO) {
+      if (dc.readyState !== "open") return;
+      if (dc.bufferedAmount > 1024 * 1024) await new Promise(function (ok) { dc.addEventListener("bufferedamountlow", ok, { once: true }); });
+      const pedaco = new Uint8Array(await arq.slice(pos, pos + PEDACO).arrayBuffer());
+      const msg = new Uint8Array(8 + pedaco.length); msg.set(cab); msg.set(pedaco, 8);
+      dc.send(msg);
+      if (pos % (PEDACO * 32) === 0) recado("Mandando " + arq.name + ": " + Math.round(pos * 100 / Math.max(1, arq.size)) + "%");
+    }
+    mandar({ t: "arquivo_fim", id: id });
+  }
+}
+
+// ---------- tela inicial ----------
+$("campoNome").value = ler("cc_nome", "");
+$("campoNome").addEventListener("change", function () { gravar("cc_nome", this.value.trim()); });
+$("campoId").addEventListener("input", function () {
+  const d = this.value.replace(/\D/g, "").slice(0, 9);
+  this.value = d.length > 6 ? idBonito(d) : (d.length > 3 ? d.slice(0, 3) + " " + d.slice(3) : d);
+});
+$("btnConectar").addEventListener("click", function () {
+  $("avisoInicio").textContent = "";
+  gravar("cc_nome", $("campoNome").value.trim());
+  conectar($("campoId").value, $("campoSenha").value, $("lembrar").checked);
+  $("campoSenha").value = "";
+});
+$("campoSenha").addEventListener("keydown", function (e) { if (e.key === "Enter") $("btnConectar").click(); });
+(function instrucoes() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), android = /Android/.test(navigator.userAgent);
+  const instalado = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  const p = $("passosInstalar");
+  if (instalado) { $("painelInstalar").classList.add("escondido"); return; }
+  const li = function (t) { const e = document.createElement("li"); e.textContent = t; p.appendChild(e); };
+  if (ios) { li("No Safari, toque em Compartilhar (o quadrado com a seta)."); li("Toque em Adicionar à Tela de Início."); li("Abra pelo ícone novo: fica em tela cheia, igual um app."); }
+  else if (android) { li("No Chrome, toque nos 3 pontinhos."); li("Toque em Instalar app (ou Adicionar à tela inicial)."); }
+  else { li("No Chrome ou Edge, clique no ícone de instalar na barra de endereço (ou menu > Instalar)."); }
+})();
+desenharRecentes();
+const doLink = (location.hash.match(/id=(\d{9})/) || [])[1];
+if (doLink) { $("campoId").value = idBonito(doLink); setTimeout(function () { $("campoSenha").focus(); }, 300); }
+ligarSinal();
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(function () {});
+</script>
+</body>
+</html>

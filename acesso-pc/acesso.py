@@ -46,9 +46,9 @@ from aiortc.codecs import h264 as _h264  # noqa: E402
 BASE_UI = os.path.join(getattr(sys, "_MEIPASS", AQUI), "ui")
 try:  # o GitHub escreve a versão certinha na hora de montar o .exe
     with open(os.path.join(BASE_UI, "versao.txt"), encoding="utf-8") as _f:
-        VERSAO = _f.read().strip() or "2.1"
+        VERSAO = _f.read().strip() or "2.2"
 except OSError:
-    VERSAO = "2.1"
+    VERSAO = "2.2"
 NOME_APP = "Casa Conectada Acesso"
 REPO_API = "https://api.github.com/repos/joaovitor6002/casa-conectada/releases?per_page=30"
 NOME_EXE = "CasaConectadaAcesso.exe"
@@ -60,6 +60,14 @@ QUALIDADES = {"fluida": 960, "rapida": 1280, "normal": 1600, "alta": 2560}
 PERMISSOES_PADRAO = {"controle": True, "area": True, "arquivos": True, "som": True, "bloquear": False}
 PORTA_UI = int(os.environ.get("CASA_ACESSO_PORTA_UI", "47821"))
 CONGELADO = getattr(sys, "frozen", False)  # rodando como .exe
+MODO_SERVICO = "--servico" in sys.argv  # o serviço do Windows (só vigia e abre o programa como sistema)
+MODO_SISTEMA = "--sistema" in sys.argv  # o programa aberto pelo serviço: vê a tela de bloqueio e o UAC
+servico = None
+if sys.platform == "win32":
+    try:
+        import servico  # noqa: E402
+    except Exception:
+        servico = None
 DETACHED = 0x00000008 | 0x00000200  # processo solto (o novo continua quando este fecha)
 
 
@@ -92,6 +100,8 @@ _h264.H264Encoder._encode_frame = _codificar_rapido
 
 # ---------------------------------------------------------------- configuração ----------
 def pasta_config():
+    if (MODO_SISTEMA or MODO_SERVICO) and servico:  # protegida: só sistema e administradores
+        return servico.pasta_dados()
     base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config")
     p = os.path.join(base, "CasaConectadaAcesso")
     os.makedirs(p, exist_ok=True)
@@ -232,7 +242,7 @@ class TelaTrack(VideoStreamTrack):
         self.ultimo = time.monotonic()
         pts = int((self.ultimo - self.inicio) * 90000)
         quadro = None
-        if s.liberado and time.monotonic() - s.conferiu_bloqueio > 2:
+        if s.liberado and not MODO_SISTEMA and time.monotonic() - s.conferiu_bloqueio > 2:
             s.conferiu_bloqueio = time.monotonic()
             bloq = await asyncio.get_running_loop().run_in_executor(s.captura, tela_bloqueada)
             if bloq != s.bloqueada:
@@ -445,8 +455,36 @@ class SessaoRemota:
         self.baixando = set()
 
     # --- captura (roda sempre na mesma thread)
+    def seguir_area_de_trabalho(self):
+        """Como sistema: o fio da captura vai pra área de trabalho que está na tela (normal, bloqueio, UAC)."""
+        if not MODO_SISTEMA:
+            return
+        import ctypes
+        u = ctypes.windll.user32
+        h = u.OpenInputDesktop(0, False, 0x10000000)  # GENERIC_ALL
+        if not h:
+            return
+        buf = ctypes.create_unicode_buffer(64)
+        u.GetUserObjectInformationW(h, 2, buf, ctypes.sizeof(buf), None)
+        if buf.value == getattr(self, "area_atual", None):
+            u.CloseDesktop(h)
+            return
+        with self.trava_tela:
+            if self.tela:
+                self.tela.fechar()  # os "DCs" da tela são da área de trabalho antiga
+                self.tela = None
+        if u.SetThreadDesktop(h):
+            antiga = getattr(self, "alca_area", None)
+            self.area_atual, self.alca_area = buf.value, h
+            if antiga:
+                u.CloseDesktop(antiga)
+            self.mandar({"t": "area_trabalho", "nome": buf.value})
+        else:
+            u.CloseDesktop(h)
+
     def preparar_tela(self):
         """Abre a tela e o mouse/teclado (sempre no fio da captura)."""
+        self.seguir_area_de_trabalho()
         with self.trava_tela:
             if self.tela is None:
                 classe = ag.TelaTeste if ag.modo_teste() or ag.TelaReal is None else ag.TelaReal
@@ -460,6 +498,14 @@ class SessaoRemota:
             bruto = tela.capturar()
             ow, oh = ag.tamanho_saida(tela.w, tela.h, self.maximo)
             return ag.quadro_de_bgra(av, bruto, tela.w, tela.h, ow, oh)
+
+    def executar_eventos(self, lista):
+        """No fio da captura (o mesmo da tela): como sistema, o mouse e o teclado vão pra área de trabalho certa."""
+        self.preparar_tela()
+        if self.entrada is not None:
+            sessao_fake = ag.SessaoTela.__new__(ag.SessaoTela)
+            sessao_fake.entrada = self.entrada
+            ag.SessaoTela.eventos(sessao_fake, lista)
 
     def trocar_monitor(self, n):
         with self.trava_tela:
@@ -486,7 +532,7 @@ class SessaoRemota:
             self.mandar({"t": "oi", "nonce": self.nonce, "nome": self.app.cfg["nome"],
                          "so": "windows" if sys.platform == "win32" else sys.platform,
                          "pede_senha": bool(self.app.cfg.get("chave")), "monitores": ag.listar_monitores(), "versao": VERSAO,
-                         "macs": self.app.macs(), "recursos": ["som", "pegar_arquivos", "energia", "ficha", "chat", "bloqueio"]})
+                         "macs": self.app.macs(), "recursos": ["som", "pegar_arquivos", "energia", "ficha", "chat", "bloqueio"] + (["ctrl_alt_del"] if MODO_SISTEMA else [])})
 
         @pc.on("connectionstatechange")
         async def ao_estado():
@@ -564,12 +610,13 @@ class SessaoRemota:
             return
         if t == "eventos":
             lista = self.eventos_permitidos(m.get("eventos") or [])
-            if lista and self.entrada is None:  # chegou comando antes da primeira imagem: abre o mouse/teclado já
-                await asyncio.get_running_loop().run_in_executor(self.captura, self.preparar_tela)
-            if lista and self.entrada is not None:
-                sessao_fake = ag.SessaoTela.__new__(ag.SessaoTela)
-                sessao_fake.entrada = self.entrada
-                ag.SessaoTela.eventos(sessao_fake, lista)
+            if any(e.get("t") == "atalho" and e.get("nome") == "ctrl_alt_del" for e in lista):
+                lista = [e for e in lista if not (e.get("t") == "atalho" and e.get("nome") == "ctrl_alt_del")]
+                ok = bool(MODO_SISTEMA and servico and servico.pedir_ctrl_alt_del())
+                self.mandar({"t": "aviso", "texto": "Ctrl+Alt+Del mandado." if ok else
+                             "Ctrl+Alt+Del só dá com o modo serviço ligado no computador (Configurações > Segurança)."})
+            if lista:
+                await asyncio.get_running_loop().run_in_executor(self.captura, self.executar_eventos, lista)
         elif t == "monitor":
             self.trocar_monitor(m.get("n", 0))
         elif t == "qualidade":
@@ -582,8 +629,8 @@ class SessaoRemota:
                 self.mandar({"t": "negado", "texto": "O dono do computador não liberou copiar e colar."})
         elif t == "colar":
             ok = bool(self.perm.get("area")) and ag.escrever_area(str(m.get("texto", ""))[:100000])
-            if ok and m.get("e_colar") and self.entrada is not None and self.perm.get("controle"):
-                self.entrada.atalho("ctrl_v")
+            if ok and m.get("e_colar") and self.perm.get("controle"):
+                await asyncio.get_running_loop().run_in_executor(self.captura, self.executar_eventos, [{"t": "atalho", "nome": "ctrl_v"}])
             self.mandar({"t": "colado", "ok": ok, "e_colar": bool(m.get("e_colar"))})
         elif t == "arquivo":
             if not self.perm.get("arquivos"):
@@ -783,6 +830,11 @@ def achar_edge():
 
 def abrir_janela_app(url, largura=1120, altura=740):
     """Abre a página como um aplicativo (janela do Edge sem barra de endereço). Sem Edge, no navegador padrão."""
+    if MODO_SISTEMA and servico:  # nunca abre navegador como sistema: abre como quem está logado
+        edge = achar_edge()
+        if edge:
+            servico.abrir_como_usuario(f'"{edge}" --app={url} --window-size={largura},{altura} --no-first-run --no-default-browser-check')
+        return
     edge = achar_edge() if sys.platform == "win32" else ""
     if edge:
         try:
@@ -797,7 +849,7 @@ def abrir_janela_app(url, largura=1120, altura=740):
 
 
 def definir_iniciar_windows(ligar, alvo=None):
-    if sys.platform != "win32":
+    if sys.platform != "win32" or MODO_SISTEMA or MODO_SERVICO:
         return
     import winreg
     chave = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE)
@@ -907,6 +959,8 @@ def pasta_instalacao():
 
 
 def exe_instalado():
+    if MODO_SISTEMA:  # no modo serviço o programa fica em Arquivos de Programas (só administrador muda)
+        return sys.executable
     return os.path.join(pasta_instalacao(), NOME_EXE)
 
 
@@ -1074,6 +1128,8 @@ class Atualizador:
         if not rodando_instalado:
             return
         self.prog.desligar_para_trocar()
+        if MODO_SISTEMA:
+            os._exit(0)  # o serviço abre a versão nova em 2 segundos
         args = ["--atualizou"] + (["--segundo-plano"] if time.time() - self.prog.ultima_visita_ui > 10 else [])
         subprocess.Popen([destino] + args, creationflags=DETACHED, close_fds=True)
         os._exit(0)
@@ -1191,6 +1247,8 @@ class Programa:
         self.ice_cache = (0.0, [])
         self.info_ligar = None
         self.preparando = False
+        self.mexendo_servico = False
+        self.resultado_servico = None
         self.atualizador = Atualizador(self)
         self.sinal = PontoDeEncontro(PREFIXO + self.cfg["id"], self.receber, self.mudou_estado)
 
@@ -1283,6 +1341,75 @@ class Programa:
                 pedidos += 1
         self.historia(f"Pediu pra ligar {item.get('nome') or id_bonito(id_)} pela rede")
         return {"ok": True, "enviados": n, "pedidos": pedidos}
+
+    def confirmar(self, o_que):
+        """Como sistema: pergunta na tela do computador (numa janela que outros programas não conseguem clicar)."""
+        if not self.nativo:
+            return False
+        return self.nativo.confirmar(f"Alguém pediu pra {o_que} do Casa Conectada Acesso. Foi você?")
+
+    def ligar_servico(self):
+        """Instala o serviço (o Windows pergunta se pode). Depois o programa como sistema fecha esta cópia e fica no lugar."""
+        self.mexendo_servico = True
+        try:
+            if not (servico and CONGELADO):
+                self.resultado_servico = {"ok": False, "erro": "Só dá no programa instalado (.exe)."}
+                return
+            pasta = os.path.join(pasta_config(), "preparar")
+            os.makedirs(pasta, exist_ok=True)
+            script, resultado = os.path.join(pasta, "servico.ps1"), os.path.join(pasta, "servico.json")
+            with open(script, "w", encoding="utf-8-sig") as f:
+                f.write(servico.SCRIPT_LIGAR)
+            if os.path.exists(resultado):
+                os.remove(resultado)
+            rodar_powershell("Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "
+                             "@('-NoProfile','-ExecutionPolicy','Bypass','-File', $env:CC_SCRIPT)",
+                             {"CC_SCRIPT": script, "CC_RESULTADO": resultado, "CC_EXE": sys.executable, "CC_CONFIG": pasta_config()},
+                             espera=240)
+            try:
+                with open(resultado, encoding="utf-8-sig") as f:
+                    self.resultado_servico = json.load(f)
+            except (OSError, ValueError):
+                self.resultado_servico = {"ok": False, "erro": "Não aceitaram a pergunta do Windows (ou deu erro)."}
+            if self.resultado_servico.get("ok"):
+                self.historia("Modo serviço ligado: agora dá pra ver a tela de bloqueio e as janelas de administrador.")
+                definir_iniciar_windows(False)  # quem abre junto com o Windows agora é o serviço
+        except Exception as e:
+            self.resultado_servico = {"ok": False, "erro": str(e)[:200]}
+        finally:
+            self.mexendo_servico = False
+
+    def desligar_servico(self):
+        """Como sistema: devolve as configurações pro usuário, abre o programa normal pra ele e apaga o serviço."""
+        self.mexendo_servico = True
+        try:
+            appdata = servico.appdata_do_usuario() if servico else ""
+            destino = os.path.join(appdata, "CasaConectadaAcesso") if appdata else ""
+            if destino:
+                os.makedirs(destino, exist_ok=True)
+                for n in ("config.json", "historico.json"):
+                    if os.path.exists(os.path.join(pasta_config(), n)):
+                        shutil.copy2(os.path.join(pasta_config(), n), os.path.join(destino, n))
+            local = servico.pasta_do_usuario("F1B32785-6FBA-4FCF-9D55-7B8E7F157091", servico.token_do_usuario()) if servico else ""
+            exe_usuario = os.path.join(local, "CasaConectadaAcesso", NOME_EXE) if local else ""
+            if exe_usuario and not os.path.isfile(exe_usuario):
+                os.makedirs(os.path.dirname(exe_usuario), exist_ok=True)
+                shutil.copy2(sys.executable, exe_usuario)
+            if exe_usuario:
+                servico.abrir_como_usuario(f'"{exe_usuario}" --depois-do-servico')
+            self.historia("Modo serviço desligado.")
+            pasta = pasta_config()
+            script, resultado = os.path.join(pasta, "desligar.ps1"), os.path.join(pasta, "desligar.json")
+            with open(script, "w", encoding="utf-8-sig") as f:
+                f.write(servico.SCRIPT_DESLIGAR)
+            env = dict(os.environ, CC_RESULTADO=resultado, CC_CONFIG="")
+            # fora do "job" do serviço: parar o serviço fecha este programa, mas o script tem que terminar
+            subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], env=env,
+                             creationflags=0x01000000 | 0x08000000 | DETACHED, close_fds=True)
+        except Exception as e:
+            self.resultado_servico = {"ok": False, "erro": str(e)[:200]}
+        finally:
+            self.mexendo_servico = False
 
     def desligar_para_trocar(self):
         """Antes de abrir a versão nova: solta a porta da janela e o ID no ponto de encontro."""
@@ -1440,6 +1567,8 @@ class Programa:
                 "chat_novas": sum(s.chat_novas for s in self.sessoes.values()),
                 "atualizacao": self.atualizador.estado, "congelado": CONGELADO, "instalado": os.path.normcase(os.path.abspath(sys.executable)) == os.path.normcase(exe_instalado()),
                 "placas": self.placas, "ligar": self.info_ligar, "preparando": self.preparando,
+                "servico": {"sistema": MODO_SISTEMA, "instalado": bool(servico and servico.servico_instalado()),
+                            "pode": bool(servico and CONGELADO), "mexendo": self.mexendo_servico, "resultado": self.resultado_servico},
                 "ponte": {"url": (c.get("ponte") or {}).get("url", "") if isinstance(c.get("ponte"), dict) else "",
                           "usuario": (c.get("ponte") or {}).get("usuario", "") if isinstance(c.get("ponte"), dict) else "",
                           "tem_senha": bool((c.get("ponte") or {}).get("senha")) if isinstance(c.get("ponte"), dict) else False}}
@@ -1512,7 +1641,7 @@ class TratadorUI(BaseHTTPRequestHandler):
         if rota == "/icone.png":
             return self._arquivo("icone.png", "image/png")
         if rota == "/versao":  # outra cópia do programa quer saber se esta é mais velha
-            return self._resposta(200, {"versao": VERSAO, "app": "casa-conectada-acesso"})
+            return self._resposta(200, {"versao": VERSAO, "app": "casa-conectada-acesso", "sistema": MODO_SISTEMA})
         if rota == "/abrir":  # outra cópia do programa pediu pra mostrar a janela
             if time.time() - getattr(self.prog, "ultimo_abrir", 0) > 3:  # uma vez a cada 3 s, no máximo
                 self.prog.ultimo_abrir = time.time()
@@ -1535,6 +1664,12 @@ class TratadorUI(BaseHTTPRequestHandler):
         p = self.prog
         rota = self.path.split("?", 1)[0]
         try:
+            sensivel = {"/api/senha": "mudar a senha de acesso", "/api/desinstalar": "desinstalar o programa",
+                        "/api/servico": "desligar o modo serviço"}.get(rota)
+            if rota == "/api/config" and ("permissoes" in d or "ponte" in d):
+                sensivel = "mudar o que quem acessa pode fazer" if "permissoes" in d else "mudar a ponte"
+            if MODO_SISTEMA and sensivel and not p.confirmar(sensivel):
+                return self._resposta(403, {"erro": "Não foi confirmado na tela do computador."})
             if rota == "/api/config":
                 p.mudar_config(d)
             elif rota == "/api/senha":
@@ -1542,6 +1677,10 @@ class TratadorUI(BaseHTTPRequestHandler):
                 if senha and len(senha) < 6:
                     return self._resposta(400, {"erro": "Use pelo menos 6 letras ou números."})
                 p.definir_senha(senha)
+            elif rota == "/api/servico":
+                if p.mexendo_servico:
+                    return self._resposta(409, {"erro": "Já está mexendo no modo serviço."})
+                threading.Thread(target=p.ligar_servico if not MODO_SISTEMA else p.desligar_servico, daemon=True).start()
             elif rota == "/api/conectar":
                 id_ = "".join(ch for ch in str(d.get("id", "")) if ch.isdigit())
                 if len(id_) != 9:
@@ -1568,6 +1707,8 @@ class TratadorUI(BaseHTTPRequestHandler):
                     p.loop.call_soon_threadsafe(s.enviar_chat, str(d.get("texto", "")))
                 else:
                     s.chat_novas = 0
+            elif rota == "/api/sair" and MODO_SISTEMA:
+                return self._resposta(403, {"erro": "No modo serviço quem fecha é o Windows."})
             elif rota == "/api/sair":  # a versão nova pediu pra esta fechar
                 threading.Thread(target=lambda: (time.sleep(0.3), p.desligar_para_trocar(), os._exit(0)), daemon=True).start()
             elif rota == "/api/atualizar":
@@ -1640,6 +1781,13 @@ def ligar_servidor_ui(prog):
     return srv
 
 
+def copia_aberta_e_sistema():
+    try:
+        return bool(json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORTA_UI}/versao", timeout=2)).get("sistema"))
+    except Exception:
+        return False
+
+
 def versao_da_copia_aberta():
     """None: não tem outra cópia aberta. "": tem, mas é a 2.0 (não sabe dizer a versão). Senão, a versão dela."""
     try:
@@ -1649,6 +1797,23 @@ def versao_da_copia_aberta():
         return ""
     except Exception:
         return None
+
+
+def fechar_copia_do_usuario():
+    """Como sistema: a cópia normal (do usuário) estava aberta; pede pra ela fechar usando a chave dela."""
+    appdata = servico.appdata_do_usuario() if servico else ""
+    try:
+        with open(os.path.join(appdata, "CasaConectadaAcesso", "instancia.json"), encoding="utf-8") as f:
+            token = json.load(f).get("token", "")
+        r = urllib.request.Request(f"http://127.0.0.1:{PORTA_UI}/api/sair", data=b"{}", method="POST",
+                                   headers={"X-Token": token, "Content-Type": "application/json"})
+        urllib.request.urlopen(r, timeout=3).read()
+    except Exception:
+        pass
+    for _ in range(20):
+        time.sleep(0.5)
+        if versao_da_copia_aberta() is None:
+            return
 
 
 def fechar_copia_aberta():
@@ -1828,6 +1993,41 @@ class Nativo:
         except Exception:
             pass
 
+    def confirmar(self, texto, segundos=60):
+        """Sim ou não numa janelinha por cima de tudo (chamado de outro fio)."""
+        resposta = {"ok": False}
+        pronto = threading.Event()
+
+        def mostrar():
+            tk = self.tk
+            d = tk.Toplevel(self.raiz)
+            d.title("Casa Conectada Acesso: confirmar")
+            d.attributes("-topmost", True)
+            d.configure(bg=self.ESCURO, padx=24, pady=20)
+            d.resizable(False, False)
+            tk.Label(d, text=texto, fg="white", bg=self.ESCURO, font=("Segoe UI", 11), wraplength=380, justify="left").pack(anchor="w")
+            linha = tk.Frame(d, bg=self.ESCURO)
+            linha.pack(fill="x", pady=(16, 0))
+
+            def fim(ok):
+                if not pronto.is_set():
+                    resposta["ok"] = ok
+                    pronto.set()
+                    d.destroy()
+            tk.Button(linha, text="Não", command=lambda: fim(False), relief="flat", bg="#1C2C57", fg="white",
+                      font=("Segoe UI", 10), padx=18, pady=6, bd=0, highlightthickness=0).pack(side="right")
+            tk.Button(linha, text="Sim, fui eu", command=lambda: fim(True), relief="flat", bg=self.VERDE, fg="white",
+                      font=("Segoe UI", 10, "bold"), padx=18, pady=6, bd=0, highlightthickness=0).pack(side="right", padx=8)
+            d.protocol("WM_DELETE_WINDOW", lambda: fim(False))
+            d.after(segundos * 1000, lambda: fim(False))
+            d.update_idletasks()
+            d.geometry(f"+{(d.winfo_screenwidth() - d.winfo_reqwidth()) // 2}+{(d.winfo_screenheight() - d.winfo_reqheight()) // 3}")
+            d.lift()
+            d.focus_force()
+        self.agendar(mostrar)
+        pronto.wait(segundos + 5)
+        return resposta["ok"]
+
     def perguntar(self, quem, segundos, perms, cancelar=None):
         """Chamado de outra thread: mostra a pergunta (com o que a pessoa pode fazer) e espera."""
         resposta = {"ok": False, "perms": dict(perms)}
@@ -1906,6 +2106,8 @@ class Nativo:
 
 def ligar_bandeja(prog):
     """Ícone perto do relógio do Windows (como o AnyDesk): abrir, encerrar acessos, sair."""
+    if MODO_SISTEMA:
+        return None
     try:
         import pystray
         from PIL import Image
@@ -1937,8 +2139,28 @@ def vigiar_fechar(prog):
 
 
 def principal():
+    if MODO_SERVICO:  # quem chamou foi o gerenciador de serviços do Windows
+        sys.exit(servico.rodar_servico() if servico else 1)
     teste = "--teste" in sys.argv
     sem_janela = "--sem-janela" in sys.argv or teste or os.environ.get("CASA_ACESSO_SEM_JANELA")
+    if MODO_SISTEMA:
+        principal_sistema()
+        return
+    if "--depois-do-servico" in sys.argv:  # o modo serviço acabou de ser desligado: espera ele sair da porta
+        for _ in range(60):
+            if versao_da_copia_aberta() is None:
+                break
+            time.sleep(0.5)
+    if not sem_janela and servico and servico.servico_instalado():
+        for _ in range(20):  # modo serviço: quem fica aberto é o programa como sistema; esta cópia só mostra a janela
+            if copia_aberta_e_sistema():
+                if "--segundo-plano" not in sys.argv:
+                    try:
+                        urllib.request.urlopen(f"http://127.0.0.1:{PORTA_UI}/abrir", timeout=3).read()
+                    except Exception:
+                        pass
+                return
+            time.sleep(1)
     if not sem_janela:
         threading.Thread(target=limpar_versao_velha, daemon=True).start()
         aberta = versao_da_copia_aberta()
@@ -1979,6 +2201,35 @@ def principal():
     nativo = Nativo(prog)
     if "--segundo-plano" not in sys.argv:
         prog.abrir_janela()
+    nativo.rodar()
+
+
+def principal_sistema():
+    """O programa aberto pelo serviço, como sistema, na sessão de quem está na frente do PC."""
+    if servico:
+        def downloads():
+            pasta = servico.downloads_do_usuario() or os.path.join(pasta_config(), "recebidos")
+            pasta = os.path.join(pasta, "Casa Conectada")
+            os.makedirs(pasta, exist_ok=True)
+            return pasta
+        ag.pasta_downloads = downloads  # arquivos recebidos vão pra pasta Downloads de quem está logado
+    threading.Thread(target=limpar_versao_velha, daemon=True).start()
+    aberta = versao_da_copia_aberta()
+    if aberta is not None and not copia_aberta_e_sistema():
+        fechar_copia_do_usuario()
+    prog = Programa()
+    prog.registrar(f"{NOME_APP} {VERSAO} (modo serviço) - ID {id_bonito(prog.cfg['id'])}")
+    prog.iniciar()
+    srv = None
+    for _ in range(30):
+        srv = ligar_servidor_ui(prog)
+        if srv:
+            break
+        fechar_copia_do_usuario()
+        time.sleep(1)
+    if hasattr(ag, "acertar_dpi"):
+        ag.acertar_dpi()
+    nativo = Nativo(prog)
     nativo.rodar()
 
 

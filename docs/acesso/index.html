@@ -382,6 +382,7 @@
         <button class="sec" data-atalho="alt_f4">Fechar a janela</button>
         <button class="sec" data-atalho="print">Print da tela</button>
         <button class="sec" data-atalho="bloquear" id="aBloquear">Bloquear o computador</button>
+        <button class="sec escondido" data-atalho="ctrl_alt_del" id="aCad">Ctrl+Alt+Del</button>
       </div>
       <div id="blocoEnergia" class="escondido">
         <div class="titulo">Energia</div>
@@ -902,6 +903,8 @@ function aplicarPermissoes() {
   $("bSom").disabled = !permite("som");
   $("aBloquear").classList.toggle("escondido", S.perm.bloquear === false);
   $("blocoEnergia").classList.toggle("escondido", !tem("energia") || S.perm.bloquear === false);
+  $("aCad").classList.toggle("escondido", !tem("ctrl_alt_del"));
+  $("notaWindows").classList.toggle("escondido", S.so === "android" || tem("ctrl_alt_del"));
   $("soVer").classList.toggle("escondido", !S.liberado || ctrl);
   cursor.classList.toggle("escondido", S.modo !== "touchpad" || !S.liberado || !ctrl);
   if (!ctrl || !permite("area") || !permite("arquivos")) fecharPops();
@@ -962,6 +965,8 @@ async function mensagemDoHost(dados) {
     S.ficha = ""; S.reconectarAte = 0; S.fimPeloDono = true;
     mostrarStatus("encerrado", false);
     estadoSessao({ texto: "Acabou: " + (m.motivo || "o outro lado encerrou") + ".", botoes: true });
+  } else if (m.t === "area_trabalho") {  // modo serviço: dá pra ver e mexer na tela de bloqueio e no UAC
+    if (m.nome && m.nome.toLowerCase() === "winlogon") recado("Tela de bloqueio ou de administrador: dá pra clicar e digitar normalmente.");
   } else if (m.t === "bloqueada") {
     $("bloqueado").classList.toggle("escondido", !m.sim);
   } else if (m.t === "energia_ok") {

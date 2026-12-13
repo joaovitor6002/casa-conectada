@@ -198,6 +198,12 @@
           <div class="opcao"><div class="txt"><b>O que a pessoa pode fazer, por padrão</b><small>Dá pra mudar na hora de aceitar e durante o acesso.</small></div>
             <div class="perms" id="cfgPerms"></div></div>
           <div class="opcao"><div class="txt"><b>Tempo pra responder um pedido</b><small>Sem resposta nesse tempo, ninguém entra.</small></div><select id="cfgEspera"><option value="20">20 segundos</option><option value="30">30 segundos</option><option value="60">1 minuto</option></select></div>
+          <div class="opcao" style="display:block"><div class="txt"><b>Modo serviço: tela de bloqueio e janelas de administrador</b>
+              <small>Ligado, o programa roda como serviço do Windows (igual ao AnyDesk instalado): dá pra ver e mexer na tela de bloqueio,
+              digitar a senha do Windows, mandar Ctrl+Alt+Del e aceitar as janelas de administrador (UAC). Também dá pra entrar
+              <b>antes de alguém fazer login</b>, mas só com a senha de acesso (lá não tem ninguém pra aceitar). O Windows pergunta se pode
+              (é coisa de administrador). Com ele ligado, mudar a senha ou as permissões pede confirmação aqui na tela.</small></div>
+            <div class="linha" style="margin-top:10px"><button class="pequeno" id="botaoServico">Ligar o modo serviço</button><span class="dica" style="margin:0" id="estadoServico"></span></div></div>
           <div class="opcao"><div class="txt"><b>Aviso durante o acesso</b><small>Aparece pequeno no canto de baixo, perto do relógio, com o botão Encerrar. Vira uma bolinha sozinho e dá pra arrastar. Quem está acessando não vê ele na imagem.</small></div><span class="chip">sempre ligado</span></div>
         </div>
         <div class="grupo" id="gTela">
@@ -368,6 +374,13 @@ function desenhar() {
   const r = info.resultado;
   $("prepEstado").textContent = e.preparando ? "Preparando... (aceite a pergunta do Windows)" : (r ? (r.ok ? "Pronto! " + (info.rapida === false ? "Inicialização rápida desligada. " : "") : "Não deu: " + (r.erro || "")) : (info.rapida === true ? "A inicialização rápida está ligada." : ""));
   $("prepararLigar").disabled = !!e.preparando;
+  const sv = e.servico || {};
+  $("botaoServico").textContent = sv.sistema ? "Desligar o modo serviço" : "Ligar o modo serviço";
+  $("botaoServico").disabled = !!sv.mexendo || (!sv.sistema && !sv.pode);
+  $("estadoServico").textContent = sv.mexendo ? "Mexendo... (aceite a pergunta do Windows)" : sv.sistema ? "Ligado: rodando como serviço." :
+    (sv.resultado ? (sv.resultado.ok ? "Ligado! O programa vai reabrir como serviço em alguns segundos." : "Não deu: " + (sv.resultado.erro || "")) :
+    (sv.pode ? "Desligado." : "Só no programa instalado (.exe)."));
+  $("cfgIniciar").disabled = !!sv.sistema;
   if (chatCom) desenharChat();
   const novas = e.chat_novas || 0;
   if (novas && !chatCom && ativos.length) abrirChat(ativos[0].origem, ativos[0].quem);
@@ -396,6 +409,11 @@ function desenharChat() {
 }
 $("fecharChat").onclick = () => { $("chat").classList.remove("aberto"); chatCom = ""; };
 $("formChat").onsubmit = (e) => { e.preventDefault(); const t = $("txtChat").value.trim(); if (!t || !chatCom) return; api("/api/chat", { sessao: chatCom, texto: t }).then(() => { $("txtChat").value = ""; atualizar(); }); };
+$("botaoServico").onclick = () => {
+  const sv = (estado && estado.servico) || {};
+  if (sv.sistema && !confirm("Desligar o modo serviço? O programa volta a rodar normal (sem ver a tela de bloqueio).")) return;
+  api("/api/servico", {}).then(() => toast(sv.sistema ? "Confirme na tela do computador" : "Aceite a pergunta do Windows")).catch(x => toast(x.message));
+};
 $("prepararLigar").onclick = () => api("/api/preparar-ligar", { rapida: $("prepRapida").checked, iniciar: $("prepIniciar").checked, sem_senha: $("prepSemSenha").checked }).then(() => toast("Aceite a pergunta do Windows")).catch(x => toast(x.message));
 $("salvarPonte").onclick = () => api("/api/config", { ponte: { url: $("ponteUrl").value.trim(), usuario: $("ponteUsuario").value.trim(), senha: $("ponteSenha").value } }).then(() => { $("ponteSenha").value = ""; toast("Ponte salva"); atualizar(); }).catch(x => toast(x.message));
 $("procurarAtualizacao").onclick = () => api("/api/atualizar", {}).then(() => toast("Procurando..."));

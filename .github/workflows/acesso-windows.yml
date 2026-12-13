@@ -24,14 +24,14 @@ jobs:
         run: pip install aiortc pystray pillow PyAudioWPatch pyinstaller
       - name: Versão
         shell: bash
-        run: echo "2.1.${{ github.run_number }}" > acesso-pc/ui/versao.txt
+        run: echo "2.2.${{ github.run_number }}" > acesso-pc/ui/versao.txt
       - name: Testar (liga no ponto de encontro de verdade)
         run: python acesso-pc/acesso.py --teste
       - name: Montar o .exe
         run: >
           pyinstaller --onefile --noconsole --name CasaConectadaAcesso --icon acesso-pc/icone.ico
           --paths servidor --paths acesso-pc --hidden-import agente --hidden-import rede --hidden-import pystray._win32
-          --hidden-import pyaudiowpatch
+          --hidden-import pyaudiowpatch --hidden-import servico
           --add-data "acesso-pc/ui;ui"
           --collect-all aiortc --collect-all av --collect-all aioice --collect-all pylibsrtp
           acesso-pc/acesso.py
@@ -40,14 +40,19 @@ jobs:
         run: |
           mkdir -p acordador && cp acesso-pc/acordador.py acesso-pc/rede.py servidor/agente.py acordador/
           cd acordador && 7z a ../dist/CasaConectadaAcordador.zip acordador.py rede.py agente.py
+      - name: Testar o modo serviço (num Windows de verdade)
+        continue-on-error: true
+        shell: powershell
+        run: .\.github\teste-servico.ps1
       - name: Publicar
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: acesso-v2.1.${{ github.run_number }}
-          name: Casa Conectada Acesso 2.1.${{ github.run_number }}
+          tag_name: acesso-v2.2.${{ github.run_number }}
+          name: Casa Conectada Acesso 2.2.${{ github.run_number }}
           body: |
             O nosso AnyDesk. Baixe o CasaConectadaAcesso.exe, abra e passe o ID pra quem vai acessar.
             A partir da 2.1 ele se instala sozinho (atalho na Área de Trabalho e no Menu Iniciar) e se atualiza sozinho.
+            2.2: modo serviço (Configurações > Segurança) pra ver e mexer na tela de bloqueio, no Ctrl+Alt+Del e nas janelas de administrador.
             Novidades da 2.1: som do computador, pegar arquivos do PC, suspender/reiniciar/desligar, reconexão automática,
             ver quem está ligado e ligar pela rede (Wake-on-LAN), ponte (TURN) opcional.
             CasaConectadaAcordador.zip: pra um aparelho que fica sempre ligado em casa ajudar a ligar os outros (python3 acordador.py).
@@ -55,4 +60,5 @@ jobs:
           files: |
             dist/CasaConectadaAcesso.exe
             dist/CasaConectadaAcordador.zip
+            dist/teste-servico.txt
           make_latest: true

@@ -11,6 +11,10 @@ $tmp = Join-Path $env:TEMP 'ccteste'
 New-Item -ItemType Directory -Force $tmp | Out-Null
 python -c "import sys; sys.path[:0]=['acesso-pc','servidor']; import servico; open(sys.argv[1],'w',encoding='utf-8-sig').write(servico.SCRIPT_LIGAR); open(sys.argv[2],'w',encoding='utf-8-sig').write(servico.SCRIPT_DESLIGAR)" "$tmp\ligar.ps1" "$tmp\desligar.ps1"
 
+# configuração de teste com ID e senha conhecidos (pra conectar como quem acessa de verdade)
+$idTeste = python -c "import secrets; print(100000000 + secrets.randbelow(900000000))"
+$senhaTeste = 'teste-' + [guid]::NewGuid().ToString('N').Substring(0, 10)
+python -c "import hashlib, json, sys; i, s, p = sys.argv[1:4]; json.dump({'id': i, 'nome': 'Windows do GitHub', 'chave': hashlib.pbkdf2_hmac('sha256', s.encode(), ('casaconectada:' + i).encode(), 100000).hex()}, open(p, 'w'))" $idTeste $senhaTeste "$tmp\config.json"
 $env:CC_EXE = (Resolve-Path dist\CasaConectadaAcesso.exe).Path
 $env:CC_CONFIG = $tmp
 $env:CC_RESULTADO = "$tmp\ligar.json"
@@ -29,6 +33,12 @@ for ($i = 0; $i -lt 24; $i++) {
   } catch { }
 }
 L "Versão respondida: $v"
+if ($ok) {
+  pip install --quiet playwright 2>&1 | Out-Null
+  python -m playwright install chromium 2>&1 | Out-Null
+  $con = python .github\teste-servico-conexao.py $idTeste $senhaTeste (Resolve-Path dist).Path 2>&1 | Out-String
+  L "---- conexão de verdade (como quem acessa): $con"
+}
 L ((Get-Service CasaConectadaAcesso | Format-List Name, Status, StartType | Out-String))
 L ((Get-CimInstance Win32_Process -Filter "Name='CasaConectadaAcesso.exe'" | Select-Object ProcessId, SessionId, CommandLine | Format-Table -AutoSize | Out-String -Width 300))
 L ((sc.exe qc CasaConectadaAcesso) | Out-String)

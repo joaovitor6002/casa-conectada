@@ -483,6 +483,7 @@ class SessaoRemota:
             self.area_atual, self.alca_area = buf.value, h
             if antiga:
                 u.CloseDesktop(antiga)
+            self.app.registrar(f"Área de trabalho na tela: {buf.value}", so_arquivo=True)
             self.mandar({"t": "area_trabalho", "nome": buf.value})
         else:
             u.CloseDesktop(h)

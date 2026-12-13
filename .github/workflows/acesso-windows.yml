@@ -61,5 +61,7 @@ jobs:
             dist/CasaConectadaAcesso.exe
             dist/CasaConectadaAcordador.zip
             dist/teste-servico.txt
-            dist/teste-servico-*.png
+            dist/teste-servico-1-normal.png
+            dist/teste-servico-2-bloqueado.png
+            dist/teste-servico-3-ctrl-alt-del.png
           make_latest: true

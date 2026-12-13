@@ -36,8 +36,9 @@ L "Versão respondida: $v"
 if ($ok) {
   pip install --quiet playwright 2>&1 | Out-Null
   python -m playwright install chromium 2>&1 | Out-Null
-  $con = python .github\teste-servico-conexao.py $idTeste $senhaTeste (Resolve-Path dist).Path 2>&1 | Out-String
+  $con = python .github\teste-servico-conexao.py $idTeste $senhaTeste (Resolve-Path dist).Path 2>$null | Out-String
   L "---- conexão de verdade (como quem acessa): $con"
+  L ((Get-ChildItem dist | Select-Object Name, Length | Out-String))
 }
 L ((Get-Service CasaConectadaAcesso | Format-List Name, Status, StartType | Out-String))
 L ((Get-CimInstance Win32_Process -Filter "Name='CasaConectadaAcesso.exe'" | Select-Object ProcessId, SessionId, CommandLine | Format-Table -AutoSize | Out-String -Width 300))

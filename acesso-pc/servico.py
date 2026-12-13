@@ -82,15 +82,28 @@ class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
                 ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
 
 
+# tipos certos de tudo que recebe "alças" (sem isso, a alça do próprio processo (-1) estoura no ctypes)
+_H, _PH, _D = W.HANDLE, ctypes.POINTER(W.HANDLE), W.DWORD
+for _dll, _nome, _args, _ret in (
+        (kernel32, "GetCurrentProcess", [], _H), (kernel32, "CloseHandle", [_H], W.BOOL),
+        (kernel32, "ResumeThread", [_H], _D), (kernel32, "AssignProcessToJobObject", [_H, _H], W.BOOL),
+        (kernel32, "TerminateJobObject", [_H, W.UINT], W.BOOL), (kernel32, "SetInformationJobObject", [_H, ctypes.c_int, W.LPVOID, _D], W.BOOL),
+        (kernel32, "CreateJobObjectW", [W.LPVOID, W.LPCWSTR], _H), (kernel32, "CreateEventW", [W.LPVOID, W.BOOL, W.BOOL, W.LPCWSTR], _H),
+        (kernel32, "OpenEventW", [_D, W.BOOL, W.LPCWSTR], _H), (kernel32, "SetEvent", [_H], W.BOOL),
+        (kernel32, "WaitForSingleObject", [_H, _D], _D), (kernel32, "WaitForMultipleObjects", [_D, _PH, W.BOOL, _D], _D),
+        (kernel32, "GetExitCodeProcess", [_H, ctypes.POINTER(_D)], W.BOOL), (kernel32, "WTSGetActiveConsoleSessionId", [], _D),
+        (advapi32, "OpenProcessToken", [_H, _D, _PH], W.BOOL),
+        (advapi32, "DuplicateTokenEx", [_H, _D, W.LPVOID, ctypes.c_int, ctypes.c_int, _PH], W.BOOL),
+        (advapi32, "SetTokenInformation", [_H, ctypes.c_int, W.LPVOID, _D], W.BOOL),
+        (advapi32, "ConvertStringSecurityDescriptorToSecurityDescriptorW", [W.LPCWSTR, _D, ctypes.POINTER(W.LPVOID), W.LPVOID], W.BOOL),
+        (wtsapi32, "WTSQueryUserToken", [W.ULONG, _PH], W.BOOL),
+        (userenv, "CreateEnvironmentBlock", [ctypes.POINTER(W.LPVOID), _H, W.BOOL], W.BOOL),
+        (userenv, "DestroyEnvironmentBlock", [W.LPVOID], W.BOOL)):
+    _f = getattr(_dll, _nome)
+    _f.argtypes, _f.restype = _args, _ret
 kernel32.WTSGetActiveConsoleSessionId.restype = W.DWORD
-kernel32.CreateJobObjectW.restype = W.HANDLE
-kernel32.CreateEventW.restype = W.HANDLE
-kernel32.OpenEventW.restype = W.HANDLE
-kernel32.GetCurrentProcess.restype = W.HANDLE
 advapi32.RegisterServiceCtrlHandlerExW.restype = ctypes.c_void_p
 advapi32.RegisterServiceCtrlHandlerExW.argtypes = [W.LPCWSTR, HANDLER_EX, W.LPVOID]
-kernel32.WaitForMultipleObjects.restype = W.DWORD
-kernel32.WaitForSingleObject.restype = W.DWORD
 advapi32.SetServiceStatus.argtypes = [ctypes.c_void_p, ctypes.POINTER(SERVICE_STATUS)]
 advapi32.CreateProcessAsUserW.argtypes = [W.HANDLE, W.LPCWSTR, W.LPWSTR, W.LPVOID, W.LPVOID, W.BOOL, W.DWORD, W.LPVOID,
                                           W.LPCWSTR, ctypes.POINTER(STARTUPINFOW), ctypes.POINTER(PROCESS_INFORMATION)]

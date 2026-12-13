@@ -460,7 +460,12 @@ class SessaoRemota:
         if not MODO_SISTEMA:
             return
         import ctypes
+        from ctypes import wintypes
         u = ctypes.windll.user32
+        u.OpenInputDesktop.restype = wintypes.HANDLE
+        u.SetThreadDesktop.argtypes = [wintypes.HANDLE]
+        u.CloseDesktop.argtypes = [wintypes.HANDLE]
+        u.GetUserObjectInformationW.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID]
         h = u.OpenInputDesktop(0, False, 0x10000000)  # GENERIC_ALL
         if not h:
             return

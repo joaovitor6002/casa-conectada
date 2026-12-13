@@ -1711,6 +1711,8 @@ class Nativo:
         self.raiz.after(150, self._processar)
 
     def barra(self):
+        """Aviso de que alguém está acessando: pequeno, no canto de baixo (perto do relógio), vira uma bolinha sozinho,
+        dá pra arrastar, e não aparece na imagem de quem acessa (só pra quem está na frente do computador)."""
         tk = self.tk
         ativos = [s for s in self.prog.sessoes.values() if s.liberado]
         if not ativos:
@@ -1722,21 +1724,102 @@ class Nativo:
             b = self.janela_barra = tk.Toplevel(self.raiz)
             b.overrideredirect(True)
             b.attributes("-topmost", True)
-            b.configure(bg=self.ESCURO, highlightthickness=1, highlightbackground="#26386A")
-            self.texto_barra = tk.Label(b, fg="white", bg=self.ESCURO, font=("Segoe UI", 10, "bold"))
-            self.texto_barra.pack(side="left", padx=(14, 10), pady=7)
-            tk.Button(b, text="Abrir", command=self.prog.abrir_janela, relief="flat", bg="#1C2C57", fg="white",
-                      activebackground="#26386A", activeforeground="white", font=("Segoe UI", 9), padx=10, bd=0, highlightthickness=0).pack(side="left", padx=(0, 6))
-            tk.Button(b, text="Encerrar", command=self.prog.encerrar_todas, relief="flat", bg="#E5534B", fg="white",
-                      activebackground="#ff6b62", activeforeground="white", font=("Segoe UI", 9, "bold"), padx=12, bd=0, highlightthickness=0).pack(side="left", padx=(0, 8), pady=5)
+            b.configure(bg=self.ESCURO, highlightthickness=1, highlightbackground="#2F4A8A")
+            self.barra_aberta, self.barra_margem, self.arrasto = True, (16, 16), None
+            self.lbl_ponto = tk.Label(b, text="●", fg=self.VERDE, bg=self.ESCURO, font=("Segoe UI", 12), cursor="fleur")
+            self.lbl_ponto.pack(side="left", padx=(10, 2), pady=4)
+            self.texto_barra = tk.Label(b, fg="white", bg=self.ESCURO, font=("Segoe UI", 9, "bold"), cursor="fleur")
+            self.texto_barra.pack(side="left", padx=(2, 8))
+            self.botoes_barra = tk.Frame(b, bg=self.ESCURO)
+            self.botoes_barra.pack(side="left")
+            estilo = {"relief": "flat", "fg": "white", "bd": 0, "highlightthickness": 0, "font": ("Segoe UI", 9), "padx": 9}
+            tk.Button(self.botoes_barra, text="Abrir", command=self.prog.abrir_janela, bg="#1C2C57", activebackground="#26386A",
+                      activeforeground="white", **estilo).pack(side="left", padx=(0, 4), pady=4)
+            tk.Button(self.botoes_barra, text="Encerrar", command=self.prog.encerrar_todas, bg="#E5534B", activebackground="#ff6b62",
+                      activeforeground="white", **estilo).pack(side="left", padx=(0, 4), pady=4)
+            tk.Button(self.botoes_barra, text="–", command=lambda: self._encolher(True), bg="#1C2C57", activebackground="#26386A",
+                      activeforeground="white", **estilo).pack(side="left", padx=(0, 6), pady=4)
+            for w in (b, self.lbl_ponto, self.texto_barra):
+                w.bind("<ButtonPress-1>", self._pegar)
+                w.bind("<B1-Motion>", self._arrastar)
+                w.bind("<ButtonRelease-1>", self._soltar)
+            b.after(150, lambda: self._esconder_da_imagem(b))
+            b.after(7000, lambda: self._encolher(True))
         novas = sum(s.chat_novas for s in ativos)
-        texto = "●  " + ", ".join(s.quem for s in ativos) + " está acessando este computador"
-        if novas:
-            texto += f"   ·   {novas} mensagem(ns) nova(s)"
-        self.texto_barra.config(text=texto)
-        self.janela_barra.update_idletasks()
-        w = self.janela_barra.winfo_reqwidth()
-        self.janela_barra.geometry(f"+{(self.janela_barra.winfo_screenwidth() - w) // 2}+0")
+        self.texto_completo = ", ".join(s.quem for s in ativos) + " está acessando" + (f"  ·  {novas} mensagem(ns)" if novas else "")
+        if novas and not self.barra_aberta:
+            self._encolher(False)
+        self._mostrar_texto()
+
+    def _mostrar_texto(self):
+        if self.barra_aberta:
+            self.texto_barra.config(text=self.texto_completo, font=("Segoe UI", 9, "bold"))
+            self.botoes_barra.pack(side="left")
+        else:
+            self.texto_barra.config(text="acesso", font=("Segoe UI", 8))
+            self.botoes_barra.pack_forget()
+        self._posicionar()
+
+    def _encolher(self, sim):
+        if self.janela_barra is None:
+            return
+        self.barra_aberta = not sim
+        self._mostrar_texto()
+
+    def _area_util(self):
+        """Tamanho da tela sem a barra de tarefas."""
+        b = self.janela_barra
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+            r = wintypes.RECT()
+            if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(r), 0):
+                return r.left, r.top, r.right, r.bottom
+        return 0, 0, b.winfo_screenwidth(), b.winfo_screenheight() - 48
+
+    def _posicionar(self):
+        b = self.janela_barra
+        b.update_idletasks()
+        _e, _c, d, baixo = self._area_util()
+        w, h = b.winfo_reqwidth(), b.winfo_reqheight()
+        mx, my = self.barra_margem
+        b.geometry(f"+{max(0, d - mx - w)}+{max(0, baixo - my - h)}")
+
+    def _pegar(self, e):
+        b = self.janela_barra
+        self.arrasto = (e.x_root, e.y_root, b.winfo_x(), b.winfo_y(), False)
+
+    def _arrastar(self, e):
+        if not self.arrasto:
+            return
+        x0, y0, wx, wy, _ = self.arrasto
+        if abs(e.x_root - x0) + abs(e.y_root - y0) > 4:
+            self.arrasto = (x0, y0, wx, wy, True)
+            self.janela_barra.geometry(f"+{wx + e.x_root - x0}+{wy + e.y_root - y0}")
+
+    def _soltar(self, _e):
+        if not self.arrasto:
+            return
+        mexeu = self.arrasto[4]
+        self.arrasto = None
+        b = self.janela_barra
+        if mexeu:  # guarda a distância até o canto de baixo à direita (assim abrir/fechar não pula)
+            _e2, _c, d, baixo = self._area_util()
+            self.barra_margem = (d - b.winfo_x() - b.winfo_width(), baixo - b.winfo_y() - b.winfo_height())
+        elif not self.barra_aberta:
+            self._encolher(False)
+            b.after(8000, lambda: self._encolher(True))
+
+    def _esconder_da_imagem(self, janela):
+        """Windows 10 (2004) em diante: a janela some da captura de tela (quem acessa não vê), mas continua aqui."""
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+            hwnd = int(janela.wm_frame(), 16)
+            ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, 0x00000011)
+        except Exception:
+            pass
 
     def perguntar(self, quem, segundos, perms, cancelar=None):
         """Chamado de outra thread: mostra a pergunta (com o que a pessoa pode fazer) e espera."""

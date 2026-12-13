@@ -148,7 +148,14 @@
   .espaco { flex: 1 0 8px; }
   #sessao.sem-barra #barra { display: none; }
   #palco { position: relative; flex: 1; min-height: 0; touch-action: none; overflow: hidden; user-select: none; -webkit-user-select: none; }
-  #video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; pointer-events: none; }
+  #video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; pointer-events: none; transform-origin: 0 0; }
+  #cursor.segurando { filter: drop-shadow(0 0 4px #3DDC97) drop-shadow(0 0 8px #3DDC97); transform: scale(1.25); }
+  #zoomChip { position: absolute; left: 8px; bottom: calc(var(--baixo) + 6px); z-index: 3; background: rgba(11, 19, 39, .85); border: 1px solid var(--borda); color: var(--texto); font-size: 12px; padding: 5px 10px; border-radius: 999px; font-weight: 500; }
+  #ajuda { position: absolute; inset: 0; background: rgba(5, 10, 24, .72); z-index: 7; display: grid; place-items: center; }
+  #ajuda .caixa { background: #121D3D; border: 1px solid var(--borda); border-radius: 18px; padding: 18px 20px; width: min(430px, 92%); max-height: 92%; overflow-y: auto; }
+  #ajuda h3 { margin: 0 0 10px; font-size: 16px; }
+  #ajuda ul { margin: 0 0 14px; padding-left: 18px; line-height: 1.7; font-size: 14px; color: #D6E0F5; }
+  #ajuda b { color: var(--destaque); font-weight: 600; }
   #estado { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(15, 24, 48, .97); border: 1px solid var(--borda); padding: 22px 24px; border-radius: 18px; width: min(420px, 90%); text-align: center; line-height: 1.5; z-index: 4; }
   #estado .giro { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #26386A; border-top-color: var(--destaque); margin: 0 auto 12px; animation: giro 1s linear infinite; }
   @keyframes giro { to { transform: rotate(360deg); } }
@@ -157,7 +164,19 @@
   #info { position: absolute; right: 8px; bottom: calc(var(--baixo) + 6px); font-size: 11px; color: #cfd8ef; background: rgba(0, 0, 0, .5); padding: 3px 9px; border-radius: 8px; pointer-events: none; }
   #recado { position: absolute; left: 50%; bottom: calc(var(--baixo) + 34px); transform: translateX(-50%); background: rgba(15, 24, 48, .96); border: 1px solid var(--borda); padding: 9px 16px; border-radius: 999px; font-size: 13px; max-width: 90%; text-align: center; pointer-events: none; z-index: 6; }
   #cursor { position: absolute; width: 18px; height: 18px; margin: -2px 0 0 -2px; pointer-events: none; }
-  #mostrarBarra { position: absolute; top: calc(var(--topo) + 6px); left: 50%; transform: translateX(-50%); padding: 5px 14px; font-size: 12px; background: rgba(11, 19, 39, .85); border: 1px solid var(--borda); z-index: 3; }
+  #mostrarBarra { position: absolute; top: calc(var(--topo) + 8px); right: max(8px, env(safe-area-inset-right)); width: 40px; height: 40px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(11, 19, 39, .55); border: 1px solid rgba(80, 100, 150, .5); z-index: 3; opacity: .75; }
+  #mostrarBarra svg { width: 20px; height: 20px; }
+  #sessao.sem-barra #info { display: none; }
+  #barra { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
+  @media (max-height: 520px), (max-width: 640px) {
+    #barra { padding-top: calc(var(--topo) + 2px); padding-bottom: 2px; }
+    .ferr { font-size: 0; gap: 0; padding: 8px 8px; }
+    .ferr svg.i { width: 22px; height: 22px; }
+    #barra .quem small { display: none; }
+    #barra .quem b { max-width: 110px; }
+    #ajuda ul { line-height: 1.45; font-size: 13px; margin-bottom: 10px; }
+    #ajuda .caixa { padding: 12px 16px; }
+  }
   .pop { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: min(560px, 94%); background: #121D3D; border: 1px solid var(--borda); border-radius: 16px; padding: 14px; z-index: 5; box-shadow: 0 16px 40px rgba(0, 0, 0, .5); max-height: calc(100% - 16px); overflow-y: auto; }
   .pop h3 { margin: 0 0 10px; font-size: 14px; color: var(--fraco); font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
   .pop h3 button { padding: 4px 10px; font-size: 12px; }
@@ -206,6 +225,7 @@
   <symbol id="i-cheia" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
   <symbol id="i-cadeado" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   <symbol id="i-lixo" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-som" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></symbol>
   <symbol id="i-mudo" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4zM23 9l-6 6M17 9l6 6"/></symbol>
   <symbol id="i-baixar" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
@@ -319,7 +339,21 @@
     <div id="estado"></div>
     <div id="recado" class="escondido"></div>
     <div id="info"></div>
-    <button id="mostrarBarra" class="escondido">Mostrar barra</button>
+    <button id="mostrarBarra" class="escondido" title="Mostrar a barra"><svg class="i"><use href="#i-menu"/></svg></button>
+    <button id="zoomChip" class="escondido">1,0x <span style="color:var(--destaque)">tirar zoom</span></button>
+    <div id="ajuda" class="escondido"><div class="caixa">
+      <h3>Como usar com os dedos</h3>
+      <ul>
+        <li><b>Arrastar 1 dedo</b>: move a setinha (no modo Touchpad).</li>
+        <li><b>Tocar</b>: clica.</li>
+        <li><b>Segurar parado e arrastar</b>: arrasta janelas e coisas (segurou e soltou sem mexer = botão direito).</li>
+        <li><b>Tocar com 2 dedos</b>: botão direito.</li>
+        <li><b>Arrastar 2 dedos pra cima ou pra baixo</b>: rola a página.</li>
+        <li><b>Abrir ou fechar 2 dedos (pinça)</b>: zoom; com zoom, a imagem anda junto com a setinha.</li>
+        <li><b>Toque direto</b> (botão ao lado de Teclado): clica onde você tocar, e arrastar o dedo já arrasta.</li>
+      </ul>
+      <button id="fecharAjuda" style="width:100%">Entendi</button>
+    </div></div>
 
     <div class="pop escondido" id="popAcoes">
       <h3>Ações no computador <button class="sec" data-fechar>Fechar</button></h3>
@@ -387,6 +421,8 @@
       <div class="grupo">
         <button class="sec" id="eInfo">Mostrar velocidade</button>
         <button class="sec" id="eEsconder">Esconder a barra</button>
+        <button class="sec" id="eZoom">Tirar o zoom</button>
+        <button class="sec" id="eAjuda">Como usar os dedos</button>
       </div>
     </div>
 
@@ -967,6 +1003,7 @@ function encerrarSessao(silencioso, semAvisar) {
   const v = $("video"); if (v.srcObject) { v.srcObject = null; }
   const a = $("som"); if (a.srcObject) { a.srcObject = null; }
   fecharPops(); if (!semAvisar) $("chat").classList.add("escondido");
+  if (!semAvisar) { tirarZoom(); esconderBarra(false); $("ajuda").classList.add("escondido"); }
   if (!silencioso) { $("sessao").classList.add("escondido"); $("inicio").classList.remove("escondido"); desenharListas(); pingar(idsConhecidos()); }
 }
 function sair() {
@@ -1023,68 +1060,106 @@ $("formChat").addEventListener("submit", function (e) {
   mandar({ t: "chat", texto: t }); adicionarChat(true, t); $("txtChat").value = "";
 });
 
-// ---------- mouse, dedo e teclado ----------
+// ---------- mouse, dedo e teclado (com zoom de pinça) ----------
 const video = $("video"), palco = $("palco"), cursor = $("cursor");
-function areaVideo() {  // onde a imagem está de verdade (object-fit: contain deixa faixas pretas)
+const Z = { s: 1, x: 0, y: 0 };  // zoom: escala e deslocamento, em pixels do palco
+function aplicarZoom() {
+  const r = palco.getBoundingClientRect();
+  Z.s = Math.max(1, Math.min(6, Z.s));
+  if (Z.s < 1.03) { Z.s = 1; Z.x = 0; Z.y = 0; }
+  Z.x = Math.min(0, Math.max(r.width - r.width * Z.s, Z.x));
+  Z.y = Math.min(0, Math.max(r.height - r.height * Z.s, Z.y));
+  video.style.transform = Z.s === 1 ? "" : "translate(" + Z.x + "px," + Z.y + "px) scale(" + Z.s + ")";
+  $("zoomChip").classList.toggle("escondido", Z.s === 1);
+  $("zoomChip").firstChild.textContent = Z.s.toFixed(1).replace(".", ",") + "x ";
+  desenharCursor();
+}
+function tirarZoom() { Z.s = 1; aplicarZoom(); }
+function areaVideo() {  // onde a imagem está (sem zoom); object-fit: contain deixa faixas pretas
   const r = palco.getBoundingClientRect(), vw = video.videoWidth || 16, vh = video.videoHeight || 9;
   const esc = Math.min(r.width / vw, r.height / vh), w = vw * esc, h = vh * esc;
   return { x0: r.left + (r.width - w) / 2, y0: r.top + (r.height - h) / 2, w: w, h: h, vw: vw, vh: vh, r: r };
 }
 function pontoDe(cx, cy) {
-  const a = areaVideo();
-  const fx = Math.max(0, Math.min(1, (cx - a.x0) / a.w)), fy = Math.max(0, Math.min(1, (cy - a.y0) / a.h));
-  return { x: Math.round(fx * a.vw), y: Math.round(fy * a.vh), w: a.vw, h: a.vh, dentro: cx >= a.x0 && cx <= a.x0 + a.w && cy >= a.y0 && cy <= a.y0 + a.h };
+  const a = areaVideo(), r = a.r;
+  const bx = (cx - r.left - Z.x) / Z.s + r.left, by = (cy - r.top - Z.y) / Z.s + r.top;  // tira o zoom
+  const fx = Math.max(0, Math.min(1, (bx - a.x0) / a.w)), fy = Math.max(0, Math.min(1, (by - a.y0) / a.h));
+  return { x: Math.round(fx * a.vw), y: Math.round(fy * a.vh), w: a.vw, h: a.vh, dentro: bx >= a.x0 && bx <= a.x0 + a.w && by >= a.y0 && by <= a.y0 + a.h };
 }
 function ev(acao, botao, p) { return { t: "mouse", a: acao, b: botao, x: p.x, y: p.y, w: p.w, h: p.h }; }
-const T = { botoes: {}, toques: {}, inicio: null, arrastando: false, rolando: false, longo: null, ultimo: 0, ultimaY: 0, cur: { x: 0.5, y: 0.5 }, tapAnterior: 0, segurandoArraste: false };
+const T = { botoes: {}, toques: {}, inicio: null, arrastando: false, rolando: false, longo: null, ultimo: 0, ultimaY: 0, cur: { x: 0.5, y: 0.5 },
+            tapAnterior: 0, segurandoArraste: false, prontoArrastar: false, dois: null };
 function mediaY() { const k = Object.keys(T.toques); return k.reduce(function (s, i) { return s + T.toques[i].y; }, 0) / Math.max(1, k.length); }
+function doisDedos() {
+  const k = Object.keys(T.toques), a = T.toques[k[0]], b = T.toques[k[1]];
+  return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
 function aplicarModo() {
   $("bModo").lastChild.textContent = S.modo === "touchpad" ? "Touchpad" : "Toque direto";
   cursor.classList.toggle("escondido", S.modo !== "touchpad" || !S.liberado || !permite("controle"));
   desenharCursor();
+  if (S.liberado && TOQUE && !ler("cc_ajuda_gestos", false)) mostrarAjuda();
+}
+function posCursorTela() {
+  const a = areaVideo(), r = a.r;
+  return { x: (a.x0 - r.left + T.cur.x * a.w) * Z.s + Z.x, y: (a.y0 - r.top + T.cur.y * a.h) * Z.s + Z.y, r: r };
 }
 function desenharCursor() {
   if (S.modo !== "touchpad") return;
-  const a = areaVideo(), r = a.r;
-  cursor.style.left = (a.x0 - r.left + T.cur.x * a.w) + "px";
-  cursor.style.top = (a.y0 - r.top + T.cur.y * a.h) + "px";
+  const p = posCursorTela();
+  cursor.style.left = p.x + "px";
+  cursor.style.top = p.y + "px";
+}
+function seguirCursor() {  // com zoom, a imagem anda junto quando a setinha chega perto da beirada
+  if (Z.s === 1) return;
+  const p = posCursorTela(), m = 50;
+  if (p.x < m) Z.x += m - p.x; else if (p.x > p.r.width - m) Z.x -= p.x - (p.r.width - m);
+  if (p.y < m) Z.y += m - p.y; else if (p.y > p.r.height - m) Z.y -= p.y - (p.r.height - m);
+  aplicarZoom();
 }
 function pontoCursor() { const a = areaVideo(); return { x: Math.round(T.cur.x * a.vw), y: Math.round(T.cur.y * a.vh), w: a.vw, h: a.vh }; }
-function foraDoVideo(e) { return e.target.closest && (e.target.closest(".pop") || e.target.closest("button") || e.target.closest("#chat") || e.target.closest("#estado")); }
+function foraDoVideo(e) { return e.target.closest && (e.target.closest(".pop") || e.target.closest("button") || e.target.closest("#chat") || e.target.closest("#estado") || e.target.closest("#ajuda")); }
 palco.addEventListener("pointerdown", function (e) {
   if (!S.liberado || foraDoVideo(e)) return;
   fecharPops();
-  if (!permite("controle")) return;
   e.preventDefault();
   try { palco.setPointerCapture(e.pointerId); } catch (x) { /* */ }
-  if (e.pointerType === "mouse") { const p = pontoDe(e.clientX, e.clientY); if (p.dentro) { T.botoes[e.button] = true; eventos([ev("down", e.button, p)]); } return; }
+  if (e.pointerType === "mouse") { if (!permite("controle")) return; const p = pontoDe(e.clientX, e.clientY); if (p.dentro) { T.botoes[e.button] = true; eventos([ev("down", e.button, p)]); } return; }
   T.toques[e.pointerId] = { x: e.clientX, y: e.clientY };
-  if (Object.keys(T.toques).length >= 2) {  // dois dedos: rolar
+  if (Object.keys(T.toques).length >= 2) {  // dois dedos: pinça = zoom, arrastar = rolar, tocar = botão direito
     clearTimeout(T.longo);
     if (T.arrastando) eventos([ev("up", 0, S.modo === "touchpad" ? pontoCursor() : T.inicio.p)]);
-    T.rolando = true; T.arrastando = false; T.dois = Date.now(); T.mexeuDois = false; T.ultimaY = mediaY();
+    const d = doisDedos();
+    T.rolando = true; T.arrastando = false; T.prontoArrastar = false;
+    T.dois = { t: Date.now(), d0: d.d, x0: d.x, y0: d.y, s0: Z.s, zx: Z.x, zy: Z.y, modo: "" };
+    T.ultimaY = mediaY();
     return;
   }
   const agora = Date.now();
-  T.inicio = { cx: e.clientX, cy: e.clientY, t: agora, p: pontoDe(e.clientX, e.clientY), cur: { x: T.cur.x, y: T.cur.y } };
-  T.rolando = false; T.arrastando = false;
-  T.segurandoArraste = S.modo === "touchpad" && agora - T.tapAnterior < 300;  // toque-e-segura logo depois de um toque: arrastar
+  T.inicio = { cx: e.clientX, cy: e.clientY, t: agora, p: pontoDe(e.clientX, e.clientY) };
+  T.rolando = false; T.arrastando = false; T.prontoArrastar = false;
+  if (!permite("controle")) return;
+  T.segurandoArraste = S.modo === "touchpad" && agora - T.tapAnterior < 300;  // toque e segura logo depois de um toque: arrastar
   if (S.modo === "direto") eventos([ev("move", 0, T.inicio.p)]);
   clearTimeout(T.longo);
-  T.longo = setTimeout(function () {  // segurou parado: botão direito
-    if (T.inicio && !T.arrastando && !T.rolando) {
-      const p = S.modo === "touchpad" ? pontoCursor() : T.inicio.p;
-      eventos([ev("down", 2, p), ev("up", 2, p)]);
-      if (navigator.vibrate) navigator.vibrate(25);
-      T.inicio = null;
+  T.longo = setTimeout(function () {
+    if (!T.inicio || T.arrastando || T.rolando) return;
+    if (navigator.vibrate) navigator.vibrate(30);
+    if (S.modo === "touchpad") {  // segurou parado: agora arrastar move as coisas (soltar sem mexer = botão direito)
+      T.prontoArrastar = true;
+      cursor.classList.add("segurando");
+      return;
     }
-  }, 600);
+    const p = T.inicio.p;  // toque direto: segurou = botão direito
+    eventos([ev("down", 2, p), ev("up", 2, p)]);
+    T.inicio = null;
+  }, 450);
 });
 palco.addEventListener("pointermove", function (e) {
-  if (!S.liberado || !permite("controle")) return;
+  if (!S.liberado) return;
   const agora = Date.now();
   if (e.pointerType === "mouse") {
-    if (agora - T.ultimo < 15 || foraDoVideo(e)) return;
+    if (!permite("controle") || agora - T.ultimo < 15 || foraDoVideo(e)) return;
     T.ultimo = agora;
     const p = pontoDe(e.clientX, e.clientY);
     if (p.dentro) eventos([ev("move", 0, p)]);
@@ -1094,20 +1169,34 @@ palco.addEventListener("pointermove", function (e) {
   const antes = T.toques[e.pointerId];
   T.toques[e.pointerId] = { x: e.clientX, y: e.clientY };
   if (T.rolando) {
-    const y = mediaY(), dy = T.ultimaY - y;
-    if (Math.abs(dy) > 5) { eventos([{ t: "roda", dy: Math.round(dy * 4), dx: 0 }]); T.ultimaY = y; T.mexeuDois = true; }
+    if (Object.keys(T.toques).length < 2 || !T.dois) return;
+    const d = doisDedos(), D = T.dois, r = palco.getBoundingClientRect();
+    if (!D.modo) {
+      if (Math.abs(d.d - D.d0) > 28) D.modo = "zoom";
+      else if (Math.abs(d.y - D.y0) > 14 || Math.abs(d.x - D.x0) > 14) D.modo = Z.s > 1 && Math.abs(d.x - D.x0) > Math.abs(d.y - D.y0) ? "zoom" : "rolar";
+    }
+    if (D.modo === "zoom") {  // o ponto entre os dedos fica parado embaixo deles
+      Z.s = D.s0 * d.d / D.d0;
+      const ux = (D.x0 - r.left - D.zx) / D.s0, uy = (D.y0 - r.top - D.zy) / D.s0;
+      Z.x = d.x - r.left - ux * Math.max(1, Math.min(6, Z.s));
+      Z.y = d.y - r.top - uy * Math.max(1, Math.min(6, Z.s));
+      aplicarZoom();
+    } else if (D.modo === "rolar" && permite("controle")) {
+      const y = mediaY(), dy = T.ultimaY - y;
+      if (Math.abs(dy) > 5) { eventos([{ t: "roda", dy: Math.round(dy * 4), dx: 0 }]); T.ultimaY = y; }
+    }
     return;
   }
-  if (!T.inicio) return;
+  if (!T.inicio || !permite("controle")) return;
   const longe = Math.hypot(e.clientX - T.inicio.cx, e.clientY - T.inicio.cy) > 10;
   if (S.modo === "touchpad") {
     const a = areaVideo();
-    if (longe) clearTimeout(T.longo);
-    const vel = 1.6;
+    if (longe && !T.prontoArrastar) clearTimeout(T.longo);
+    const vel = 1.6 / Z.s;
     T.cur.x = Math.max(0, Math.min(1, T.cur.x + (e.clientX - antes.x) * vel / a.w));
     T.cur.y = Math.max(0, Math.min(1, T.cur.y + (e.clientY - antes.y) * vel / a.h));
-    desenharCursor();
-    if (T.segurandoArraste && !T.arrastando && longe) { T.arrastando = true; eventos([ev("down", 0, pontoCursor())]); }
+    if ((T.segurandoArraste || T.prontoArrastar) && !T.arrastando && longe) { T.arrastando = true; eventos([ev("down", 0, pontoCursor())]); }
+    seguirCursor(); desenharCursor();
     if (agora - T.ultimo >= 15) { T.ultimo = agora; eventos([ev("move", 0, pontoCursor())]); }
     return;
   }
@@ -1122,16 +1211,23 @@ function terminar(e) {
   }
   delete T.toques[e.pointerId];
   clearTimeout(T.longo);
+  cursor.classList.remove("segurando");
   if (T.rolando) {
     if (!Object.keys(T.toques).length) {
       T.rolando = false;
-      if (S.modo === "touchpad" && !T.mexeuDois && Date.now() - T.dois < 300) { const p = pontoCursor(); eventos([ev("down", 2, p), ev("up", 2, p)]); }  // toque com 2 dedos: botão direito
+      const D = T.dois || {};
+      if (!D.modo && Date.now() - D.t < 350 && permite("controle")) {  // toque rápido com 2 dedos: botão direito
+        const p = S.modo === "touchpad" ? pontoCursor() : pontoDe(D.x0, D.y0);
+        eventos([ev("down", 2, p), ev("up", 2, p)]);
+      }
+      T.dois = null;
     }
     return;
   }
-  if (!T.inicio) return;
+  if (!T.inicio || !permite("controle")) { T.inicio = null; return; }
   if (S.modo === "touchpad") {
     if (T.arrastando) eventos([ev("up", 0, pontoCursor())]);
+    else if (T.prontoArrastar) { const p = pontoCursor(); eventos([ev("down", 2, p), ev("up", 2, p)]); }  // segurou e soltou sem mexer
     else if (Date.now() - T.inicio.t < 250 && Math.hypot(e.clientX - T.inicio.cx, e.clientY - T.inicio.cy) < 10) {
       const p = pontoCursor(); eventos([ev("down", 0, p), ev("up", 0, p)]); T.tapAnterior = Date.now();
     }
@@ -1140,7 +1236,7 @@ function terminar(e) {
     else eventos([ev("down", 0, T.inicio.p), ev("up", 0, T.inicio.p)]);
   }
   if (navigator.vibrate) navigator.vibrate(6);
-  T.inicio = null; T.arrastando = false; T.segurandoArraste = false;
+  T.inicio = null; T.arrastando = false; T.segurandoArraste = false; T.prontoArrastar = false;
 }
 palco.addEventListener("pointerup", terminar);
 palco.addEventListener("pointercancel", terminar);
@@ -1148,9 +1244,11 @@ palco.addEventListener("contextmenu", function (e) { if (!foraDoVideo(e)) e.prev
 palco.addEventListener("wheel", function (e) {
   if (!S.liberado || foraDoVideo(e)) return;
   e.preventDefault();
+  if (e.ctrlKey && !permite("controle")) return;
   const f = e.deltaMode === 1 ? 40 : (e.deltaMode === 2 ? 800 : 1);
   eventos([{ t: "roda", dy: Math.round(e.deltaY * f * 1.2), dx: Math.round(e.deltaX * f * 1.2) }]);
 }, { passive: false });
+function mostrarAjuda() { $("ajuda").classList.remove("escondido"); }
 window.addEventListener("resize", desenharCursor);
 const apertadas = {};
 function digitandoEmCampo(e) { const t = e.target; return t && (t.id !== "teclado") && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT"); }
@@ -1193,6 +1291,7 @@ function alternarPop(id) {
   if (abrir) $(id).classList.remove("escondido");
 }
 document.querySelectorAll("[data-fechar]").forEach(function (b) { b.addEventListener("click", fecharPops); });
+document.querySelectorAll(".ferr").forEach(function (b) { if (!b.title) b.title = b.textContent.trim(); });
 $("bAcoes").addEventListener("click", function () { alternarPop("popAcoes"); });
 $("bTeclado").addEventListener("click", function () {
   if (TOQUE && $("popTeclado").classList.contains("escondido")) { $("teclado").value = " "; $("teclado").focus(); }  // no celular já abre o teclado
@@ -1215,8 +1314,18 @@ document.querySelectorAll("[data-q]").forEach(function (b) {
   b.addEventListener("click", function () { mandar({ t: "qualidade", q: b.dataset.q }); marcarQualidade(b.dataset.q); recado("Qualidade: " + b.textContent); });
 });
 $("eInfo").addEventListener("click", function () { AJ.info = !AJ.info; salvarAjustes(); $("ajInfo").checked = AJ.info; $("info").classList.toggle("escondido", !AJ.info); fecharPops(); });
-$("eEsconder").addEventListener("click", function () { fecharPops(); $("sessao").classList.add("sem-barra"); $("mostrarBarra").classList.remove("escondido"); desenharCursor(); });
-$("mostrarBarra").addEventListener("click", function () { $("sessao").classList.remove("sem-barra"); $("mostrarBarra").classList.add("escondido"); desenharCursor(); });
+function esconderBarra(sim) {
+  $("sessao").classList.toggle("sem-barra", sim);
+  $("mostrarBarra").classList.toggle("escondido", !sim);
+  setTimeout(aplicarZoom, 50);
+}
+$("eEsconder").addEventListener("click", function () { fecharPops(); esconderBarra(true); });
+$("mostrarBarra").addEventListener("click", function () { esconderBarra(false); });
+$("eZoom").addEventListener("click", function () { fecharPops(); tirarZoom(); });
+$("zoomChip").addEventListener("click", tirarZoom);
+$("eAjuda").addEventListener("click", function () { fecharPops(); mostrarAjuda(); });
+$("fecharAjuda").addEventListener("click", function () { $("ajuda").classList.add("escondido"); gravar("cc_ajuda_gestos", true); });
+window.addEventListener("resize", function () { setTimeout(aplicarZoom, 100); });
 $("bArea").addEventListener("click", function () { alternarPop("popArea"); });
 $("aColar").addEventListener("click", function () { mandar({ t: "colar", texto: $("textoArea").value, e_colar: true }); });
 $("aMandar").addEventListener("click", function () { mandar({ t: "colar", texto: $("textoArea").value, e_colar: false }); });
@@ -1235,15 +1344,24 @@ $("bSair").addEventListener("click", sair);
 $("bCheia").addEventListener("click", function () {
   const s = $("sessao");
   if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); return; }
-  if (s.requestFullscreen) {
+  const iphone = /iPhone|iPod/.test(navigator.userAgent);
+  if (s.requestFullscreen && !iphone) {
     s.requestFullscreen().then(function () {
+      esconderBarra(true);
       if (screen.orientation && screen.orientation.lock && innerWidth < innerHeight) screen.orientation.lock("landscape").catch(function () {});
-    }).catch(function () { recado("Este navegador não deixa tela cheia."); });
-  } else if (/iPhone|iPad/.test(navigator.userAgent)) {
-    recado("No iPhone: Compartilhar > Adicionar à Tela de Início. Aberto por lá, o app ocupa a tela toda. Gire o celular pra deitar.");
+    }).catch(function () { esconderBarra(true); });
+    return;
   }
+  // iPhone não deixa site/app ficar em tela cheia: some com a barra e a imagem ocupa tudo (o botão do canto traz a barra de volta)
+  esconderBarra(true);
+  const instalado = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  recado(instalado ? "Tela cheia. O botão do canto traz a barra de volta." : "Pra sumir também a barra do Safari: Compartilhar > Adicionar à Tela de Início e abra pelo ícone.");
 });
-document.addEventListener("fullscreenchange", function () { $("bCheia").lastChild.textContent = document.fullscreenElement ? "Sair da tela cheia" : "Tela cheia"; desenharCursor(); });
+document.addEventListener("fullscreenchange", function () {
+  $("bCheia").lastChild.textContent = document.fullscreenElement ? "Sair da tela cheia" : "Tela cheia";
+  if (!document.fullscreenElement) esconderBarra(false);
+  setTimeout(aplicarZoom, 100);
+});
 function baixar(blob, nome) {
   const u = URL.createObjectURL(blob), a = document.createElement("a");
   a.href = u; a.download = nome; document.body.appendChild(a); a.click(); a.remove();

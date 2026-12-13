@@ -335,19 +335,22 @@ async function conectar(id, senha, lembrar) {
   });
   if (S.pc !== pc) return;
   const nome = ($("campoNome").value || "").trim() || "Alguém";
-  enviarSinal("OFFER", PREFIXO + id, { t: "oferta", sessao: S.sid, sdp: pc.localDescription.sdp, nome: nome });
+  // o PeerJS só repassa no formato da biblioteca dele: nossos dados vão no "metadata"
+  enviarSinal("OFFER", PREFIXO + id, { sdp: { type: "offer", sdp: pc.localDescription.sdp }, type: "media", connectionId: "mc_" + S.sid,
+                                       metadata: { t: "oferta", sessao: S.sid, nome: nome }, browser: "casaconectada" });
   S.relogios.push(setTimeout(function () {
     if (S.pc === pc && !S.respondeu) estadoSessao("O aparelho " + idBonito(id) + " não respondeu. Ele está ligado e com o programa aberto?", true);
-  }, 15000));
+  }, 25000));
+  S.relogios.push(setTimeout(function () { if (S.pc === pc && !S.respondeu) estadoSessao("Achando o caminho até o " + idBonito(id) + "..."); }, 4000));
   S.relogios.push(setInterval(estatisticas, 1000));
 }
 function chegouResposta(origem, p) {
-  if (!S.pc || origem !== PREFIXO + S.alvo || p.sessao !== S.sid) return;
+  if (!S.pc || origem !== PREFIXO + S.alvo || p.connectionId !== "mc_" + S.sid) return;
   S.respondeu = true;
-  if (p.t === "ocupado") { estadoSessao("O aparelho já está com muita gente conectada.", true); return; }
-  if (p.t === "resposta" && p.sdp) {
+  const sdp = p.sdp && p.sdp.sdp;
+  if (sdp) {
     estadoSessao("Ligando os dois aparelhos...");
-    S.pc.setRemoteDescription({ type: "answer", sdp: p.sdp }).catch(function (e) { estadoSessao("Erro ao conectar: " + e.message, true); });
+    S.pc.setRemoteDescription({ type: "answer", sdp: sdp }).catch(function (e) { estadoSessao("Erro ao conectar: " + e.message, true); });
   }
 }
 async function mensagemDoHost(dados) {

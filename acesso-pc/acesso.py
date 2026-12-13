@@ -134,7 +134,7 @@ class PontoDeEncontro:
         caminho = f"/peerjs?key=peerjs&id={self.id}&token={secrets.token_hex(6)}&version=1.5.4"
         url = SINAL_PADRAO.replace("wss://", "https://").replace("ws://", "http://")
         self.ws = ws = ag.conectar_ws(url, caminho)
-        ws.sock.settimeout(40)
+        ws.sock.settimeout(None)  # o PeerJS fica calado quando não tem pedido: silêncio não é queda
         vivo = threading.Event()
 
         def batimento():
@@ -142,6 +142,7 @@ class PontoDeEncontro:
                 try:
                     ws.enviar_json({"type": "HEARTBEAT"})
                 except (OSError, ConnectionError):
+                    ws.fechar()  # caiu de verdade: solta a leitura pra reconectar
                     break
         threading.Thread(target=batimento, daemon=True).start()
         try:
@@ -290,9 +291,13 @@ class SessaoRemota:
                         t.setCodecPreferences(h264 + [c for c in RTCRtpSender.getCapabilities("video").codecs if c.mimeType == "video/rtx"])
                     except Exception:
                         pass
+        t0 = time.time()
         resposta = await pc.createAnswer()
         await pc.setLocalDescription(resposta)
-        self.app.sinal.enviar("ANSWER", self.origem, {"t": "resposta", "sessao": self.sid, "sdp": pc.localDescription.sdp})
+        ok = self.app.sinal.enviar("ANSWER", self.origem, {"sdp": {"type": "answer", "sdp": pc.localDescription.sdp},
+                                                           "type": "media", "connectionId": self.oferta.get("conexao") or ("mc_" + self.sid),
+                                                           "browser": "casaconectada"})
+        self.app.registrar(f"Resposta pra {self.quem} {'enviada' if ok else 'NÃO enviada'} ({time.time() - t0:.1f} s)", so_arquivo=True)
         asyncio.get_running_loop().call_later(60, lambda: asyncio.ensure_future(self._sem_resposta()))
 
     async def _sem_resposta(self):
@@ -444,10 +449,18 @@ class Programa:
     def iniciar(self):
         threading.Thread(target=self.sinal.rodar, daemon=True).start()
 
-    def registrar(self, texto):
+    def registrar(self, texto, so_arquivo=False):
+        linha = time.strftime("%d/%m %H:%M:%S ") + texto
+        try:
+            with open(os.path.join(pasta_config(), "acesso.log"), "a", encoding="utf-8") as f:
+                f.write(linha + "\n")
+        except OSError:
+            pass
+        print(linha, flush=True)
+        if so_arquivo:
+            return
         self.log.append(time.strftime("%H:%M ") + texto)
         self.log = self.log[-30:]
-        print(time.strftime("%H:%M"), texto, flush=True)
         if self.ui:
             self.ui.agendar(self.ui.atualizar)
 
@@ -461,17 +474,33 @@ class Programa:
             self.ui.agendar(self.ui.atualizar)
 
     def receber(self, msg):
+        """O PeerJS só repassa mensagens no formato da biblioteca dele (senão derruba quem mandou):
+        nossos dados vão no 'metadata' e a sessão no 'connectionId'."""
         t, origem, p = msg.get("type"), msg.get("src", ""), msg.get("payload") or {}
-        if t == "OFFER" and p.get("t") == "oferta" and p.get("sdp"):
+        meta = p.get("metadata") if isinstance(p.get("metadata"), dict) else {}
+        sdp = p.get("sdp") if isinstance(p.get("sdp"), dict) else {}
+        if t == "OFFER" and meta.get("t") == "oferta" and sdp.get("sdp"):
             if len(self.sessoes) >= 3:
-                self.sinal.enviar("ANSWER", origem, {"t": "ocupado", "sessao": p.get("sessao")})
+                self.registrar("Pedido recusado: já tem 3 acessos abertos.")
                 return
+            p = {"sdp": sdp["sdp"], "sessao": meta.get("sessao", ""), "nome": meta.get("nome", ""),
+                 "conexao": str(p.get("connectionId", ""))[:64]}
             antiga = self.sessoes.get(origem)
             if antiga:
                 asyncio.run_coroutine_threadsafe(antiga.encerrar("reconectou"), self.loop)
             s = SessaoRemota(self, origem, p)
             self.sessoes[origem] = s
-            asyncio.run_coroutine_threadsafe(s.comecar(), self.loop)
+            self.registrar(f"Pedido de conexão de {s.quem}", so_arquivo=True)
+            tarefa = asyncio.run_coroutine_threadsafe(s.comecar(), self.loop)
+
+            def deu(f):
+                erro = f.exception()
+                if erro:
+                    import traceback
+                    self.registrar(f"Erro ao responder {s.quem}: {erro!r}")
+                    self.registrar("".join(traceback.format_exception(type(erro), erro, erro.__traceback__))[-1500:], so_arquivo=True)
+                    self.sessoes.pop(origem, None)
+            tarefa.add_done_callback(deu)
         elif t in ("LEAVE", "EXPIRE") and origem in self.sessoes:
             s = self.sessoes[origem]
             if not s.liberado:

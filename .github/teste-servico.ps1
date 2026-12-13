@@ -31,6 +31,13 @@ for ($i = 0; $i -lt 24; $i++) {
 L "Versão respondida: $v"
 L ((Get-Service CasaConectadaAcesso | Format-List Name, Status, StartType | Out-String))
 L ((Get-CimInstance Win32_Process -Filter "Name='CasaConectadaAcesso.exe'" | Select-Object ProcessId, SessionId, CommandLine | Format-Table -AutoSize | Out-String -Width 300))
+L ((sc.exe qc CasaConectadaAcesso) | Out-String)
+L ((sc.exe query CasaConectadaAcesso) | Out-String)
+L "---- eventos do gerenciador de serviços"
+L ((Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Service Control Manager'; StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue |
+    Select-Object -First 15 TimeCreated, Id, Message | Format-List | Out-String -Width 300))
+L ((Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue |
+    Where-Object { $_.Message -match 'CasaConectada|python|Pyinstaller' } | Select-Object -First 10 TimeCreated, Id, ProviderName, Message | Format-List | Out-String -Width 300))
 L "---- servico.log"
 L (Get-Content "$env:ProgramData\CasaConectadaAcesso\sistema\servico.log" -Raw -ErrorAction SilentlyContinue)
 L "---- acesso.log"

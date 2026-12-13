@@ -359,7 +359,8 @@ try {
   New-Item -ItemType Directory -Force -Path $pf | Out-Null
   $exe = Join-Path $pf 'CasaConectadaAcesso.exe'
   if (Get-Service -Name 'CasaConectadaAcesso' -ErrorAction SilentlyContinue) {
-    sc.exe stop CasaConectadaAcesso | Out-Null; Start-Sleep -Seconds 3; sc.exe delete CasaConectadaAcesso | Out-Null; Start-Sleep -Seconds 1
+    Stop-Service -Name 'CasaConectadaAcesso' -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2
+    sc.exe delete CasaConectadaAcesso | Out-Null; Start-Sleep -Seconds 2
   }
   Copy-Item -Force -Path $env:CC_EXE -Destination $exe
   $dados = Join-Path $env:ProgramData 'CasaConectadaAcesso\sistema'
@@ -372,10 +373,11 @@ try {
   }
   # deixa o serviço mandar Ctrl+Alt+Del (SoftwareSASGeneration = 1: serviços)
   New-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name SoftwareSASGeneration -Value 1 -PropertyType DWord -Force | Out-Null
-  sc.exe create CasaConectadaAcesso binPath= "`"$exe`" --servico" start= auto DisplayName= "Casa Conectada Acesso" | Out-Null
-  sc.exe description CasaConectadaAcesso "Acesso remoto da Casa Conectada: deixa ver a tela de bloqueio e as janelas de administrador (só com a senha ou o aceite do dono)." | Out-Null
+  # New-Service passa o caminho com aspas certinho (o sc.exe pelo PowerShell 5 perde as aspas)
+  New-Service -Name 'CasaConectadaAcesso' -BinaryPathName ('"' + $exe + '" --servico') -DisplayName 'Casa Conectada Acesso' `
+    -StartupType Automatic -Description 'Acesso remoto da Casa Conectada: deixa ver a tela de bloqueio e as janelas de administrador (só com a senha ou o aceite do dono).' | Out-Null
   sc.exe failure CasaConectadaAcesso reset= 86400 actions= restart/5000/restart/10000/restart/30000 | Out-Null
-  sc.exe start CasaConectadaAcesso | Out-Null
+  Start-Service -Name 'CasaConectadaAcesso'
   $r.ok = $true
 } catch { $r.ok = $false; $r.erro = "$_" }
 $r | ConvertTo-Json -Compress | Set-Content -Path $env:CC_RESULTADO -Encoding UTF8
@@ -392,8 +394,8 @@ try {
       if (Test-Path $de) { Copy-Item -Force $de (Join-Path $env:CC_CONFIG $n) }
     }
   }
-  sc.exe stop CasaConectadaAcesso | Out-Null
-  Start-Sleep -Seconds 3
+  Stop-Service -Name 'CasaConectadaAcesso' -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 2
   sc.exe delete CasaConectadaAcesso | Out-Null
   $r.ok = $true
 } catch { $r.ok = $false; $r.erro = "$_" }

@@ -6,21 +6,26 @@
 - Sem senha (ou senha errada), o computador pergunta na tela se pode. Com alguém acessando, aparece uma
   barra no topo com o botão Encerrar.
 
-Precisa: pip install aiortc   (traz o PyAV junto)
+Precisa: pip install aiortc pystray pillow   (+ PyAudioWPatch no Windows, pro som)
 """
+import array
 import asyncio
+import collections
 import concurrent.futures
 import fractions
 import hashlib
 import hmac
 import json
+import math
 import os
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
@@ -31,22 +36,31 @@ for _p in (AQUI, os.path.join(AQUI, "..", "servidor")):
     if os.path.isfile(os.path.join(_p, "agente.py")) and _p not in sys.path:
         sys.path.insert(0, _p)
 import agente as ag  # noqa: E402  (tela, mouse, teclado, área de transferência, WebSocket)
+import rede  # noqa: E402  (ligar pela rede, endereços das placas)
 
 import av  # noqa: E402
-from aiortc import (RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCRtpSender,  # noqa: E402
+from aiortc import (MediaStreamTrack, RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCRtpSender,  # noqa: E402
                     RTCSessionDescription, VideoStreamTrack)
 from aiortc.codecs import h264 as _h264  # noqa: E402
 
-VERSAO = "2.0"
+BASE_UI = os.path.join(getattr(sys, "_MEIPASS", AQUI), "ui")
+try:  # o GitHub escreve a versão certinha na hora de montar o .exe
+    with open(os.path.join(BASE_UI, "versao.txt"), encoding="utf-8") as _f:
+        VERSAO = _f.read().strip() or "2.1"
+except OSError:
+    VERSAO = "2.1"
 NOME_APP = "Casa Conectada Acesso"
+REPO_API = "https://api.github.com/repos/joaovitor6002/casa-conectada/releases?per_page=30"
+NOME_EXE = "CasaConectadaAcesso.exe"
 SINAL_PADRAO = os.environ.get("CASA_SINAL", "https://0.peerjs.com")
 APP_CONTROLAR = "https://joaovitor6002.github.io/casa-conectada/acesso/"
 PREFIXO = "cc-"
 ICE = [RTCIceServer(urls=["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"])]
 QUALIDADES = {"fluida": 960, "rapida": 1280, "normal": 1600, "alta": 2560}
-PERMISSOES_PADRAO = {"controle": True, "area": True, "arquivos": True, "bloquear": False}
+PERMISSOES_PADRAO = {"controle": True, "area": True, "arquivos": True, "som": True, "bloquear": False}
 PORTA_UI = int(os.environ.get("CASA_ACESSO_PORTA_UI", "47821"))
-BASE_UI = os.path.join(getattr(sys, "_MEIPASS", AQUI), "ui")
+CONGELADO = getattr(sys, "frozen", False)  # rodando como .exe
+DETACHED = 0x00000008 | 0x00000200  # processo solto (o novo continua quando este fecha)
 
 
 # ---------------------------------------------------------------- vídeo: x264 rápido e com mais qualidade ----------
@@ -104,6 +118,8 @@ def ler_config():
     cfg["permissoes"] = {k: bool(perms.get(k, padrao)) for k, padrao in PERMISSOES_PADRAO.items()}
     if not isinstance(cfg.get("catalogo"), list):
         cfg["catalogo"] = []
+    cfg.setdefault("atualizar_sozinho", True)
+    cfg.setdefault("ponte", "")  # servidor TURN (opcional), pra redes que bloqueiam conexão direta
     salvar_config(cfg)
     return cfg
 
@@ -216,6 +232,12 @@ class TelaTrack(VideoStreamTrack):
         self.ultimo = time.monotonic()
         pts = int((self.ultimo - self.inicio) * 90000)
         quadro = None
+        if s.liberado and time.monotonic() - s.conferiu_bloqueio > 2:
+            s.conferiu_bloqueio = time.monotonic()
+            bloq = await asyncio.get_running_loop().run_in_executor(s.captura, tela_bloqueada)
+            if bloq != s.bloqueada:
+                s.bloqueada = bloq
+                s.mandar({"t": "bloqueada", "sim": bloq})
         if s.liberado:
             try:
                 quadro = await asyncio.get_running_loop().run_in_executor(s.captura, s.capturar)
@@ -232,12 +254,170 @@ class TelaTrack(VideoStreamTrack):
         return quadro
 
 
+# ---------------------------------------------------------------- o som do computador ----------
+class CapturaSom:
+    """Pega o que está tocando no computador (WASAPI "loopback", pelo PyAudioWPatch). Sem ele: silêncio.
+    No modo de teste, gera um apito baixinho pra conferir que o som chega do outro lado."""
+
+    def __init__(self):
+        self.taxa, self.canais = 48000, 2
+        self.buffer = collections.deque()
+        self.tamanho = 0
+        self.trava = threading.Lock()
+        self.parar = threading.Event()
+        self.erro = ""
+        self.pa = self.stream = None
+        threading.Thread(target=self._rodar, daemon=True).start()
+
+    def _guardar(self, dados):
+        with self.trava:
+            self.buffer.append(dados)
+            self.tamanho += len(dados)
+            while self.tamanho > self.taxa * 4 // 2:  # no máximo meio segundo guardado (senão o som atrasa)
+                self.tamanho -= len(self.buffer.popleft())
+
+    def _rodar(self):
+        if ag.modo_teste():
+            n, fase = 960, 0.0
+            while not self.parar.wait(0.02):
+                amostras = array.array("h")
+                for _ in range(n):
+                    v = int(3000 * math.sin(fase))
+                    amostras.extend((v, v))
+                    fase += 2 * math.pi * 440 / 48000
+                self._guardar(amostras.tobytes())
+            return
+        try:
+            import pyaudiowpatch as pyaudio
+        except ImportError:
+            self.erro = "sem o PyAudioWPatch"
+            return
+        try:
+            self.pa = pa = pyaudio.PyAudio()
+            wasapi = pa.get_host_api_info_by_type(pyaudio.paWASAPI)
+            saida = pa.get_device_info_by_index(wasapi["defaultOutputDevice"])
+            if not saida.get("isLoopbackDevice"):
+                for d in pa.get_loopback_device_info_generator():
+                    if saida["name"] in d["name"]:
+                        saida = d
+                        break
+            canais = max(1, int(saida["maxInputChannels"]))
+            self.taxa = int(saida["defaultSampleRate"])
+
+            def chegou(dados, _n, _info, _status):
+                if canais > 2:  # 5.1/7.1: fica com a frente esquerda e direita
+                    a = array.array("h", dados)
+                    b = array.array("h", bytes(len(a) // canais * 4))
+                    b[0::2], b[1::2] = a[0::canais], a[1::canais]
+                    dados = b.tobytes()
+                elif canais == 1:
+                    a = array.array("h", dados)
+                    b = array.array("h", bytes(len(a) * 4))
+                    b[0::2], b[1::2] = a, a
+                    dados = b.tobytes()
+                self._guardar(dados)
+                return (None, pyaudio.paContinue)
+            self.stream = pa.open(format=pyaudio.paInt16, channels=canais, rate=self.taxa, input=True,
+                                  input_device_index=saida["index"], frames_per_buffer=self.taxa // 50, stream_callback=chegou)
+            self.stream.start_stream()
+        except Exception as e:
+            self.erro = str(e)[:120]
+
+    def pegar(self, n_bytes):
+        with self.trava:
+            if self.tamanho < n_bytes:
+                return None
+            partes, falta = [], n_bytes
+            while falta:
+                p = self.buffer.popleft()
+                if len(p) > falta:
+                    self.buffer.appendleft(p[falta:])
+                    p = p[:falta]
+                partes.append(p)
+                falta -= len(p)
+            self.tamanho -= n_bytes
+            return b"".join(partes)
+
+    def fechar(self):
+        self.parar.set()
+        try:
+            if self.stream:
+                self.stream.stop_stream()
+                self.stream.close()
+            if self.pa:
+                self.pa.terminate()
+        except Exception:
+            pass
+
+
+class SomTrack(MediaStreamTrack):
+    """Manda o som em pedaços de 20 ms; sem som (ou sem permissão), manda silêncio."""
+    kind = "audio"
+
+    def __init__(self, sessao):
+        super().__init__()
+        self.s = sessao
+        self.inicio = None
+        self.amostras = 0
+        self.captura = None
+
+    async def recv(self):
+        s = self.s
+        quer = s.liberado and s.perm.get("som") and not s.encerrada
+        if quer and self.captura is None:
+            self.captura = CapturaSom()
+        elif not quer and self.captura is not None:
+            self.captura.fechar()
+            self.captura = None
+        taxa = self.captura.taxa if self.captura else 48000
+        n = taxa // 50
+        if self.inicio is None:
+            self.inicio = time.monotonic()
+        falta = self.inicio + self.amostras / taxa - time.monotonic()
+        if falta > 0:
+            await asyncio.sleep(falta)
+        elif falta < -0.5:  # ficou muito pra trás (computador ocupado): recomeça a contagem
+            self.inicio, self.amostras = time.monotonic(), 0
+        dados = self.captura.pegar(n * 4) if self.captura else None
+        quadro = av.AudioFrame(format="s16", layout="stereo", samples=n)
+        quadro.planes[0].update(dados or bytes(n * 4))
+        quadro.sample_rate = taxa
+        quadro.pts = self.amostras
+        quadro.time_base = fractions.Fraction(1, taxa)
+        self.amostras += n
+        return quadro
+
+    def stop(self):
+        if self.captura is not None:
+            self.captura.fechar()
+            self.captura = None
+        super().stop()
+
+
+def tela_bloqueada():
+    """True quando o Windows está na tela de bloqueio, no Ctrl+Alt+Del ou numa janela de administrador
+    (a "área de trabalho segura", que um programa comum não consegue ver)."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    u = ctypes.windll.user32
+    h = u.OpenInputDesktop(0, False, 0x0001)
+    if not h:
+        return True
+    try:
+        buf = ctypes.create_unicode_buffer(64)
+        u.GetUserObjectInformationW(h, 2, buf, ctypes.sizeof(buf), None)
+        return buf.value.lower() != "default"
+    finally:
+        u.CloseDesktop(h)
+
+
 class SessaoRemota:
     def __init__(self, app, origem, oferta):
         self.app, self.origem, self.oferta = app, origem, oferta
         self.sid = str(oferta.get("sessao", ""))[:32]
         self.quem = str(oferta.get("nome", "Alguém"))[:40] or "Alguém"
-        self.pc = RTCPeerConnection(RTCConfiguration(iceServers=ICE))
+        self.pc = RTCPeerConnection(RTCConfiguration(iceServers=app.servidores_ice()))
         self.canal = None
         self.liberado = False
         self.como = ""
@@ -257,8 +437,12 @@ class SessaoRemota:
         self.inicio = time.time()
         self.chat = []
         self.chat_novas = 0
-        self.cancelar_pergunta = threading.Event()
-        self.perguntando = False  # entrou com a senha enquanto a pergunta estava na tela
+        self.cancelar_pergunta = threading.Event()  # entrou com a senha enquanto a pergunta estava na tela
+        self.perguntando = False
+        self.ficha = ""  # deixa voltar sozinho se a conexão cair
+        self.bloqueada = False
+        self.conferiu_bloqueio = 0.0
+        self.baixando = set()
 
     # --- captura (roda sempre na mesma thread)
     def capturar(self):
@@ -296,7 +480,8 @@ class SessaoRemota:
                 asyncio.ensure_future(self.mensagem(msg))
             self.mandar({"t": "oi", "nonce": self.nonce, "nome": self.app.cfg["nome"],
                          "so": "windows" if sys.platform == "win32" else sys.platform,
-                         "pede_senha": bool(self.app.cfg.get("chave")), "monitores": ag.listar_monitores(), "versao": VERSAO})
+                         "pede_senha": bool(self.app.cfg.get("chave")), "monitores": ag.listar_monitores(), "versao": VERSAO,
+                         "macs": self.app.macs(), "recursos": ["som", "pegar_arquivos", "energia", "ficha", "chat", "bloqueio"]})
 
         @pc.on("connectionstatechange")
         async def ao_estado():
@@ -306,6 +491,9 @@ class SessaoRemota:
         await pc.setRemoteDescription(RTCSessionDescription(sdp=self.oferta["sdp"], type="offer"))
         h264 = [c for c in RTCRtpSender.getCapabilities("video").codecs if c.mimeType == "video/H264"]
         for t in pc.getTransceivers():
+            if t.kind == "audio":
+                t.sender.replaceTrack(SomTrack(self))
+                t.direction = "sendonly"
             if t.kind == "video":
                 t.sender.replaceTrack(TelaTrack(self))
                 t.direction = "sendonly"
@@ -409,6 +597,26 @@ class SessaoRemota:
                 f[0].close()
                 self.app.historia(f"{self.quem} mandou o arquivo {os.path.basename(f[1])}")
             self.mandar({"t": "arquivo_ok", "id": fid, "ok": bool(f), "caminho": f[1] if f else ""})
+        elif t == "lista":
+            if self.perm.get("arquivos"):
+                self.mandar(await asyncio.get_running_loop().run_in_executor(None, listar_pasta, str(m.get("caminho", ""))))
+            else:
+                self.mandar({"t": "negado", "texto": "O dono do computador não liberou arquivos."})
+        elif t == "baixar":
+            if self.perm.get("arquivos"):
+                asyncio.ensure_future(self.enviar_arquivo(str(m.get("caminho", ""))))
+            else:
+                self.mandar({"t": "negado", "texto": "O dono do computador não liberou arquivos."})
+        elif t == "cancelar_baixar":
+            self.baixando.discard(str(m.get("id", "")))
+        elif t == "energia":
+            acao = m.get("acao")
+            if not self.perm.get("bloquear"):
+                self.mandar({"t": "negado", "texto": "O dono do computador não liberou bloquear, suspender, reiniciar ou desligar."})
+            elif acao in ("suspender", "reiniciar", "desligar"):
+                self.app.historia(f"{self.quem} pediu pra {acao} o computador")
+                self.mandar({"t": "energia_ok", "acao": acao})
+                asyncio.get_running_loop().call_later(1.5, energia, acao)
         elif t == "chat":
             texto = str(m.get("texto", "")).strip()[:2000]
             if texto:
@@ -417,6 +625,44 @@ class SessaoRemota:
                 self.app.chegou_chat(self, texto)
         elif t == "sair":
             await self.encerrar("quem acessava saiu")
+
+    async def enviar_arquivo(self, caminho):
+        """Manda um arquivo do computador pra quem está acessando (em pedaços, sem encher a conexão)."""
+        fid = secrets.token_hex(8)
+        try:
+            caminho = os.path.abspath(caminho)
+            if not os.path.isfile(caminho):
+                raise OSError("não é um arquivo")
+            tamanho = os.path.getsize(caminho)
+            if tamanho > 2 * 1024 ** 3:
+                raise OSError("é maior que 2 GB")
+            f = open(caminho, "rb")
+        except OSError as e:
+            self.mandar({"t": "baixado", "id": fid, "ok": False, "motivo": str(e)[:120]})
+            return
+        self.baixando.add(fid)
+        self.app.historia(f"{self.quem} pegou o arquivo {os.path.basename(caminho)}")
+        self.mandar({"t": "baixando", "id": fid, "nome": os.path.basename(caminho), "tamanho": tamanho})
+        cab = bytes.fromhex(fid)
+        loop = asyncio.get_running_loop()
+        ok = True
+        try:
+            while ok:
+                bloco = await loop.run_in_executor(None, f.read, 262144)
+                if not bloco:
+                    break
+                for i in range(0, len(bloco), 16384):
+                    c = self.canal
+                    while c is not None and c.readyState == "open" and c.bufferedAmount > 2 * 1024 * 1024 and fid in self.baixando:
+                        await asyncio.sleep(0.01)
+                    if self.encerrada or fid not in self.baixando or c is None or c.readyState != "open":
+                        ok = False
+                        break
+                    c.send(cab + bloco[i:i + 16384])
+        finally:
+            f.close()
+            self.baixando.discard(fid)
+        self.mandar({"t": "baixado", "id": fid, "ok": ok})
 
     def enviar_chat(self, texto):
         texto = str(texto).strip()[:2000]
@@ -427,6 +673,11 @@ class SessaoRemota:
     async def entrar(self, m):
         if self.liberado:
             self.mandar({"t": "liberado", "permissoes": self.perm})
+            return
+        guardada = self.app.usar_ficha(str(m.get("ficha", "")))
+        if guardada:  # a conexão tinha caído há pouco: volta com as mesmas permissões, sem perguntar de novo
+            self.perm = dict(guardada["perm"])
+            self.liberar("voltou depois de cair")
             return
         chave = self.app.cfg.get("chave", "")
         prova = str(m.get("prova", ""))
@@ -468,8 +719,9 @@ class SessaoRemota:
         self.liberado = True
         self.como = como
         self.inicio = time.time()
+        self.ficha = self.app.nova_ficha(self)
         self.mandar({"t": "liberado", "monitores": ag.listar_monitores(), "permissoes": self.perm,
-                     "qualidade": self.app.cfg.get("qualidade")})
+                     "qualidade": self.app.cfg.get("qualidade"), "ficha": self.ficha})
         self.app.historia(f"{self.quem} entrou ({como})")
         self.app.sessao_mudou()
 
@@ -497,9 +749,12 @@ class SessaoRemota:
             await self.pc.close()
         except Exception:
             pass
+        self.baixando.clear()
         if self.liberado:
             minutos = int((time.time() - self.inicio) // 60)
             self.app.historia(f"{self.quem} saiu depois de {minutos} min ({motivo})")
+            # se só caiu, deixa voltar sozinho por 3 minutos; se o dono encerrou ou a pessoa saiu, não
+            self.app.soltar_ficha(self.ficha, manter=motivo in ("a conexão caiu", "reconectou", "não conectou"))
         self.app.sessoes.pop(self.origem, None)
         self.app.sessao_mudou()
 
@@ -534,7 +789,7 @@ def abrir_janela_app(url, largura=1120, altura=740):
     webbrowser.open(url)
 
 
-def definir_iniciar_windows(ligar):
+def definir_iniciar_windows(ligar, alvo=None):
     if sys.platform != "win32":
         return
     import winreg
@@ -542,7 +797,7 @@ def definir_iniciar_windows(ligar):
     try:
         if ligar:
             if getattr(sys, "frozen", False):
-                cmd = f'"{sys.executable}" --segundo-plano'
+                cmd = f'"{alvo or sys.executable}" --segundo-plano'
             else:
                 cmd = f'"{sys.executable}" "{os.path.abspath(__file__)}" --segundo-plano'
             winreg.SetValueEx(chave, "CasaConectadaAcesso", 0, winreg.REG_SZ, cmd)
@@ -553,6 +808,353 @@ def definir_iniciar_windows(ligar):
                 pass
     finally:
         winreg.CloseKey(chave)
+
+
+# ---------------------------------------------------------------- arquivos do computador ----------
+def pastas_conhecidas():
+    casa = os.path.expanduser("~")
+    lista = []
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class GUID(ctypes.Structure):
+            _fields_ = [("a", wintypes.DWORD), ("b", wintypes.WORD), ("c", wintypes.WORD), ("d", ctypes.c_ubyte * 8)]
+
+        def pasta(guid_txt):  # pega o lugar certo mesmo com OneDrive ou pasta mudada
+            import uuid
+            u = uuid.UUID(guid_txt)
+            g = GUID(u.fields[0], u.fields[1], u.fields[2], (ctypes.c_ubyte * 8)(*u.bytes[8:]))
+            ptr = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(ptr)) == 0:
+                valor = ptr.value
+                ctypes.windll.ole32.CoTaskMemFree(ptr)
+                return valor
+            return ""
+        for nome, guid in (("Área de Trabalho", "B4BFCC3A-DB2C-424C-B029-7FE99A87C641"),
+                           ("Documentos", "FDD39AD0-238F-46AF-ADB4-6C85480369C7"),
+                           ("Downloads", "374DE290-123F-4565-9164-39C4925E467B"),
+                           ("Imagens", "33E28130-4E1E-4676-835A-98395C3BC3BB"),
+                           ("Vídeos", "18989B1D-99B5-455B-841C-AB7C74E4DDFC"),
+                           ("Músicas", "4BD8D571-6D19-48D3-BE97-422220080E43")):
+            try:
+                c = pasta(guid)
+            except Exception:
+                c = ""
+            if c and os.path.isdir(c):
+                lista.append({"nome": nome, "caminho": c, "pasta": True})
+        lista.append({"nome": "Pasta do usuário", "caminho": casa, "pasta": True})
+        for letra in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+            if os.path.exists(letra + ":\\"):
+                lista.append({"nome": f"Disco {letra}:", "caminho": letra + ":\\", "pasta": True})
+    else:
+        lista.append({"nome": "Pasta do usuário", "caminho": casa, "pasta": True})
+        lista.append({"nome": "Raiz (/)", "caminho": "/", "pasta": True})
+    return lista
+
+
+def listar_pasta(caminho):
+    """O que tem numa pasta (pastas primeiro). Sem caminho: os lugares mais usados e os discos."""
+    if not caminho:
+        return {"t": "lista", "caminho": "", "pai": None, "itens": pastas_conhecidas()}
+    try:
+        caminho = os.path.abspath(caminho)
+        itens = []
+        with os.scandir(caminho) as it:
+            for e in it:
+                if e.name.startswith((".", "$")) or e.name.lower() in ("desktop.ini", "thumbs.db", "ntuser.dat"):
+                    continue
+                try:
+                    pasta = e.is_dir()
+                    st = e.stat()
+                except OSError:
+                    continue
+                itens.append({"nome": e.name, "caminho": e.path, "pasta": pasta, "tamanho": 0 if pasta else st.st_size,
+                              "data": int(st.st_mtime)})
+                if len(itens) >= 2000:
+                    break
+        itens.sort(key=lambda i: (not i["pasta"], i["nome"].casefold()))
+        pai = os.path.dirname(caminho)
+        return {"t": "lista", "caminho": caminho, "pai": "" if pai == caminho else pai, "itens": itens}
+    except OSError as e:
+        return {"t": "lista", "caminho": caminho, "erro": "Não deu pra abrir essa pasta: " + (e.strerror or str(e))[:80],
+                "pai": os.path.dirname(caminho), "itens": []}
+
+
+def energia(acao):
+    """Suspender, reiniciar ou desligar este computador (pedido de quem está acessando, se o dono deixou)."""
+    if ag.modo_teste() or sys.platform != "win32":
+        print("energia (teste):", acao, flush=True)
+        return
+    import ctypes
+    if acao == "suspender":
+        ctypes.windll.powrprof.SetSuspendState(False, True, False)
+    elif acao in ("reiniciar", "desligar"):
+        subprocess.Popen(["shutdown", "/r" if acao == "reiniciar" else "/s", "/t", "8", "/c",
+                          f"{NOME_APP}: pedido pra {acao} de quem está acessando."], creationflags=0x08000000)
+
+
+# ---------------------------------------------------------------- instalar, atalhos, atualizar sozinho ----------
+def pasta_instalacao():
+    return os.path.join(os.environ.get("LOCALAPPDATA") or pasta_config(), "CasaConectadaAcesso")
+
+
+def exe_instalado():
+    return os.path.join(pasta_instalacao(), NOME_EXE)
+
+
+def rodar_powershell(comando, ambiente=None, espera=60):
+    env = dict(os.environ)
+    env.update(ambiente or {})
+    return subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", comando],
+                          capture_output=True, text=True, timeout=espera, env=env, creationflags=0x08000000)
+
+
+def criar_atalhos(alvo):
+    """Atalho na Área de Trabalho e no Menu Iniciar (o caminho vai por variável, sem montar comando com texto)."""
+    if sys.platform != "win32":
+        return False
+    cmd = ("$w = New-Object -ComObject WScript.Shell; "
+           "foreach ($pasta in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) { "
+           "  if (-not $pasta) { continue }; "
+           "  $a = $w.CreateShortcut((Join-Path $pasta 'Casa Conectada Acesso.lnk')); "
+           "  $a.TargetPath = $env:CC_ALVO; $a.WorkingDirectory = (Split-Path $env:CC_ALVO); "
+           "  $a.IconLocation = $env:CC_ALVO + ',0'; $a.Description = 'Casa Conectada Acesso'; $a.Save() }")
+    try:
+        return rodar_powershell(cmd, {"CC_ALVO": alvo}).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def apagar_atalhos():
+    if sys.platform != "win32":
+        return
+    cmd = ("foreach ($pasta in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) { "
+           "  $a = Join-Path $pasta 'Casa Conectada Acesso.lnk'; if (Test-Path $a) { Remove-Item $a -Force } }")
+    try:
+        rodar_powershell(cmd)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def instalar_se_preciso(cfg):
+    """Rodando o .exe baixado (fora da pasta do programa): copia pra pasta do programa, cria os atalhos e abre de lá.
+    Devolve True se abriu a cópia instalada (aí esta aqui fecha)."""
+    if not (CONGELADO and sys.platform == "win32"):
+        return False
+    destino = exe_instalado()
+    if os.path.normcase(os.path.abspath(sys.executable)) == os.path.normcase(destino):
+        if not cfg.get("atalhos_feitos"):
+            cfg["atalhos_feitos"] = criar_atalhos(destino)
+            salvar_config(cfg)
+        return False
+    try:
+        os.makedirs(pasta_instalacao(), exist_ok=True)
+        if os.path.exists(destino):  # tem uma versão antiga parada: tira do caminho (se estiver rodando, só renomeia)
+            velho = destino + ".velho"
+            try:
+                if os.path.exists(velho):
+                    os.remove(velho)
+            except OSError:
+                pass
+            os.replace(destino, velho)
+        shutil.copy2(sys.executable, destino + ".novo")
+        os.replace(destino + ".novo", destino)
+    except OSError:
+        return False
+    cfg["atalhos_feitos"] = criar_atalhos(destino)
+    salvar_config(cfg)
+    if cfg.get("iniciar_windows"):
+        definir_iniciar_windows(True, destino)
+    subprocess.Popen([destino] + [a for a in sys.argv[1:] if a != "--segundo-plano"], creationflags=DETACHED, close_fds=True)
+    return True
+
+
+def limpar_versao_velha():
+    for nome in (exe_instalado() + ".velho", exe_instalado() + ".baixando"):
+        for _ in range(10):
+            try:
+                if os.path.exists(nome):
+                    os.remove(nome)
+                break
+            except OSError:
+                time.sleep(1)  # a versão antiga ainda está fechando
+
+
+class Atualizador:
+    """Confere no GitHub se tem versão nova e se troca sozinho (só o .exe instalado; espera ninguém estar acessando)."""
+
+    def __init__(self, prog):
+        self.prog = prog
+        self.estado = "" if CONGELADO else "Rodando pelo código: a atualização é pelo git."
+        self.nova = ""
+        self.agora = threading.Event()
+        self.ocupado = False
+
+    def rodar(self):
+        if self.prog.parar.wait(60):
+            return
+        while True:
+            if self.prog.cfg.get("atualizar_sozinho", True) or self.agora.is_set():
+                self.conferir()
+            self.agora.clear()
+            self.agora.wait(6 * 3600)
+
+    def conferir(self):
+        if not CONGELADO or sys.platform != "win32" or self.ocupado:
+            return
+        self.ocupado = True
+        try:
+            self.estado = "Procurando versão nova..."
+            pedido = urllib.request.Request(REPO_API, headers={"User-Agent": f"CasaConectadaAcesso/{VERSAO}",
+                                                               "Accept": "application/vnd.github+json"})
+            lancamentos = [r for r in json.load(urllib.request.urlopen(pedido, timeout=20))
+                           if str(r.get("tag_name", "")).startswith("acesso-v") and not r.get("draft") and not r.get("prerelease")]
+            info = max(lancamentos, key=lambda r: rede.versao_tupla(r["tag_name"])) if lancamentos else {}
+            tag = str(info.get("tag_name", ""))
+            if not tag or rede.versao_tupla(tag) <= rede.versao_tupla(VERSAO):
+                self.estado = "Você está na versão mais nova."
+                return
+            arq = next((a for a in info.get("assets", []) if a.get("name") == NOME_EXE), None)
+            if not arq:
+                self.estado = "Versão nova sem o programa ainda; tento de novo mais tarde."
+                return
+            self.nova = tag.replace("acesso-v", "")
+            while any(s.liberado for s in self.prog.sessoes.values()):
+                self.estado = f"Versão {self.nova} pronta pra baixar: espero ninguém estar acessando."
+                time.sleep(30)
+            self.estado = f"Baixando a versão {self.nova}..."
+            destino = exe_instalado() + ".baixando"
+            h = hashlib.sha256()
+            total = 0
+            url = str(arq.get("browser_download_url", ""))
+            if not url.startswith("https://github.com/joaovitor6002/casa-conectada/releases/download/"):
+                raise ValueError("endereço de download estranho")
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "CasaConectadaAcesso"}), timeout=60) as r, \
+                    open(destino, "wb") as f:
+                while True:
+                    bloco = r.read(1 << 20)
+                    if not bloco:
+                        break
+                    h.update(bloco)
+                    f.write(bloco)
+                    total += len(bloco)
+            esperado = str(arq.get("digest", ""))
+            if total != int(arq.get("size", -1)) or (esperado.startswith("sha256:") and h.hexdigest() != esperado[7:]):
+                os.remove(destino)
+                raise ValueError("o arquivo baixado veio diferente do publicado")
+            self.trocar(destino)
+        except Exception as e:
+            self.estado = "Não deu pra procurar atualização agora: " + str(e)[:100]
+        finally:
+            self.ocupado = False
+
+    def trocar(self, baixado):
+        """Troca o .exe (o que está rodando pode ser renomeado, não apagado) e abre o novo."""
+        destino = exe_instalado()
+        rodando_instalado = os.path.normcase(os.path.abspath(sys.executable)) == os.path.normcase(destino)
+        velho = destino + ".velho"
+        try:
+            if os.path.exists(velho):
+                os.remove(velho)
+        except OSError:
+            velho = destino + f".velho{int(time.time())}"
+        if os.path.exists(destino):
+            os.replace(destino, velho)
+        os.replace(baixado, destino)
+        self.prog.historia(f"Atualizado pra versão {self.nova}.")
+        self.estado = f"Atualizado pra {self.nova}: abrindo a versão nova..."
+        if not rodando_instalado:
+            return
+        self.prog.desligar_para_trocar()
+        args = ["--atualizou"] + (["--segundo-plano"] if time.time() - self.prog.ultima_visita_ui > 10 else [])
+        subprocess.Popen([destino] + args, creationflags=DETACHED, close_fds=True)
+        os._exit(0)
+
+
+# ---------------------------------------------------------------- deixar o computador ser ligado pela rede ----------
+SCRIPT_PREPARAR = r"""
+$ErrorActionPreference = 'Continue'
+$saida = @{}
+try {
+  $placas = Get-NetAdapter -Physical | Where-Object { $_.MediaType -eq '802.3' -or $_.PhysicalMediaType -match '802.3' }
+  $nomes = @()
+  foreach ($p in $placas) {
+    try { Set-NetAdapterPowerManagement -Name $p.Name -WakeOnMagicPacket Enabled -ErrorAction Stop } catch {}
+    try { powercfg /deviceenablewake "$($p.InterfaceDescription)" | Out-Null } catch {}
+    Get-NetAdapterAdvancedProperty -Name $p.Name -ErrorAction SilentlyContinue |
+      Where-Object { $_.DisplayName -match 'Magic|Wake.?On.?Lan|WOL|Shutdown Wake' } |
+      ForEach-Object {
+        $ativado = $_.ValidDisplayValues | Where-Object { $_ -match '^(Enabled|Ativad|Habilitad|On)' } | Select-Object -First 1
+        if ($ativado) { try { Set-NetAdapterAdvancedProperty -Name $p.Name -DisplayName $_.DisplayName -DisplayValue $ativado -ErrorAction Stop } catch {} }
+      }
+    $nomes += $p.Name
+  }
+  $saida.placas = $nomes
+} catch { $saida.erro_placas = "$_" }
+if ($env:CC_RAPIDA -eq '1') {
+  try { New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name HiberbootEnabled -Value 0 -PropertyType DWord -Force | Out-Null; $saida.rapida = 'desligada' } catch { $saida.erro_rapida = "$_" }
+}
+if ($env:CC_SEMSENHA -eq '1') {
+  try { powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 0; powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 0; powercfg /SETACTIVE SCHEME_CURRENT; $saida.senha_ao_acordar = 'nao' } catch { $saida.erro_senha = "$_" }
+}
+$saida | ConvertTo-Json -Compress | Set-Content -Path $env:CC_RESULTADO -Encoding UTF8
+"""
+
+
+def preparar_para_ligar(desligar_rapida=True, sem_senha_ao_acordar=False):
+    """Liga o "acordar pela rede" na placa de cabo e (se pedir) desliga a inicialização rápida do Windows.
+    Precisa de administrador: o Windows mostra a pergunta (UAC) e a pessoa aceita."""
+    if sys.platform != "win32":
+        return {"ok": False, "erro": "Só no Windows."}
+    pasta = os.path.join(pasta_config(), "preparar")
+    os.makedirs(pasta, exist_ok=True)
+    script, resultado = os.path.join(pasta, "preparar.ps1"), os.path.join(pasta, "resultado.json")
+    with open(script, "w", encoding="utf-8-sig") as f:
+        f.write(SCRIPT_PREPARAR)
+    if os.path.exists(resultado):
+        os.remove(resultado)
+    cmd = ("Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "
+           "@('-NoProfile','-ExecutionPolicy','Bypass','-File', $env:CC_SCRIPT)")
+    try:
+        r = rodar_powershell(cmd, {"CC_SCRIPT": script, "CC_RESULTADO": resultado, "CC_RAPIDA": "1" if desligar_rapida else "0",
+                                   "CC_SEMSENHA": "1" if sem_senha_ao_acordar else "0"}, espera=180)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "erro": "Demorou demais."}
+    try:
+        with open(resultado, encoding="utf-8-sig") as f:
+            dados = json.load(f)
+        dados["ok"] = True
+        return dados
+    except (OSError, ValueError):
+        return {"ok": False, "erro": "Não aceitaram a pergunta do Windows (ou deu erro)." + (" " + r.stderr[-200:] if r.stderr else "")}
+
+
+def estado_ligar():
+    """O que já está pronto pra ligar pela rede (sem precisar de administrador pra conferir)."""
+    info = {"placas": [], "rapida": None}
+    if sys.platform != "win32":
+        return info
+    try:
+        cmd = ("$r = @(); foreach ($p in (Get-NetAdapter -Physical)) { $pm = Get-NetAdapterPowerManagement -Name $p.Name -ErrorAction SilentlyContinue; "
+               "$r += @{nome=$p.Name; mac=$p.MacAddress; meio=\"$($p.MediaType) $($p.PhysicalMediaType)\"; ligada=\"$($p.Status)\"; "
+               "magico=\"$($pm.WakeOnMagicPacket)\"} }; "
+               "$h = (Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power' -ErrorAction SilentlyContinue).HiberbootEnabled; "
+               "@{placas=$r; rapida=$h} | ConvertTo-Json -Compress -Depth 4")
+        d = json.loads(rodar_powershell(cmd, espera=30).stdout or "{}")
+        placas = d.get("placas") or []
+        if isinstance(placas, dict):
+            placas = [placas]
+        for p in placas:
+            meio = str(p.get("meio", "")).lower()
+            info["placas"].append({"nome": p.get("nome"), "mac": rede.mac_normal(p.get("mac")),
+                                   "tipo": "wifi" if ("802.11" in meio or "wireless" in meio) else "cabo",
+                                   "ligada": str(p.get("ligada")).lower() == "up", "magico": str(p.get("magico")).lower() == "enabled"})
+        info["rapida"] = None if d.get("rapida") is None else bool(d.get("rapida"))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return info
+
 
 
 class Programa:
@@ -572,10 +1174,128 @@ class Programa:
             self.hist = []
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
+        self.parar = threading.Event()
+        self.fichas = {}  # ficha -> {"quem", "perm", "expira"} (pra voltar sozinho se a conexão cair)
+        self._macs = None
+        self.placas = []
+        self.status = {}  # id -> {"online", "quando", "nome", "versao"} dos aparelhos do catálogo
+        self.pings = {}  # connectionId -> id
+        self.limitador = rede.Limitador()
+        self.ice_cache = (0.0, [])
+        self.info_ligar = None
+        self.preparando = False
+        self.atualizador = Atualizador(self)
         self.sinal = PontoDeEncontro(PREFIXO + self.cfg["id"], self.receber, self.mudou_estado)
 
     def iniciar(self):
         threading.Thread(target=self.sinal.rodar, daemon=True).start()
+        threading.Thread(target=self.atualizador.rodar, daemon=True).start()
+        threading.Thread(target=self.macs, daemon=True).start()
+        if self.cfg.get("iniciar_windows") and sys.platform == "win32":
+            try:  # o programa pode ter mudado de lugar (instalado/atualizado): aponta pro lugar de agora
+                definir_iniciar_windows(True)
+            except OSError:
+                pass
+
+    # --- endereços das placas de rede (pra ligar este computador pela rede)
+    def macs(self):
+        if self._macs is None:
+            self.placas = rede.placas_de_rede()
+            cabo = [p["mac"] for p in self.placas if p["tipo"] == "cabo"]
+            self._macs = cabo + [p["mac"] for p in self.placas if p["tipo"] != "cabo"]
+        return self._macs
+
+    # --- ponte (TURN): só se a pessoa configurar
+    def servidores_ice(self):
+        servidores = list(ICE)
+        ponte = self.cfg.get("ponte") or {}
+        url = str(ponte.get("url", "")).strip() if isinstance(ponte, dict) else ""
+        try:
+            if url.startswith("https://"):
+                quando, lista = self.ice_cache
+                if time.time() - quando > 3600 or not lista:
+                    dados = json.load(urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "CasaConectadaAcesso"}), timeout=6))
+                    lista = [d for d in (dados if isinstance(dados, list) else dados.get("iceServers", [])) if isinstance(d, dict)]
+                    self.ice_cache = (time.time(), lista)
+                for d in lista:
+                    urls = d.get("urls") or d.get("url")
+                    urls = [urls] if isinstance(urls, str) else list(urls or [])
+                    urls = [u for u in urls if str(u).startswith(("turn:", "turns:"))]
+                    if urls:
+                        servidores.append(RTCIceServer(urls=urls, username=d.get("username"), credential=d.get("credential")))
+            elif url.startswith(("turn:", "turns:")):
+                servidores.append(RTCIceServer(urls=[url], username=ponte.get("usuario") or None, credential=ponte.get("senha") or None))
+        except Exception as e:
+            self.registrar(f"Ponte (TURN) não respondeu: {e}", so_arquivo=True)
+        return servidores
+
+    # --- fichas: quem caiu volta sozinho por 3 minutos, com as mesmas permissões
+    def nova_ficha(self, sessao):
+        f = secrets.token_hex(16)
+        self.fichas[f] = {"quem": sessao.quem, "perm": dict(sessao.perm), "expira": None}
+        return f
+
+    def usar_ficha(self, ficha):
+        agora = time.time()
+        for k in [k for k, v in self.fichas.items() if v["expira"] and v["expira"] < agora]:
+            del self.fichas[k]
+        if len(ficha) != 32 or ficha not in self.fichas:
+            return None
+        return self.fichas.pop(ficha)
+
+    def soltar_ficha(self, ficha, manter):
+        if ficha in self.fichas:
+            if manter:
+                self.fichas[ficha]["expira"] = time.time() + 180
+            else:
+                del self.fichas[ficha]
+
+    # --- aparelhos do catálogo: quem está ligado, e ligar pela rede
+    def pingar(self, ids):
+        for id_ in ids:
+            cid = "ping_" + secrets.token_hex(6)
+            self.pings[cid] = id_
+            self.sinal.enviar("OFFER", PREFIXO + id_, {"sdp": {"type": "offer", "sdp": "v=0\r\n"}, "type": "media",
+                                                         "connectionId": cid, "metadata": {"t": "ping"}, "browser": "casaconectada"})
+        if len(self.pings) > 200:
+            self.pings = dict(list(self.pings.items())[-100:])
+
+    def ligar_aparelho(self, id_):
+        """Manda o pacote mágico daqui (se estiver na mesma casa) e pede pros outros aparelhos ligados mandarem também."""
+        item = next((c for c in self.cfg["catalogo"] if c.get("id") == id_), {})
+        macs = [m for m in (item.get("macs") or []) if rede.mac_normal(m)]
+        if not macs:
+            return {"ok": False, "erro": "Ainda não sei o endereço da placa de rede dele. Conecte nele uma vez com ele ligado."}
+        n = rede.mandar_pacote_magico(macs)
+        pedidos = 0
+        for outro, st in self.status.items():
+            if outro != id_ and st.get("online"):
+                self.sinal.enviar("OFFER", PREFIXO + outro, {"sdp": {"type": "offer", "sdp": "v=0\r\n"}, "type": "media",
+                                                               "connectionId": "acordar_" + secrets.token_hex(6),
+                                                               "metadata": {"t": "acordar", "macs": macs[:4]}, "browser": "casaconectada"})
+                pedidos += 1
+        self.historia(f"Pediu pra ligar {item.get('nome') or id_bonito(id_)} pela rede")
+        return {"ok": True, "enviados": n, "pedidos": pedidos}
+
+    def desligar_para_trocar(self):
+        """Antes de abrir a versão nova: solta a porta da janela e o ID no ponto de encontro."""
+        self.parar.set()
+        self.sinal.parar.set()
+        try:
+            if self.sinal.ws:
+                self.sinal.ws.fechar()
+        except Exception:
+            pass
+        srv = getattr(self, "servidor_ui", None)
+        if srv:
+            srv.shutdown()
+            srv.server_close()
+        try:  # tira o ícone do relógio (senão fica um fantasma até passar o mouse)
+            if getattr(self, "bandeja", None):
+                self.bandeja.stop()
+        except Exception:
+            pass
+        time.sleep(0.5)
 
     def registrar(self, texto, so_arquivo=False):
         linha = time.strftime("%d/%m %H:%M:%S ") + texto
@@ -630,6 +1350,30 @@ class Programa:
                     self.registrar("".join(traceback.format_exception(type(erro), erro, erro.__traceback__))[-1500:], so_arquivo=True)
                     self.sessoes.pop(origem, None)
             tarefa.add_done_callback(deu)
+        elif t == "OFFER" and meta.get("t") == "ping":  # alguém quer saber se este computador está ligado
+            self.sinal.enviar("ANSWER", origem, {"sdp": {"type": "answer", "sdp": "v=0\r\n"}, "type": "media",
+                                                 "connectionId": str(p.get("connectionId", ""))[:40], "browser": "casaconectada",
+                                                 "metadata": {"t": "pong", "nome": self.cfg["nome"], "versao": VERSAO, "so": sys.platform,
+                                                              "macs": self.macs()[:4], "acordador": True}})
+        elif t == "OFFER" and meta.get("t") == "acordar":  # pediram pra este aparelho ligar outro da mesma casa
+            macs = [m for m in (meta.get("macs") or [])[:4] if rede.mac_normal(m)]
+            if macs and self.limitador.pode():
+                n = rede.mandar_pacote_magico(macs)
+                self.historia(f"Mandou o sinal pra ligar {', '.join(macs)} pela rede ({n} pacotes)")
+        elif t == "ANSWER" and str(p.get("connectionId", "")).startswith("ping_"):
+            id_ = self.pings.pop(p.get("connectionId"), None)
+            if id_ and origem == PREFIXO + id_:
+                self.status[id_] = {"online": True, "quando": time.time(), "nome": str(meta.get("nome", ""))[:40],
+                                    "versao": str(meta.get("versao", ""))[:20]}
+                macs = [m for m in (meta.get("macs") or [])[:4] if rede.mac_normal(m)]
+                for c in self.cfg["catalogo"]:
+                    if c.get("id") == id_ and macs and c.get("macs") != macs:
+                        c["macs"] = macs
+                        salvar_config(self.cfg)
+        elif t == "EXPIRE" and origem.startswith(PREFIXO) and origem not in self.sessoes:
+            id_ = origem[len(PREFIXO):]
+            if id_.isdigit():
+                self.status[id_] = {"online": False, "quando": time.time()}
         elif t in ("LEAVE", "EXPIRE") and origem in self.sessoes:
             s = self.sessoes[origem]
             if not s.liberado:
@@ -683,9 +1427,15 @@ class Programa:
         c = self.cfg
         return {"id": c["id"], "nome": c["nome"], "versao": VERSAO, "sinal": self.estado, "sinal_detalhe": self.detalhe,
                 "sinal_url": SINAL_PADRAO, "tem_senha": bool(c.get("chave")), "pasta": ag.pasta_downloads(),
-                "cfg": {k: c[k] for k in ("iniciar_windows", "ao_fechar", "qualidade", "qps", "espera", "permissoes")},
-                "catalogo": c["catalogo"], "historico": self.hist[-100:], "sessoes": sessoes,
-                "chat_novas": sum(s.chat_novas for s in self.sessoes.values())}
+                "cfg": {k: c[k] for k in ("iniciar_windows", "ao_fechar", "qualidade", "qps", "espera", "permissoes", "atualizar_sozinho")},
+                "catalogo": [dict(x, status=self.status.get(x.get("id"), {})) for x in c["catalogo"]],
+                "historico": self.hist[-100:], "sessoes": sessoes,
+                "chat_novas": sum(s.chat_novas for s in self.sessoes.values()),
+                "atualizacao": self.atualizador.estado, "congelado": CONGELADO, "instalado": os.path.normcase(os.path.abspath(sys.executable)) == os.path.normcase(exe_instalado()),
+                "placas": self.placas, "ligar": self.info_ligar, "preparando": self.preparando,
+                "ponte": {"url": (c.get("ponte") or {}).get("url", "") if isinstance(c.get("ponte"), dict) else "",
+                          "usuario": (c.get("ponte") or {}).get("usuario", "") if isinstance(c.get("ponte"), dict) else "",
+                          "tem_senha": bool((c.get("ponte") or {}).get("senha")) if isinstance(c.get("ponte"), dict) else False}}
 
     def mudar_config(self, d):
         c = self.cfg
@@ -704,6 +1454,18 @@ class Programa:
             c["espera"] = d["espera"]
         if isinstance(d.get("permissoes"), dict):
             c["permissoes"] = {k: bool(d["permissoes"].get(k, c["permissoes"][k])) for k in PERMISSOES_PADRAO}
+        if "atualizar_sozinho" in d:
+            c["atualizar_sozinho"] = bool(d["atualizar_sozinho"])
+        if isinstance(d.get("ponte"), dict):
+            antiga = c.get("ponte") if isinstance(c.get("ponte"), dict) else {}
+            url = str(d["ponte"].get("url", "")).strip()[:500]
+            if url and not url.startswith(("https://", "turn:", "turns:")):
+                raise ValueError("A ponte começa com turn:, turns: ou https:// (link de credenciais).")
+            c["ponte"] = {"url": url, "usuario": str(d["ponte"].get("usuario", "")).strip()[:200],
+                          "senha": str(d["ponte"]["senha"])[:200] if d["ponte"].get("senha") else antiga.get("senha", "")}
+            if not url:
+                c["ponte"] = {}
+            self.ice_cache = (0.0, [])
         salvar_config(c)
 
 
@@ -742,6 +1504,8 @@ class TratadorUI(BaseHTTPRequestHandler):
             return self._arquivo("app.html", "text/html; charset=utf-8")
         if rota == "/icone.png":
             return self._arquivo("icone.png", "image/png")
+        if rota == "/versao":  # outra cópia do programa quer saber se esta é mais velha
+            return self._resposta(200, {"versao": VERSAO, "app": "casa-conectada-acesso"})
         if rota == "/abrir":  # outra cópia do programa pediu pra mostrar a janela
             if time.time() - getattr(self.prog, "ultimo_abrir", 0) > 3:  # uma vez a cada 3 s, no máximo
                 self.prog.ultimo_abrir = time.time()
@@ -797,6 +1561,50 @@ class TratadorUI(BaseHTTPRequestHandler):
                     p.loop.call_soon_threadsafe(s.enviar_chat, str(d.get("texto", "")))
                 else:
                     s.chat_novas = 0
+            elif rota == "/api/sair":  # a versão nova pediu pra esta fechar
+                threading.Thread(target=lambda: (time.sleep(0.3), p.desligar_para_trocar(), os._exit(0)), daemon=True).start()
+            elif rota == "/api/atualizar":
+                p.atualizador.agora.set()
+                if not CONGELADO:
+                    p.atualizador.estado = "Rodando pelo código: a atualização é pelo git."
+            elif rota == "/api/pingar":
+                p.pingar([c["id"] for c in p.cfg["catalogo"] if c.get("id")][:50])
+            elif rota == "/api/ligar":
+                return self._resposta(200, p.ligar_aparelho("".join(ch for ch in str(d.get("id", "")) if ch.isdigit())))
+            elif rota == "/api/estado-ligar":
+                def conferir():
+                    p.info_ligar = dict(p.info_ligar or {}, **estado_ligar())
+                threading.Thread(target=conferir, daemon=True).start()
+            elif rota == "/api/preparar-ligar":
+                if p.preparando:
+                    return self._resposta(409, {"erro": "Já está preparando."})
+
+                def preparar(rapida=bool(d.get("rapida", True)), sem_senha=bool(d.get("sem_senha", False)),
+                             iniciar=bool(d.get("iniciar", True))):
+                    p.preparando = True
+                    try:
+                        if iniciar:
+                            p.mudar_config({"iniciar_windows": True})
+                        r = preparar_para_ligar(rapida, sem_senha)
+                        p.info_ligar = dict(estado_ligar(), resultado=r)
+                        if r.get("ok"):
+                            p.historia("Computador preparado pra ser ligado pela rede.")
+                    finally:
+                        p.preparando = False
+                threading.Thread(target=preparar, daemon=True).start()
+            elif rota == "/api/desinstalar":
+                def desinstalar():
+                    time.sleep(0.5)
+                    definir_iniciar_windows(False)
+                    apagar_atalhos()
+                    pasta = pasta_instalacao()
+                    if sys.platform == "win32" and os.path.isdir(pasta) and os.path.basename(pasta) == "CasaConectadaAcesso":
+                        subprocess.Popen(["cmd", "/c", "timeout", "/t", "4", "/nobreak", ">nul", "&", "rmdir", "/s", "/q", pasta],
+                                         creationflags=DETACHED | 0x08000000, close_fds=True)
+                    p.desligar_para_trocar()
+                    os._exit(0)
+                p.historia("Programa desinstalado.")
+                threading.Thread(target=desinstalar, daemon=True).start()
             elif rota == "/api/abrir-pasta":
                 if sys.platform == "win32":
                     os.startfile(ag.pasta_downloads())
@@ -816,7 +1624,57 @@ def ligar_servidor_ui(prog):
         return None
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    prog.servidor_ui = srv
+    try:  # pra uma versão nova conseguir pedir pra esta fechar (só quem tem acesso aos arquivos do usuário lê)
+        with open(os.path.join(pasta_config(), "instancia.json"), "w", encoding="utf-8") as f:
+            json.dump({"token": prog.token_ui, "pid": os.getpid(), "versao": VERSAO}, f)
+    except OSError:
+        pass
     return srv
+
+
+def versao_da_copia_aberta():
+    """None: não tem outra cópia aberta. "": tem, mas é a 2.0 (não sabe dizer a versão). Senão, a versão dela."""
+    try:
+        d = json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORTA_UI}/versao", timeout=2))
+        return str(d.get("versao", ""))
+    except urllib.error.HTTPError:
+        return ""
+    except Exception:
+        return None
+
+
+def fechar_copia_aberta():
+    """Fecha a cópia antiga que está aberta (pedindo com educação; se não der, fecha o processo dela)."""
+    try:
+        with open(os.path.join(pasta_config(), "instancia.json"), encoding="utf-8") as f:
+            token = json.load(f).get("token", "")
+        r = urllib.request.Request(f"http://127.0.0.1:{PORTA_UI}/api/sair", data=b"{}", method="POST",
+                                   headers={"X-Token": token, "Content-Type": "application/json"})
+        urllib.request.urlopen(r, timeout=3).read()
+        for _ in range(20):  # aceitou: espera ela fechar
+            time.sleep(0.5)
+            if versao_da_copia_aberta() is None:
+                return
+    except Exception:
+        pass
+    if sys.platform == "win32":  # a 2.0 não sabe fechar sozinha: acha quem está usando a porta e fecha
+        try:
+            saida = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, timeout=15,
+                                   creationflags=0x08000000).stdout
+            for linha in saida.splitlines():
+                partes = linha.split()
+                if len(partes) >= 5 and partes[1] == f"127.0.0.1:{PORTA_UI}" and partes[-1].isdigit():
+                    pid = int(partes[-1])
+                    if pid not in (os.getpid(), os.getppid()):
+                        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=15,
+                                       creationflags=0x08000000)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        for _ in range(20):
+            time.sleep(0.5)
+            if versao_da_copia_aberta() is None:
+                return
 
 
 # ---------------------------------------------------------------- janelinhas do Windows (pergunta e barra) ----------
@@ -885,7 +1743,8 @@ class Nativo:
         resposta = {"ok": False, "perms": dict(perms)}
         pronto = threading.Event()
         nomes = {"controle": "Controlar o mouse e o teclado", "area": "Copiar e colar entre os dois",
-                 "arquivos": "Mandar arquivos pra este computador", "bloquear": "Bloquear o computador"}
+                 "arquivos": "Mandar e pegar arquivos", "som": "Ouvir o som do computador",
+                 "bloquear": "Bloquear, suspender, reiniciar ou desligar"}
 
         def mostrar():
             tk = self.tk
@@ -974,6 +1833,7 @@ def ligar_bandeja(prog):
                         pystray.MenuItem("Sair", sair))
     icone = pystray.Icon("CasaConectadaAcesso", Image.open(caminho_ui("icone.png")), NOME_APP, menu)
     threading.Thread(target=icone.run, daemon=True).start()
+    prog.bandeja = icone
     return icone
 
 
@@ -990,11 +1850,19 @@ def principal():
     teste = "--teste" in sys.argv
     sem_janela = "--sem-janela" in sys.argv or teste or os.environ.get("CASA_ACESSO_SEM_JANELA")
     if not sem_janela:
-        try:  # já está aberto? só mostra a janela da cópia que está rodando
-            urllib.request.urlopen(f"http://127.0.0.1:{PORTA_UI}/abrir", timeout=2).read()
-            return
-        except Exception:
-            pass
+        threading.Thread(target=limpar_versao_velha, daemon=True).start()
+        aberta = versao_da_copia_aberta()
+        if aberta is not None:
+            if "--atualizou" in sys.argv or rede.versao_tupla(aberta or "2.0") < rede.versao_tupla(VERSAO):
+                fechar_copia_aberta()  # esta é mais nova: fecha a antiga e fica no lugar dela
+            else:  # já está aberto: só mostra a janela da cópia que está rodando
+                try:
+                    urllib.request.urlopen(f"http://127.0.0.1:{PORTA_UI}/abrir", timeout=2).read()
+                except Exception:
+                    pass
+                return
+        if instalar_se_preciso(ler_config()):
+            return  # a cópia instalada (com atalho na Área de Trabalho) abriu no lugar desta
     prog = Programa()
     print(f"{NOME_APP} {VERSAO} - ID deste computador: {id_bonito(prog.cfg['id'])}", flush=True)
     prog.iniciar()

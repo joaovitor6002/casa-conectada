@@ -81,6 +81,13 @@
   .apar .cad { position: absolute; top: 8px; left: 8px; background: rgba(11, 19, 39, .8); border-radius: 9px; padding: 5px; display: flex; }
   .apar .cad svg { width: 16px; height: 16px; }
   .vazio { color: var(--fraco); padding: 8px 0; }
+  .apar .foto { position: relative; }
+  .apar .situacao { position: absolute; left: 8px; bottom: 8px; background: rgba(11, 19, 39, .85); color: var(--fraco); font-size: 11px; padding: 3px 8px; border-radius: 999px; display: flex; align-items: center; gap: 6px; }
+  .apar .situacao::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #66728F; }
+  .apar .situacao.on { color: #BFF5DD; }
+  .apar .situacao.on::before { background: var(--destaque); }
+  .apar .ligar { margin-top: 8px; width: 100%; }
+  #aviso { position: fixed; left: 50%; bottom: calc(var(--baixo) + 80px); transform: translateX(-50%); background: #1B2D5C; border: 1px solid #2F4A8A; padding: 11px 16px; border-radius: 14px; font-size: 14px; width: max-content; max-width: min(520px, 92%); text-align: center; z-index: 50; box-shadow: 0 12px 30px rgba(0,0,0,.4); }
   .linha { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .linha > input { flex: 1; min-width: 150px; }
   .cfg { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--borda); }
@@ -171,6 +178,13 @@
   #chat form button { padding: 0 14px; }
   .oculto { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; }
   #soVer { position: absolute; top: 8px; left: 8px; z-index: 3; }
+  #bloqueado { position: absolute; top: 40px; left: 50%; transform: translateX(-50%); z-index: 3; background: #3A2C14; color: #FFDFA3; border: 1px solid #6B5220; border-radius: 12px; padding: 9px 14px; font-size: 13px; max-width: 92%; text-align: center; }
+  .caminho { font-size: 12px; color: var(--fraco); margin: 0 0 6px; word-break: break-all; }
+  #arqLista { max-height: 46vh; overflow-y: auto; border: 1px solid var(--borda); border-radius: 12px; }
+  #arqLista .item { display: flex; justify-content: space-between; gap: 10px; width: 100%; text-align: left; background: none; border-radius: 0; border-bottom: 1px solid #1E2C55; font-weight: 400; padding: 9px 12px; font-size: 14px; color: var(--texto); }
+  #arqLista .item:hover { background: #18264D; }
+  #arqLista .item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #arqLista .item small { color: var(--fraco); flex: 0 0 auto; }
 </style>
 </head>
 <body>
@@ -192,6 +206,8 @@
   <symbol id="i-cheia" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
   <symbol id="i-cadeado" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   <symbol id="i-lixo" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></symbol>
+  <symbol id="i-som" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></symbol>
+  <symbol id="i-mudo" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4zM23 9l-6 6M17 9l6 6"/></symbol>
   <symbol id="i-baixar" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
 </svg>
 
@@ -254,6 +270,7 @@
           <select id="ajQualidade"><option value="fluida">Fluida (internet fraca)</option><option value="rapida">Rápida</option><option value="normal">Normal</option><option value="alta">Alta (mais nítida)</option></select></div>
         <div class="cfg larga"><div class="t"><b>Toque na tela (celular)</b><small>Touchpad: o dedo move uma setinha. Direto: clica onde tocar.</small></div>
           <select id="ajModo"><option value="touchpad">Touchpad</option><option value="direto">Toque direto</option></select></div>
+        <div class="cfg larga"><div class="t"><b>Ponte (opcional)</b><small>Pra redes que bloqueiam conexão direta: link de credenciais da Metered (Open Relay, grátis). Também dá pra pôr no programa do PC.</small></div><input id="ajPonte" placeholder="https://...metered.live/api/v1/turn/credentials?apiKey=..."></div>
         <div class="cfg"><div class="t"><b>Mostrar velocidade da conexão</b><small>Quadros por segundo, atraso e o caminho usado.</small></div><label class="chave"><input type="checkbox" id="ajInfo"><span></span></label></div>
       </div>
       <div class="cartao">
@@ -275,6 +292,7 @@
   </div>
 </div>
 
+<div id="aviso" class="escondido"></div>
 <div id="sessao" class="escondido">
   <div id="barra">
     <div class="quem"><span class="pontinho" id="pontinho"></span><div><b id="nomeSessao">Conectando</b><small id="subSessao"></small></div></div>
@@ -285,6 +303,7 @@
     <span class="sep"></span>
     <button class="ferr" id="bArea"><svg class="i"><use href="#i-area"/></svg>Copiar/colar</button>
     <button class="ferr" id="bArquivo"><svg class="i"><use href="#i-arquivo"/></svg>Arquivos</button>
+    <button class="ferr" id="bSom"><svg class="i"><use href="#i-som"/></svg>Som</button>
     <button class="ferr" id="bChat"><svg class="i"><use href="#i-chat"/></svg>Chat<span class="bola escondido" id="bolaChat"></span></button>
     <button class="ferr" id="bFoto"><svg class="i"><use href="#i-foto"/></svg>Foto</button>
     <button class="ferr" id="bGravar"><svg class="i"><use href="#i-gravar"/></svg>Gravar</button>
@@ -296,6 +315,7 @@
     <video id="video" autoplay playsinline muted></video>
     <svg id="cursor" class="escondido" viewBox="0 0 18 18"><path d="M2 2 L2 15 L6 11 L9 17 L11 16 L8 10 L14 10 Z" fill="#fff" stroke="#000" stroke-width="1.2"/></svg>
     <span class="chip ruim escondido" id="soVer">Só olhando: o dono não liberou controlar</span>
+    <div id="bloqueado" class="escondido">O computador está na tela de bloqueio (ou numa janela de administrador). O Windows não deixa um programa comum ver nem mexer nela: quando desbloquearem lá, a imagem volta.</div>
     <div id="estado"></div>
     <div id="recado" class="escondido"></div>
     <div id="info"></div>
@@ -314,7 +334,24 @@
         <button class="sec" data-atalho="print">Print da tela</button>
         <button class="sec" data-atalho="bloquear" id="aBloquear">Bloquear o computador</button>
       </div>
+      <div id="blocoEnergia" class="escondido">
+        <div class="titulo">Energia</div>
+        <div class="grupo">
+          <button class="sec" data-energia="suspender">Suspender</button>
+          <button class="sec" data-energia="reiniciar">Reiniciar</button>
+          <button class="sec" data-energia="desligar">Desligar</button>
+        </div>
+      </div>
       <p>O Windows não deixa mandar Ctrl+Alt+Del de longe: use o Gerenciador de tarefas.</p>
+    </div>
+
+    <div class="pop escondido" id="popArquivos">
+      <h3>Arquivos <button class="sec" data-fechar>Fechar</button></h3>
+      <div class="grupo"><button id="arqMandar">Mandar arquivo daqui pro computador</button></div>
+      <div class="titulo">Pegar do computador</div>
+      <p class="caminho" id="arqCaminho"></p>
+      <div id="arqLista"></div>
+      <p id="arqAviso"></p>
     </div>
 
     <div class="pop escondido" id="popTeclado">
@@ -373,6 +410,7 @@
   </div>
   <input id="teclado" class="oculto" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Teclado">
   <input type="file" id="arquivo" multiple class="escondido">
+  <audio id="som" autoplay playsinline></audio>
 </div>
 
 <script>
@@ -447,12 +485,17 @@ function ligarSinal() {
       sinal.pronto = true;
       mostrarSinal("Pronto", true);
       sinal.esperas.splice(0).forEach(function (f) { f(); });
+      pingar(idsConhecidos());
     } else if (m.type === "ID-TAKEN") {
       sinal.meuId = PREFIXO + "v-" + aleatorio(8);
     } else if (m.type === "ANSWER") {
-      chegouResposta(m.src, m.payload || {});
-    } else if (m.type === "EXPIRE") {
-      if (S.pc && m.src === PREFIXO + S.alvo && !S.respondeu) estadoSessao({ texto: "O aparelho " + idBonito(S.alvo) + " está desligado, sem internet ou com o programa fechado.", botoes: true });
+      const p = m.payload || {};
+      if (String(p.connectionId || "").indexOf("ping_") === 0) chegouPong(m.src, p);
+      else chegouResposta(m.src, p);
+    } else if (m.type === "EXPIRE" && typeof m.src === "string" && m.src.indexOf(PREFIXO) === 0) {
+      const id = m.src.slice(PREFIXO.length);
+      if (S.pc && id === S.alvo && !S.respondeu) semResposta();
+      else if (/^\d{9}$/.test(id)) ficouOffline(id);
     }
   };
   ws.onclose = function () {
@@ -481,6 +524,11 @@ function enviarSinal(tipo, destino, payload) {
 function recentes() { return ler("cc_recentes", []); }
 function favoritos() { return ler("cc_favoritos", []); }
 function fotos() { return ler("cc_fotos", {}); }
+function macsDe(id) { return ler("cc_macs", {})[id] || []; }
+function guardarMacs(id, macs) {
+  if (!Array.isArray(macs) || !macs.length) return;
+  const t = ler("cc_macs", {}); t[id] = macs.slice(0, 4).map(String); gravar("cc_macs", t);
+}
 function nomeDe(id) { const f = favoritos().find(function (x) { return x.id === id; }); if (f) return f.nome; const r = recentes().find(function (x) { return x.id === id; }); return r ? r.nome : ""; }
 function lembrarRecente(id, nome) {
   const lista = recentes().filter(function (x) { return x.id !== id; });
@@ -506,16 +554,82 @@ function guardarFoto(id) {
     gravar("cc_fotos", f);
   } catch (e) { /* */ }
 }
+
+// ---------- quem está ligado (pergunta pelo ponto de encontro) e ligar pela rede ----------
+const PRESENCA = {};  // id -> { online, quando, nome, acordador }
+const pingsPendentes = {};  // connectionId -> id
+function idsConhecidos() {
+  const ids = [];
+  recentes().concat(favoritos()).forEach(function (a) { if (ids.indexOf(a.id) < 0) ids.push(a.id); });
+  return ids.slice(0, 30);
+}
+function pingar(ids) {
+  if (!sinal.pronto) return;
+  ids.forEach(function (id) {
+    const cid = "ping_" + aleatorio(6);
+    pingsPendentes[cid] = id;
+    enviarSinal("OFFER", PREFIXO + id, { sdp: { type: "offer", sdp: "v=0\r\n" }, type: "media", connectionId: cid, metadata: { t: "ping" }, browser: "casaconectada" });
+  });
+}
+function chegouPong(origem, p) {
+  const id = pingsPendentes[p.connectionId];
+  delete pingsPendentes[p.connectionId];
+  if (!id || origem !== PREFIXO + id) return;
+  const meta = p.metadata || {};
+  const antes = PRESENCA[id];
+  PRESENCA[id] = { online: true, quando: Date.now(), nome: String(meta.nome || "").slice(0, 40), acordador: !!meta.acordador, soAcordador: !!meta.so_acordador };
+  guardarMacs(id, meta.macs);
+  if (!antes || !antes.online) desenharListas();
+  if (ligando[id]) { delete ligando[id]; aviso((nomeDe(id) || idBonito(id)) + " ligou! Já dá pra conectar."); }
+}
+function ficouOffline(id) {
+  Object.keys(pingsPendentes).forEach(function (k) { if (pingsPendentes[k] === id) delete pingsPendentes[k]; });
+  const antes = PRESENCA[id];
+  PRESENCA[id] = { online: false, quando: Date.now() };
+  if (!antes || antes.online) desenharListas();
+}
+const ligando = {};
+function ligarAparelho(id) {
+  const macs = macsDe(id);
+  if (!macs.length) { aviso("Ainda não sei o endereço da placa de rede dele: conecte nele uma vez com ele ligado."); return; }
+  const ajudantes = Object.keys(PRESENCA).filter(function (k) { return k !== id && PRESENCA[k].online && PRESENCA[k].acordador; });
+  if (!ajudantes.length) {
+    aviso("Pra ligar de longe, outro aparelho da casa precisa estar ligado com o programa aberto (outro PC ou um acordador, tipo Orange Pi). Adicione ele nos Favoritos.", 9000);
+    return;
+  }
+  ajudantes.forEach(function (k) {
+    enviarSinal("OFFER", PREFIXO + k, { sdp: { type: "offer", sdp: "v=0\r\n" }, type: "media", connectionId: "acordar_" + aleatorio(6),
+                                        metadata: { t: "acordar", macs: macs }, browser: "casaconectada" });
+  });
+  ligando[id] = Date.now();
+  aviso("Sinal de ligar mandado por " + ajudantes.map(function (k) { return nomeDe(k) || PRESENCA[k].nome || idBonito(k); }).join(", ") + ". Pode levar 1 ou 2 minutos.", 7000);
+  let vezes = 0;
+  const t = setInterval(function () {
+    vezes++;
+    if (!ligando[id] || vezes > 30) { clearInterval(t); if (ligando[id]) { delete ligando[id]; aviso("Ele não ligou. Veja em Ligar de longe, no programa do PC, se ele está preparado."); } return; }
+    pingar([id]);
+  }, 5000);
+}
+setInterval(function () { if (!document.hidden && !$("inicio").classList.contains("escondido")) pingar(idsConhecidos()); }, 30000);
+
 function cartaoAparelho(a, tipo) {
-  const c = el("div", "apar"), ft = fotos()[a.id];
+  const c = el("div", "apar"), ft = fotos()[a.id], pr = PRESENCA[a.id];
   const foto = el("div", "foto");
   if (ft) foto.style.backgroundImage = "url(" + ft + ")"; else foto.appendChild(icone("tela"));
   c.appendChild(foto);
   if (chaveSalva(a.id)) { const cad = el("span", "cad"); cad.title = "Senha salva"; cad.appendChild(icone("cadeado")); c.appendChild(cad); }
+  if (pr) {
+    foto.appendChild(el("span", "situacao" + (pr.online ? " on" : ""), pr.online ? (pr.soAcordador ? "Acordador ligado" : "Ligado") : (ligando[a.id] ? "Ligando..." : "Desligado")));
+  }
   const t = el("div", "txt");
   if (a.quando) t.appendChild(el("small", "quando", haQuanto(a.quando)));
   t.appendChild(el("b", "", a.nome || idBonito(a.id)));
   t.appendChild(el("small", "", idBonito(a.id)));
+  if (pr && !pr.online && macsDe(a.id).length) {
+    const lg = el("button", "sec peq ligar", "Ligar");
+    lg.addEventListener("click", function (e) { e.stopPropagation(); ligarAparelho(a.id); desenharListas(); });
+    t.appendChild(lg);
+  }
   c.appendChild(t);
   const acoes = el("div", "acoes");
   const fav = el("button"); fav.title = "Favorito"; fav.appendChild(icone("estrela"));
@@ -529,7 +643,10 @@ function cartaoAparelho(a, tipo) {
     desenharListas();
   });
   acoes.appendChild(fav); acoes.appendChild(tirar); c.appendChild(acoes);
-  c.addEventListener("click", function () { conectar(a.id, ""); });
+  c.addEventListener("click", function () {
+    if (pr && pr.soAcordador) { aviso("Esse é um acordador: ele não tem tela, só ajuda a ligar os outros aparelhos da casa."); return; }
+    conectar(a.id, "");
+  });
   return c;
 }
 function desenharListas() {
@@ -542,11 +659,32 @@ function desenharListas() {
   const n = Object.keys(ler("cc_chaves", {})).length;
   $("qtdSenhas").textContent = n ? n + " aparelho(s) com senha salva." : "Nenhuma senha salva.";
 }
+function aviso(texto, ms) {  // recado que aparece em qualquer tela
+  const a = $("aviso");
+  a.textContent = texto; a.classList.remove("escondido");
+  clearTimeout(aviso.t); aviso.t = setTimeout(function () { a.classList.add("escondido"); }, ms || 4500);
+}
+
+// ---------- ponte (TURN), se a pessoa configurar ----------
+let ponteCache = { url: "", quando: 0, lista: [] };
+async function servidoresIce() {
+  const url = (AJ.ponte || "").trim();
+  if (!/^https:\/\//.test(url)) return ICE;
+  if (ponteCache.url !== url || Date.now() - ponteCache.quando > 3600000) {
+    try {
+      const r = await fetch(url), d = await r.json();
+      ponteCache = { url: url, quando: Date.now(), lista: (Array.isArray(d) ? d : (d.iceServers || [])).filter(function (s) { return s && s.urls; }) };
+    } catch (e) { ponteCache = { url: url, quando: Date.now(), lista: [] }; }
+  }
+  return ICE.concat(ponteCache.lista);
+}
 
 // ---------- sessão ----------
 const S = { pc: null, dc: null, alvo: "", sid: "", liberado: false, chave: "", respondeu: false, nomeHost: "", nonce: "", pedeSenha: false,
-            monitores: [], monitor: 0, modo: AJ.modo, relogios: [], perm: {}, chat: [], novas: 0 };
+            monitores: [], monitor: 0, modo: AJ.modo, relogios: [], perm: {}, chat: [], novas: 0, ficha: "", recursos: [],
+            reconectarAte: 0, tentativa: 0, energia: "", baixas: {} };
 function permite(k) { return S.perm[k] !== false; }
+function tem(recurso) { return S.recursos.indexOf(recurso) >= 0; }
 function estadoSessao(o) {
   const e = $("estado");
   e.innerHTML = "";
@@ -569,7 +707,11 @@ function estadoSessao(o) {
   }
   if (o.botoes) {
     const b = el("div", "botoes");
-    const t = el("button", "", "Tentar de novo"); t.addEventListener("click", function () { conectar(S.alvo, ""); });
+    if (o.ligar && macsDe(S.alvo).length) {
+      const l = el("button", "", "Ligar ele"); l.addEventListener("click", function () { ligarAparelho(S.alvo); });
+      b.appendChild(l);
+    }
+    const t = el("button", o.ligar && macsDe(S.alvo).length ? "sec" : "", "Tentar de novo"); t.addEventListener("click", function () { conectar(S.alvo, ""); });
     const v = el("button", "sec", "Voltar"); v.addEventListener("click", sair);
     b.appendChild(t); b.appendChild(v); e.appendChild(b);
   }
@@ -583,24 +725,47 @@ function mandar(obj) { if (S.dc && S.dc.readyState === "open") S.dc.send(JSON.st
 function eventos(lista) { if (S.liberado && permite("controle")) mandar({ t: "eventos", eventos: lista }); }
 function mostrarStatus(texto, ok) { $("subSessao").textContent = texto; $("pontinho").classList.toggle("ok", !!ok); }
 
-async function conectar(id, senha) {
+// a conexão caiu sem ninguém encerrar: tenta voltar sozinho por uns minutos (com a "ficha", sem perguntar de novo)
+function caiu(texto) {
+  if (S.saindo) return;
+  if (!S.reconectarAte) S.reconectarAte = Date.now() + (S.energia === "reiniciar" ? 240000 : 180000);
+  if (Date.now() > S.reconectarAte || S.energia === "desligar" || S.energia === "suspender") {
+    const final = S.energia === "desligar" ? "O computador foi desligado." : (S.energia === "suspender" ? "O computador foi suspenso. Pra acordar ele, use Ligar (precisa de outro aparelho da casa ligado)." : texto);
+    S.reconectarAte = 0; mostrarStatus("desconectado", false); estadoSessao({ texto: final, botoes: true, ligar: true });
+    return;
+  }
+  S.tentativa++;
+  mostrarStatus("reconectando...", false);
+  estadoSessao({ texto: (S.energia === "reiniciar" ? "O computador está reiniciando. " : "A conexão caiu. ") + "Reconectando sozinho... (tentativa " + S.tentativa + ")", girando: true, botoes: true });
+  clearTimeout(caiu.t);
+  caiu.t = setTimeout(function () { if (S.reconectarAte && !S.saindo) conectar(S.alvo, "", { reconectar: true }); }, S.tentativa < 3 ? 2000 : 6000);
+}
+
+async function conectar(id, senha, opcoes) {
   id = String(id).replace(/\D/g, "");
   if (id.length !== 9) { $("avisoInicio").textContent = "O ID tem 9 números."; return; }
-  encerrarSessao(true);
-  Object.assign(S, { alvo: id, sid: aleatorio(8), liberado: false, respondeu: false, perm: {}, chat: [], novas: 0, monitor: 0, pedeSenha: false });
+  const rec = !!(opcoes && opcoes.reconectar) && id === S.alvo;
+  encerrarSessao(true, rec);
+  clearTimeout(caiu.t);
+  Object.assign(S, { alvo: id, sid: aleatorio(8), liberado: false, respondeu: false, monitor: 0, pedeSenha: false, saindo: false });
+  if (!rec) {
+    Object.assign(S, { perm: {}, chat: [], novas: 0, ficha: "", reconectarAte: 0, tentativa: 0, energia: "", recursos: [] });
+    $("msgs").innerHTML = ""; $("chat").classList.add("escondido");
+  }
   S.chave = senha ? await derivarChave(senha, id) : chaveSalva(id);
   S.nomeHost = nomeDe(id) || idBonito(id);
   $("inicio").classList.add("escondido");
   $("sessao").classList.remove("escondido");
   $("nomeSessao").textContent = S.nomeHost;
-  mostrarStatus("procurando...", false);
-  $("info").textContent = ""; $("msgs").innerHTML = ""; $("chat").classList.add("escondido"); atualizarBola();
+  mostrarStatus(rec ? "reconectando..." : "procurando...", false);
+  $("info").textContent = ""; atualizarBola(); $("bloqueado").classList.add("escondido");
   aplicarPermissoes();
-  estadoSessao({ texto: "Procurando o aparelho " + idBonito(id) + "...", girando: true });
+  if (!rec) estadoSessao({ texto: "Procurando o aparelho " + idBonito(id) + "...", girando: true });
   if (location.hash !== "#sessao") history.pushState({ sessao: true }, "", "#sessao");
-  try { await esperarSinal(8000); } catch (e) { estadoSessao({ texto: e.message, botoes: true }); return; }
-  const pc = S.pc = new RTCPeerConnection({ iceServers: ICE });
+  try { await esperarSinal(8000); } catch (e) { if (rec) caiu(e.message); else estadoSessao({ texto: e.message, botoes: true }); return; }
+  const pc = S.pc = new RTCPeerConnection({ iceServers: await servidoresIce() });
   const tr = pc.addTransceiver("video", { direction: "recvonly" });
+  pc.addTransceiver("audio", { direction: "recvonly" });
   try {  // prefere H.264 (o chip de vídeo decodifica)
     const caps = RTCRtpReceiver.getCapabilities("video").codecs;
     const h264 = caps.filter(function (c) { return /h264/i.test(c.mimeType); });
@@ -608,17 +773,26 @@ async function conectar(id, senha) {
   } catch (e) { /* */ }
   const dc = S.dc = pc.createDataChannel("controle", { ordered: true });
   dc.binaryType = "arraybuffer";
-  dc.onopen = function () { estadoSessao({ texto: "Conectado! Entrando...", girando: true }); mostrarStatus("conectado", true); };
-  dc.onmessage = function (e) { mensagemDoHost(e.data); };
-  dc.onclose = function () { if (S.dc === dc && S.liberado) { S.liberado = false; mostrarStatus("desconectado", false); estadoSessao({ texto: "A conexão terminou.", botoes: true }); } };
+  dc.onopen = function () { if (!rec) estadoSessao({ texto: "Conectado! Entrando...", girando: true }); mostrarStatus("conectado", true); };
+  dc.onmessage = function (e) { if (typeof e.data === "string") mensagemDoHost(e.data); else pedacoDeArquivo(e.data); };
+  dc.onclose = function () { if (S.dc === dc && (S.liberado || S.ficha) && !S.saindo && !S.fimPeloDono) { S.liberado = false; caiu("A conexão terminou."); } };
   pc.ontrack = function (e) {
+    if (e.track.kind === "audio") {
+      const a = $("som");
+      a.srcObject = new MediaStream([e.track]);
+      a.play().then(function () { S.somBloqueado = false; }).catch(function () { S.somBloqueado = true; });
+      return;
+    }
     const v = $("video");
-    v.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
+    v.srcObject = new MediaStream([e.track]);
     v.play().catch(function () {});
   };
   pc.onconnectionstatechange = function () {
     if (S.pc !== pc) return;
-    if (pc.connectionState === "failed") { mostrarStatus("falhou", false); estadoSessao({ texto: "Não deu pra ligar os dois aparelhos (a rede de um deles bloqueia conexão direta). Tente outra rede (Wi-Fi ou 4G).", botoes: true }); }
+    if (pc.connectionState === "failed") {
+      if (S.liberado || S.ficha) { S.liberado = false; caiu("A conexão caiu."); }
+      else { mostrarStatus("falhou", false); estadoSessao({ texto: "Não deu pra ligar os dois aparelhos (a rede de um deles bloqueia conexão direta). Tente outra rede (Wi-Fi ou 4G), ou configure uma ponte nos Ajustes.", botoes: true }); }
+    }
     if (pc.connectionState === "disconnected") { mostrarStatus("instável...", false); recado("A conexão está instável..."); }
     if (pc.connectionState === "connected") mostrarStatus(S.liberado ? "conectado" : "entrando...", true);
   };
@@ -634,17 +808,25 @@ async function conectar(id, senha) {
   enviarSinal("OFFER", PREFIXO + id, { sdp: { type: "offer", sdp: pc.localDescription.sdp }, type: "media", connectionId: "mc_" + S.sid,
                                        metadata: { t: "oferta", sessao: S.sid, nome: AJ.nome || "Alguém" }, browser: "casaconectada" });
   S.relogios.push(setTimeout(function () {
-    if (S.pc === pc && !S.respondeu) estadoSessao({ texto: "O aparelho " + idBonito(id) + " não respondeu. Ele está ligado, com internet e com o programa aberto?", botoes: true });
+    if (S.pc !== pc || S.respondeu) return;
+    if (S.reconectarAte) caiu("O computador não respondeu.");
+    else estadoSessao({ texto: "O aparelho " + idBonito(id) + " não respondeu. Ele está ligado, com internet e com o programa aberto?", botoes: true, ligar: true });
   }, 25000));
-  S.relogios.push(setTimeout(function () { if (S.pc === pc && !S.respondeu) estadoSessao({ texto: "Achando o caminho até o " + idBonito(id) + "...", girando: true }); }, 4000));
+  S.relogios.push(setTimeout(function () { if (S.pc === pc && !S.respondeu && !S.reconectarAte) estadoSessao({ texto: "Achando o caminho até o " + idBonito(id) + "...", girando: true }); }, 4000));
   S.relogios.push(setInterval(estatisticas, 1000));
+}
+function semResposta() {  // o ponto de encontro disse que o aparelho não está lá
+  if (!S.pc || S.respondeu) return;
+  ficouOffline(S.alvo);
+  if (S.reconectarAte) { const pc = S.pc; S.pc = null; try { pc.close(); } catch (e) { /* */ } caiu("O computador está desligado ou sem internet."); }
+  else estadoSessao({ texto: "O aparelho " + idBonito(S.alvo) + " está desligado, sem internet ou com o programa fechado.", botoes: true, ligar: true });
 }
 function chegouResposta(origem, p) {
   if (!S.pc || origem !== PREFIXO + S.alvo || p.connectionId !== "mc_" + S.sid) return;
   S.respondeu = true;
   const sdp = p.sdp && p.sdp.sdp;
   if (sdp) {
-    estadoSessao({ texto: "Ligando os dois aparelhos...", girando: true });
+    if (!S.reconectarAte) estadoSessao({ texto: "Ligando os dois aparelhos...", girando: true });
     S.pc.setRemoteDescription({ type: "answer", sdp: sdp }).catch(function (e) { estadoSessao({ texto: "Erro ao conectar: " + e.message, botoes: true }); });
   }
 }
@@ -654,37 +836,51 @@ function aplicarPermissoes() {
   $("bModo").classList.toggle("escondido", !TOQUE);
   $("bArea").disabled = !permite("area");
   $("bArquivo").disabled = !permite("arquivos");
+  $("bSom").classList.toggle("escondido", S.liberado && !tem("som"));
+  $("bSom").disabled = !permite("som");
   $("aBloquear").classList.toggle("escondido", S.perm.bloquear === false);
+  $("blocoEnergia").classList.toggle("escondido", !tem("energia") || S.perm.bloquear === false);
   $("soVer").classList.toggle("escondido", !S.liberado || ctrl);
   cursor.classList.toggle("escondido", S.modo !== "touchpad" || !S.liberado || !ctrl);
   if (!ctrl || !permite("area") || !permite("arquivos")) fecharPops();
 }
 async function mensagemDoHost(dados) {
-  if (typeof dados !== "string") return;
   let m; try { m = JSON.parse(dados); } catch (e) { return; }
   if (m.t === "oi") {
-    S.nonce = m.nonce; S.monitores = m.monitores || []; S.pedeSenha = !!m.pede_senha;
+    S.nonce = m.nonce; S.monitores = m.monitores || []; S.pedeSenha = !!m.pede_senha; S.recursos = m.recursos || [];
+    guardarMacs(S.alvo, m.macs);
     if (m.nome) { S.nomeHost = nomeDe(S.alvo) || m.nome; $("nomeSessao").textContent = S.nomeHost; S.nomeReal = m.nome; }
-    if (S.chave) { mandar({ t: "entrar", prova: await provar(S.chave, S.nonce) }); estadoSessao({ texto: "Conferindo a senha...", girando: true }); }
-    else { mandar({ t: "entrar" }); estadoSessao({ texto: "Pedindo pra entrar...", girando: true }); }
+    const pedido = { t: "entrar" };
+    if (S.ficha) pedido.ficha = S.ficha;
+    if (S.chave) pedido.prova = await provar(S.chave, S.nonce);
+    mandar(pedido);
+    if (!S.reconectarAte) estadoSessao({ texto: S.chave ? "Conferindo a senha..." : "Pedindo pra entrar...", girando: true });
   } else if (m.t === "esperando") {
     mostrarStatus("esperando aceitarem", true);
-    estadoSessao({ texto: "Esperando aceitarem na tela do " + (S.nomeReal || S.nomeHost) + "...", girando: true,
+    estadoSessao({ texto: (S.reconectarAte ? "Voltou, mas precisa aceitarem de novo. " : "") + "Esperando aceitarem na tela do " + (S.nomeReal || S.nomeHost) + "...", girando: true,
                    senha: S.pedeSenha ? "Ou digite a senha dele" : "" });
+    S.reconectarAte = 0;
   } else if (m.t === "senha_errada") {
-    S.nonce = m.nonce; S.chave = ""; guardarChave(S.alvo, "");
+    S.nonce = m.nonce; S.chave = ""; guardarChave(S.alvo, ""); S.reconectarAte = 0;
     estadoSessao({ texto: "Senha errada. Tente de novo:", senha: "Senha do " + (S.nomeReal || S.nomeHost), botoes: true });
   } else if (m.t === "liberado") {
-    S.liberado = true;
+    const voltou = !!S.reconectarAte;
+    S.liberado = true; S.reconectarAte = 0; S.tentativa = 0; S.energia = ""; S.fimPeloDono = false;
     if (m.monitores) S.monitores = m.monitores;
+    if (m.ficha) S.ficha = m.ficha;
     S.perm = m.permissoes || {};
     estadoSessao(null);
     mostrarStatus("conectado", true);
     guardarChave(S.alvo, S.chave);
     lembrarRecente(S.alvo, nomeDe(S.alvo) || S.nomeReal || "");
-    mandar({ t: "qualidade", q: AJ.qualidade });
-    marcarQualidade(AJ.qualidade);
+    PRESENCA[S.alvo] = { online: true, quando: Date.now(), acordador: true, nome: S.nomeReal || "" };
+    const q = document.querySelector("[data-q].on");
+    mandar({ t: "qualidade", q: q ? q.dataset.q : AJ.qualidade });
+    if (S.monitor) mandar({ t: "monitor", n: S.monitor });
+    marcarQualidade(q ? q.dataset.q : AJ.qualidade);
     aplicarModo(); aplicarPermissoes();
+    if (voltou) recado("Voltou!");
+    if (S.somBloqueado && tem("som") && permite("som")) recado("Toque em Som pra ouvir o computador.");
     S.relogios.push(setTimeout(function () { guardarFoto(S.alvo); desenharListas(); }, 3000));
     S.relogios.push(setInterval(function () { guardarFoto(S.alvo); }, 60000));
   } else if (m.t === "permissoes") {
@@ -692,10 +888,33 @@ async function mensagemDoHost(dados) {
     aplicarPermissoes();
     recado("O dono mudou o que você pode fazer.");
   } else if (m.t === "recusado") {
-    S.liberado = false; mostrarStatus("recusado", false); estadoSessao({ texto: m.motivo || "Não deixaram entrar.", botoes: true });
+    S.liberado = false; S.ficha = ""; S.reconectarAte = 0; S.fimPeloDono = true;
+    mostrarStatus("recusado", false); estadoSessao({ texto: m.motivo || "Não deixaram entrar.", botoes: true });
   } else if (m.t === "fim") {
     if (S.liberado) guardarFoto(S.alvo);
-    S.liberado = false; mostrarStatus("encerrado", false); estadoSessao({ texto: "Acabou: " + (m.motivo || "o outro lado encerrou") + ".", botoes: true });
+    const porEnergia = S.energia;
+    S.liberado = false;
+    if (porEnergia) { caiu("O computador desligou."); return; }
+    S.ficha = ""; S.reconectarAte = 0; S.fimPeloDono = true;
+    mostrarStatus("encerrado", false);
+    estadoSessao({ texto: "Acabou: " + (m.motivo || "o outro lado encerrou") + ".", botoes: true });
+  } else if (m.t === "bloqueada") {
+    $("bloqueado").classList.toggle("escondido", !m.sim);
+  } else if (m.t === "energia_ok") {
+    S.energia = m.acao;
+    recado(m.acao === "reiniciar" ? "Reiniciando: eu reconecto sozinho quando ele voltar (se o programa abrir junto com o Windows)." :
+           (m.acao === "suspender" ? "Suspendendo o computador..." : "Desligando o computador..."));
+  } else if (m.t === "lista") {
+    mostrarPasta(m);
+  } else if (m.t === "baixando") {
+    S.baixas[m.id] = { nome: m.nome, tamanho: m.tamanho, partes: [], recebido: 0, ultimo: 0 };
+    $("arqAviso").textContent = "Baixando " + m.nome + "...";
+  } else if (m.t === "baixado") {
+    const b = S.baixas[m.id];
+    delete S.baixas[m.id];
+    if (!m.ok || !b) { $("arqAviso").textContent = "Não deu pra pegar o arquivo" + (m.motivo ? ": " + m.motivo : "."); recado($("arqAviso").textContent); return; }
+    baixar(new Blob(b.partes), b.nome);
+    $("arqAviso").textContent = b.nome + " baixado."; recado(b.nome + " baixado.");
   } else if (m.t === "area") {
     $("textoArea").value = m.texto || ""; $("avisoArea").textContent = m.texto ? "Veio o que estava copiado lá." : "Não tem texto copiado lá.";
   } else if (m.t === "colado") {
@@ -707,6 +926,14 @@ async function mensagemDoHost(dados) {
   } else if (m.t === "aviso" || m.t === "negado") {
     recado(m.texto);
   }
+}
+function pedacoDeArquivo(buf) {  // pedaço de um arquivo que veio do computador (8 bytes do id + dados)
+  const id = hex(buf.slice(0, 8)), b = S.baixas[id];
+  if (!b) return;
+  b.partes.push(buf.slice(8));
+  b.recebido += buf.byteLength - 8;
+  const pct = Math.floor(b.recebido * 100 / Math.max(1, b.tamanho));
+  if (pct >= b.ultimo + 5) { b.ultimo = pct; $("arqAviso").textContent = "Baixando " + b.nome + ": " + pct + "%"; if (pct % 25 === 0) recado("Baixando " + b.nome + ": " + pct + "%"); }
 }
 async function estatisticas() {
   if (!S.pc) return;
@@ -722,30 +949,57 @@ async function estatisticas() {
       rtt = par.currentRoundTripTime;
       r.forEach(function (s) { if (s.id === par.localCandidateId || s.id === par.remoteCandidateId) tipos[s.candidateType] = true; });
     }
-    const via = tipos.relay ? "por servidor" : (tipos.host && !tipos.srflx && !tipos.prflx ? "direto (mesma rede)" : "direto pela internet");
+    const via = tipos.relay ? "pela ponte" : (tipos.host && !tipos.srflx && !tipos.prflx ? "direto (mesma rede)" : "direto pela internet");
     if (S.liberado && rtt != null) mostrarStatus(Math.round(rtt * 1000) + " ms · " + via, true);
     $("info").classList.toggle("escondido", !AJ.info);
     $("info").textContent = (S.liberado ? Math.round(qps) + " qps · " + larg + "x" + alt : "") + (rtt != null ? " · " + Math.round(rtt * 1000) + " ms" : "") + (par ? " · " + via : "");
   } catch (e) { /* */ }
 }
-function encerrarSessao(silencioso) {
+function encerrarSessao(silencioso, semAvisar) {
   if (gravacao.rec) { try { gravacao.rec.stop(); } catch (e) { /* */ } }
   if (S.liberado && S.alvo) guardarFoto(S.alvo);
   S.relogios.forEach(function (t) { clearTimeout(t); clearInterval(t); });
   S.relogios = [];
-  if (S.dc) { try { if (S.dc.readyState === "open") S.dc.send(JSON.stringify({ t: "sair" })); } catch (e) { /* */ } }
+  // reconectando: não manda "sair" (senão o computador esquece a ficha e pergunta de novo)
+  if (S.dc && !semAvisar) { try { if (S.dc.readyState === "open") S.dc.send(JSON.stringify({ t: "sair" })); } catch (e) { /* */ } }
   if (S.pc) { try { S.pc.close(); } catch (e) { /* */ } }
-  S.pc = null; S.dc = null; S.liberado = false;
+  S.pc = null; S.dc = null; S.liberado = false; S.baixas = {};
   const v = $("video"); if (v.srcObject) { v.srcObject = null; }
-  fecharPops(); $("chat").classList.add("escondido");
-  if (!silencioso) { $("sessao").classList.add("escondido"); $("inicio").classList.remove("escondido"); desenharListas(); }
+  const a = $("som"); if (a.srcObject) { a.srcObject = null; }
+  fecharPops(); if (!semAvisar) $("chat").classList.add("escondido");
+  if (!silencioso) { $("sessao").classList.add("escondido"); $("inicio").classList.remove("escondido"); desenharListas(); pingar(idsConhecidos()); }
 }
 function sair() {
+  S.saindo = true; S.reconectarAte = 0; S.ficha = ""; clearTimeout(caiu.t);
   encerrarSessao(false);
   if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
   if (location.hash === "#sessao") history.back();
 }
-window.addEventListener("popstate", function () { if (S.pc || !$("sessao").classList.contains("escondido")) encerrarSessao(false); });
+window.addEventListener("popstate", function () { if (S.pc || !$("sessao").classList.contains("escondido")) { S.saindo = true; S.reconectarAte = 0; clearTimeout(caiu.t); encerrarSessao(false); } });
+
+// ---------- arquivos do computador ----------
+function pedirPasta(caminho) { $("arqAviso").textContent = "..."; mandar({ t: "lista", caminho: caminho || "" }); }
+function tamanhoBonito(n) { return n < 1024 ? n + " B" : (n < 1048576 ? (n / 1024).toFixed(0) + " KB" : (n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(2) + " GB")); }
+function mostrarPasta(m) {
+  const l = $("arqLista");
+  l.innerHTML = "";
+  $("arqCaminho").textContent = m.caminho || "Lugares";
+  $("arqAviso").textContent = m.erro || (m.itens.length ? "" : "Pasta vazia.");
+  if (m.pai !== null && m.pai !== undefined) {
+    const v = el("button", "item", "⬑ Voltar"); v.addEventListener("click", function () { pedirPasta(m.pai); }); l.appendChild(v);
+  }
+  m.itens.forEach(function (i) {
+    const b = el("button", "item" + (i.pasta ? " pasta" : ""));
+    b.appendChild(el("span", "", (i.pasta ? "📁 " : "📄 ") + i.nome));
+    if (!i.pasta && i.tamanho != null) b.appendChild(el("small", "", tamanhoBonito(i.tamanho)));
+    b.addEventListener("click", function () {
+      if (i.pasta) { pedirPasta(i.caminho); return; }
+      if (i.tamanho > 500 * 1048576 && !confirm(i.nome + " tem " + tamanhoBonito(i.tamanho) + ". Baixar mesmo assim? (pode demorar)")) return;
+      mandar({ t: "baixar", caminho: i.caminho });
+    });
+    l.appendChild(b);
+  });
+}
 
 // ---------- chat ----------
 function adicionarChat(eu, texto, quem) {
@@ -931,7 +1185,7 @@ function tecla(codigo) { eventos([{ t: "pctecla", code: codigo, key: "", down: t
 })();
 
 // ---------- barra de ferramentas ----------
-const POPS = ["popAcoes", "popTeclado", "popExibir", "popArea"];
+const POPS = ["popAcoes", "popTeclado", "popExibir", "popArea", "popArquivos"];
 function fecharPops() { POPS.forEach(function (p) { $(p).classList.add("escondido"); }); }
 function alternarPop(id) {
   const abrir = $(id).classList.contains("escondido");
@@ -1007,8 +1261,9 @@ $("bGravar").addEventListener("click", function () {
   const b = $("bGravar");
   if (gravacao.rec) { gravacao.rec.stop(); return; }
   if (!video.srcObject || !window.MediaRecorder) { recado("Este navegador não grava."); return; }
-  const tipo = ["video/webm;codecs=vp9", "video/webm", "video/mp4"].find(function (t) { return MediaRecorder.isTypeSupported(t); }) || "";
-  try { gravacao.rec = new MediaRecorder(video.srcObject, tipo ? { mimeType: tipo } : {}); } catch (e) { recado("Não deu pra gravar."); return; }
+  const tipo = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp9", "video/webm", "video/mp4"].find(function (t) { return MediaRecorder.isTypeSupported(t); }) || "";
+  const faixas = video.srcObject.getVideoTracks().concat($("som").srcObject ? $("som").srcObject.getAudioTracks() : []);
+  try { gravacao.rec = new MediaRecorder(new MediaStream(faixas), tipo ? { mimeType: tipo } : {}); } catch (e) { recado("Não deu pra gravar."); return; }
   gravacao.partes = [];
   gravacao.rec.ondataavailable = function (e) { if (e.data && e.data.size) gravacao.partes.push(e.data); };
   gravacao.rec.onstop = function () {
@@ -1020,7 +1275,31 @@ $("bGravar").addEventListener("click", function () {
   b.lastChild.textContent = "Parar"; b.classList.add("gravando");
   recado("Gravando. Toque em Parar pra salvar o vídeo.");
 });
-$("bArquivo").addEventListener("click", function () { $("arquivo").click(); });
+$("bArquivo").addEventListener("click", function () {
+  if (!tem("pegar_arquivos")) { $("arquivo").click(); return; }  // programa antigo: só mandar
+  const abrir = $("popArquivos").classList.contains("escondido");
+  alternarPop("popArquivos");
+  if (abrir && !$("arqLista").children.length) pedirPasta("");
+});
+$("arqMandar").addEventListener("click", function () { $("arquivo").click(); });
+$("bSom").addEventListener("click", function () {
+  const a = $("som"), b = $("bSom");
+  if (S.somBloqueado || a.paused) { a.muted = false; a.play().then(function () { S.somBloqueado = false; }).catch(function () {}); }
+  else a.muted = !a.muted;
+  b.querySelector("use").setAttribute("href", a.muted ? "#i-mudo" : "#i-som");
+  b.lastChild.textContent = a.muted ? "Mudo" : "Som";
+  b.classList.toggle("ligado", !a.muted);
+  recado(a.muted ? "Som desligado aqui." : "Som ligado.");
+});
+document.querySelectorAll("[data-energia]").forEach(function (b) {
+  b.addEventListener("click", function () {
+    const acao = b.dataset.energia, nome = S.nomeReal || S.nomeHost;
+    const textos = { suspender: "Suspender o " + nome + "? Pra acordar depois, precisa de outro aparelho da casa ligado (botão Ligar).",
+                     reiniciar: "Reiniciar o " + nome + "? Eu reconecto sozinho quando ele voltar (se o programa abrir junto com o Windows).",
+                     desligar: "Desligar o " + nome + "? Pra ligar de novo de longe, precisa de outro aparelho da casa ligado (botão Ligar)." };
+    if (confirm(textos[acao])) { mandar({ t: "energia", acao: acao }); fecharPops(); }
+  });
+});
 $("arquivo").addEventListener("change", function () { enviarArquivos(this.files); this.value = ""; });
 palco.addEventListener("dragover", function (e) { if (S.liberado) e.preventDefault(); });
 palco.addEventListener("drop", function (e) { e.preventDefault(); if (S.liberado && permite("arquivos") && e.dataTransfer) enviarArquivos(e.dataTransfer.files); });
@@ -1074,6 +1353,8 @@ $("ajNome").addEventListener("change", function () { AJ.nome = this.value.trim()
 $("ajQualidade").addEventListener("change", function () { AJ.qualidade = this.value; salvarAjustes(); });
 $("ajModo").addEventListener("change", function () { AJ.modo = S.modo = this.value; salvarAjustes(); });
 $("ajInfo").addEventListener("change", function () { AJ.info = this.checked; salvarAjustes(); });
+$("ajPonte").value = AJ.ponte || "";
+$("ajPonte").addEventListener("change", function () { AJ.ponte = this.value.trim(); salvarAjustes(); ponteCache = { url: "", quando: 0, lista: [] }; });
 $("ajLembrar").addEventListener("change", function () { AJ.lembrar = this.checked; salvarAjustes(); if (!AJ.lembrar) { gravar("cc_chaves", {}); desenharListas(); } });
 $("ajEsquecer").addEventListener("click", function () { gravar("cc_chaves", {}); desenharListas(); });
 $("ajLimpar").addEventListener("click", function () { gravar("cc_recentes", []); gravar("cc_fotos", {}); desenharListas(); });

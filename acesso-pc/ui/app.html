@@ -98,6 +98,16 @@
   .msg small { display: block; color: var(--fraco); font-size: 11px; }
   .msg.eu small { color: #D9FBEA; }
   #chat form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--borda); }
+  .ponto { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #55617F; margin-right: 6px; vertical-align: 1px; }
+  .ponto.on { background: var(--destaque); box-shadow: 0 0 0 3px rgba(61, 220, 151, .18); }
+  .status { font-size: 12px; color: var(--fraco); display: block; margin-top: 4px; }
+  .placa { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--borda); font-size: 13px; }
+  .placa:last-child { border-bottom: 0; }
+  .ok { color: var(--destaque); } .nao { color: var(--aviso); }
+  .marcar { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; cursor: pointer; }
+  .marcar input { width: auto; margin-top: 3px; }
+  .marcar small { display: block; color: var(--fraco); }
+  .explica { background: #13254D; border: 1px solid #22508A; border-radius: 12px; padding: 12px 14px; color: #CFE0FF; font-size: 13px; margin-bottom: 14px; }
   #toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #22345F; padding: 10px 16px; border-radius: 10px; display: none; }
 </style>
 </head>
@@ -172,12 +182,14 @@
         <button class="subaba" data-grupo="gSeguranca">Segurança</button>
         <button class="subaba" data-grupo="gTela">Tela</button>
         <button class="subaba" data-grupo="gArquivos">Arquivos</button>
+        <button class="subaba" data-grupo="gLigar">Ligar de longe</button>
         <button class="subaba" data-grupo="gConexao">Conexão</button>
       </div>
       <div class="cartao">
         <div class="grupo ativo" id="gGeral">
           <div class="opcao"><div class="txt"><b>Nome deste computador</b><small>É o nome que aparece pra quem acessa.</small></div><input id="cfgNome" maxlength="40"></div>
           <div class="opcao"><div class="txt"><b>Iniciar junto com o Windows</b><small>Fica pronto pra acesso sem precisar abrir. Começa desligado.</small></div><label class="chave"><input type="checkbox" id="cfgIniciar"><span></span></label></div>
+          <div class="opcao"><div class="txt"><b>Atualizar sozinho</b><small>Quando sair versão nova, baixa e troca (espera ninguém estar acessando).</small></div><label class="chave"><input type="checkbox" id="cfgAtualizar"><span></span></label></div>
           <div class="opcao"><div class="txt"><b>Ao fechar a janela</b><small>O programa continua perto do relógio do Windows, pronto pra acesso.</small></div><select id="cfgFechar"><option value="bandeja">Continuar rodando</option><option value="sair">Fechar de vez</option></select></div>
         </div>
         <div class="grupo" id="gSeguranca">
@@ -195,8 +207,26 @@
         <div class="grupo" id="gArquivos">
           <div class="opcao"><div class="txt"><b>Pasta dos arquivos recebidos</b><small id="txtPasta"></small></div><button class="sec pequeno" id="abrirPasta">Abrir pasta</button></div>
         </div>
+        <div class="grupo" id="gLigar">
+          <div class="explica">Pra ligar este computador de longe, <b>outro aparelho da sua casa precisa estar ligado</b> com o programa aberto
+            (outro PC, ou um aparelhinho tipo Orange Pi): é ele que manda o "sinal de ligar" pela rede de casa. Funciona melhor com o
+            <b>cabo de rede</b> ligado, e com o computador suspenso (desligado também dá, se a placa e a BIOS deixarem).</div>
+          <div class="opcao" style="display:block"><div class="txt"><b>Placas de rede deste computador</b></div><div id="listaPlacas" style="margin-top:8px"></div></div>
+          <div class="opcao" style="display:block">
+            <div class="txt"><b>Preparar este computador</b><small>O Windows vai perguntar se pode (é coisa de administrador). Só mexe nisso aqui:</small></div>
+            <label class="marcar"><input type="checkbox" id="prepPlaca" checked disabled><span>Deixar a placa de cabo acordar o computador com o "sinal de ligar"<small>(Wake-on-LAN: liga a opção na placa de rede)</small></span></label>
+            <label class="marcar"><input type="checkbox" id="prepRapida" checked><span>Desligar a "inicialização rápida" do Windows<small>Sem isso, com o PC desligado, a placa costuma não escutar o sinal. O PC demora uns segundos a mais pra ligar.</small></span></label>
+            <label class="marcar"><input type="checkbox" id="prepIniciar" checked><span>Abrir este programa junto com o Windows<small>Pra dar pra acessar logo depois de ligar.</small></span></label>
+            <label class="marcar"><input type="checkbox" id="prepSemSenha"><span>Não pedir a senha do Windows ao acordar da suspensão<small>Menos seguro: quem estiver perto do PC entra sem senha. Sem isso, depois de acordar a tela fica na senha do Windows (que dá pra ver, mas não dá pra digitar de longe).</small></span></label>
+            <div class="linha" style="margin-top:10px"><button id="prepararLigar">Preparar</button><span class="dica" style="margin:0" id="prepEstado"></span></div>
+          </div>
+          <div class="opcao" style="display:block"><div class="txt"><b>Se mesmo assim não ligar</b><small>Na BIOS do notebook (tecla F2 ou Del ao ligar), procure "Wake on LAN" ou "Power on by PCI-E" e ative. Alguns notebooks só acordam da suspensão, não desligados.</small></div></div>
+        </div>
         <div class="grupo" id="gConexao">
           <div class="opcao"><div class="txt"><b>Ponto de encontro</b><small id="txtSinal"></small></div><span class="chip" id="chipSinal2"></span></div>
+          <div class="opcao" style="display:block"><div class="txt"><b>Ponte (opcional)</b><small>Se alguma rede bloquear a conexão direta (alguns 4G e redes de empresa), uma "ponte" (servidor TURN) repassa a imagem.
+              Dá pra usar a gratuita da Metered (Open Relay, 20 GB por mês): crie a conta e cole aqui o link de credenciais (https://...metered.live/api/v1/turn/credentials?apiKey=...).</small></div>
+            <div class="linha" style="margin-top:10px"><input id="ponteUrl" placeholder="https://... ou turn:servidor:porta"><input id="ponteUsuario" placeholder="Usuário (só pra turn:)" style="max-width:190px"><input id="ponteSenha" type="password" placeholder="Senha (só pra turn:)" style="max-width:190px"><button class="pequeno" id="salvarPonte">Salvar</button></div></div>
           <div class="opcao"><div class="txt"><b>Como a conexão funciona</b><small>O ponto de encontro só apresenta os dois aparelhos. A tela e os comandos vão direto de um pro outro, criptografados.</small></div></div>
         </div>
       </div>
@@ -210,6 +240,11 @@
       <h2>Casa Conectada Acesso <span class="chip" id="versao"></span></h2>
       <p>O nosso jeito de ver e controlar computadores e celulares de longe, de graça e sem limite de uso.</p>
       <p class="dica">Feito por João Vitor (@joaovitor6002), com a ajuda do Claude (Anthropic). Código aberto no GitHub: github.com/joaovitor6002/casa-conectada</p>
+    </div>
+    <div class="cartao" style="max-width:560px;margin-top:18px">
+      <h2>Atualização</h2>
+      <p class="dica" style="margin:0 0 12px" id="txtAtualizacao"></p>
+      <div class="linha"><button class="sec pequeno" id="procurarAtualizacao">Procurar agora</button><button class="sec pequeno" id="desinstalar">Desinstalar</button></div>
     </div>
   </section>
 </main>
@@ -226,7 +261,7 @@
 const $ = (id) => document.getElementById(id);
 const TOKEN = new URLSearchParams(location.search).get("t") || sessionStorage.getItem("t") || "";
 sessionStorage.setItem("t", TOKEN);
-const PERMS = [["controle", "Controlar mouse e teclado"], ["area", "Copiar e colar"], ["arquivos", "Mandar arquivos"], ["bloquear", "Bloquear o PC"]];
+const PERMS = [["controle", "Controlar mouse e teclado"], ["area", "Copiar e colar"], ["arquivos", "Mandar e pegar arquivos"], ["som", "Ouvir o som"], ["bloquear", "Bloquear, suspender, reiniciar, desligar"]];
 let estado = null, chatCom = "";
 async function api(caminho, dados) {
   const r = await fetch(caminho, { method: dados ? "POST" : "GET", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: dados ? JSON.stringify(dados) : undefined });
@@ -284,10 +319,15 @@ function desenhar() {
   const lc = $("listaCatalogo"); lc.innerHTML = "";
   if (!e.catalogo.length) lc.innerHTML = '<div class="vazio">Nenhum aparelho salvo ainda.</div>';
   e.catalogo.forEach(c => {
+    const st = c.status || {}, on = st.online === true, off = st.online === false;
     const t = document.createElement("div"); t.className = "tile"; t.style.cursor = "default";
-    t.innerHTML = '<b></b><small></small><div class="linha" style="margin-top:10px"><button class="pequeno">Conectar</button><button class="sec pequeno">Tirar</button></div>';
-    t.querySelector("b").textContent = c.nome; t.querySelector("small").textContent = idBonito(c.id);
-    const [bc, bt] = t.querySelectorAll("button"); bc.onclick = () => conectar(c.id);
+    t.innerHTML = '<b><span class="ponto"></span><span></span></b><small></small><span class="status"></span><div class="linha" style="margin-top:10px"><button class="pequeno">Conectar</button><button class="sec pequeno">Ligar</button><button class="sec pequeno">Tirar</button></div>';
+    t.querySelector(".ponto").classList.toggle("on", on);
+    t.querySelector("b span:last-child").textContent = c.nome; t.querySelector("small").textContent = idBonito(c.id);
+    t.querySelector(".status").textContent = on ? "Ligado" + (st.versao ? " · versão " + st.versao : "") : (off ? "Desligado ou sem internet" : "Conferindo...");
+    const [bc, bl, bt] = t.querySelectorAll("button"); bc.onclick = () => conectar(c.id);
+    bl.hidden = !off || !(c.macs && c.macs.length);
+    bl.onclick = () => api("/api/ligar", { id: c.id }).then(r => toast(r.ok ? "Sinal de ligar mandado" + (r.pedidos ? " (e pedi pra " + r.pedidos + " aparelho(s) ligado(s) da casa)" : "") + ". Pode levar 1 minuto." : r.erro)).catch(x => toast(x.message));
     bt.onclick = () => api("/api/catalogo", { acao: "tirar", id: c.id }).then(atualizar);
     lc.appendChild(t);
   });
@@ -312,6 +352,22 @@ function desenhar() {
     be.onclick = () => api("/api/encerrar", { sessao: s.origem }).then(atualizar);
     a.appendChild(d);
   });
+  chave($("cfgAtualizar"), e.cfg.atualizar_sozinho, v => api("/api/config", { atualizar_sozinho: v }));
+  $("txtAtualizacao").textContent = "Versão " + e.versao + ". " + (e.atualizacao || (e.cfg.atualizar_sozinho ? "Procura versão nova sozinho a cada 6 horas." : "Atualizar sozinho está desligado."));
+  if (document.activeElement.parentElement !== $("ponteUrl").parentElement) { $("ponteUrl").value = e.ponte.url; $("ponteUsuario").value = e.ponte.usuario; $("ponteSenha").placeholder = e.ponte.tem_senha ? "(senha salva)" : "Senha (só pra turn:)"; }
+  const pl = $("listaPlacas"), info = e.ligar || {}, placas = (info.placas && info.placas.length ? info.placas : e.placas) || [];
+  pl.innerHTML = "";
+  if (!placas.length) pl.innerHTML = '<div class="dica" style="margin:0">Procurando as placas...</div>';
+  placas.forEach(x => {
+    const d = document.createElement("div"); d.className = "placa";
+    const a = document.createElement("span"); a.textContent = (x.tipo === "wifi" ? "Wi-Fi" : (x.tipo === "cabo" ? "Cabo" : "Placa")) + " · " + (x.nome || "") + " · " + x.mac + (x.ligada ? "" : " (desconectada)");
+    const b = document.createElement("span");
+    if (x.magico === true) { b.className = "ok"; b.textContent = "acorda pela rede"; } else if (x.magico === false) { b.className = "nao"; b.textContent = "não acorda pela rede"; }
+    d.appendChild(a); d.appendChild(b); pl.appendChild(d);
+  });
+  const r = info.resultado;
+  $("prepEstado").textContent = e.preparando ? "Preparando... (aceite a pergunta do Windows)" : (r ? (r.ok ? "Pronto! " + (info.rapida === false ? "Inicialização rápida desligada. " : "") : "Não deu: " + (r.erro || "")) : (info.rapida === true ? "A inicialização rápida está ligada." : ""));
+  $("prepararLigar").disabled = !!e.preparando;
   if (chatCom) desenharChat();
   const novas = e.chat_novas || 0;
   if (novas && !chatCom && ativos.length) abrirChat(ativos[0].origem, ativos[0].quem);
@@ -340,6 +396,13 @@ function desenharChat() {
 }
 $("fecharChat").onclick = () => { $("chat").classList.remove("aberto"); chatCom = ""; };
 $("formChat").onsubmit = (e) => { e.preventDefault(); const t = $("txtChat").value.trim(); if (!t || !chatCom) return; api("/api/chat", { sessao: chatCom, texto: t }).then(() => { $("txtChat").value = ""; atualizar(); }); };
+$("prepararLigar").onclick = () => api("/api/preparar-ligar", { rapida: $("prepRapida").checked, iniciar: $("prepIniciar").checked, sem_senha: $("prepSemSenha").checked }).then(() => toast("Aceite a pergunta do Windows")).catch(x => toast(x.message));
+$("salvarPonte").onclick = () => api("/api/config", { ponte: { url: $("ponteUrl").value.trim(), usuario: $("ponteUsuario").value.trim(), senha: $("ponteSenha").value } }).then(() => { $("ponteSenha").value = ""; toast("Ponte salva"); atualizar(); }).catch(x => toast(x.message));
+$("procurarAtualizacao").onclick = () => api("/api/atualizar", {}).then(() => toast("Procurando..."));
+$("desinstalar").onclick = () => { if (confirm("Desinstalar o Casa Conectada Acesso deste computador? Tira os atalhos, o iniciar com o Windows e fecha o programa.")) api("/api/desinstalar", {}).then(() => toast("Desinstalando...")); };
+document.querySelector('[data-grupo="gLigar"]').addEventListener("click", () => api("/api/estado-ligar", {}));
+document.querySelector('[data-aba="catalogo"]').addEventListener("click", () => api("/api/pingar", {}));
+api("/api/pingar", {}).catch(() => {}); setInterval(() => { if (!document.hidden) api("/api/pingar", {}).catch(() => {}); }, 20000);
 atualizar(); setInterval(atualizar, 1000);
 </script>
 </body>

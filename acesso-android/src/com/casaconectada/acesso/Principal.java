@@ -22,7 +22,8 @@ import android.widget.TextView;
 
 /** Tela do app: endereço do servidor, código do site e as permissões. */
 public class Principal extends Activity {
-    private TextView status, controle;
+    private TextView status, controle, idStatus, idTexto;
+    private Button idBotao;
     private EditText servidor, codigo;
     private final Handler h = new Handler();
     private final Runnable atualizar = new Runnable() {
@@ -58,6 +59,56 @@ public class Principal extends Activity {
         sv.addView(l);
         TextView titulo = texto(l, "Casa Conectada Acesso", 24);
         titulo.setTypeface(null, android.graphics.Typeface.BOLD);
+        // ---- acesso pelo ID, de qualquer lugar (igual ao programa do Windows)
+        final SharedPreferences pid = AcessoId.config(this);
+        TextView sub = texto(l, "Acesso pelo ID (de qualquer lugar)", 18);
+        sub.setTypeface(null, android.graphics.Typeface.BOLD);
+        texto(l, "Passe este ID pra quem vai acessar. A pessoa abre o app de acessar (no iPhone, PC ou outro Android) e digita o número.", 14);
+        idTexto = texto(l, "ID: " + AcessoId.idBonito(AcessoId.meuId(this)), 30);
+        idTexto.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+        idStatus = texto(l, "", 15);
+        idStatus.setTextColor(Color.parseColor("#1f6f5c"));
+        idBotao = botao(l, "", new View.OnClickListener() {
+            public void onClick(View v) {
+                if (pid.getBoolean("ligado", false)) AcessoId.desligar(Principal.this); else AcessoId.ligar(Principal.this);
+                mostrar();
+            }
+        });
+        texto(l, "Nome deste aparelho (a pessoa vê):", 14);
+        final EditText nomeId = new EditText(this);
+        nomeId.setText(pid.getString("nome", ""));
+        nomeId.setHint(AcessoId.nome(this));
+        l.addView(nomeId);
+        botao(l, "Salvar nome", new View.OnClickListener() {
+            public void onClick(View v) { pid.edit().putString("nome", nomeId.getText().toString().trim()).apply(); status.setText("Nome salvo."); }
+        });
+        texto(l, "Senha (opcional): com ela, quem souber entra sem você aceitar no app. O Android ainda pede pra tocar em \"Começar agora\" na primeira vez (a transmissão fica ligada até o acesso acabar).", 14);
+        final EditText senhaId = new EditText(this);
+        senhaId.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        senhaId.setHint(pid.getString("chave", "").isEmpty() ? "Sem senha: sempre pergunta" : "Senha salva (digite outra pra trocar)");
+        l.addView(senhaId);
+        botao(l, "Salvar senha", new View.OnClickListener() {
+            public void onClick(View v) {
+                final String s = senhaId.getText().toString();
+                if (s.length() < 6) { status.setText("Use pelo menos 6 letras ou números."); return; }
+                senhaId.setText("");
+                status.setText("Salvando a senha...");
+                new Thread(new Runnable() {
+                    public void run() {
+                        try {
+                            pid.edit().putString("chave", Cripto.derivarChave(s, AcessoId.meuId(Principal.this))).apply();
+                            h.post(new Runnable() { public void run() { status.setText("Senha salva."); senhaId.setHint("Senha salva (digite outra pra trocar)"); } });
+                        } catch (Exception e) { h.post(new Runnable() { public void run() { status.setText("Não deu pra salvar a senha."); } }); }
+                    }
+                }).start();
+            }
+        });
+        botao(l, "Apagar senha (sempre perguntar)", new View.OnClickListener() {
+            public void onClick(View v) { pid.edit().remove("chave").apply(); senhaId.setHint("Sem senha: sempre pergunta"); status.setText("Senha apagada."); }
+        });
+        TextView sub2 = texto(l, "Pelo site da Casa Conectada (rede de casa)", 18);
+        sub2.setTypeface(null, android.graphics.Typeface.BOLD);
+        sub2.setPadding(0, dp(24), 0, dp(6));
         texto(l, "Deixa ver e controlar a tela deste celular pelo site da Casa Conectada. Toda vez que alguém pedir, você vê quem é e decide.", 15);
         status = texto(l, "", 15);
         status.setTextColor(Color.parseColor("#1f6f5c"));
@@ -114,9 +165,14 @@ public class Principal extends Activity {
             requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
         }
         if (!p.getString("servidor", "").isEmpty()) Conexao.iniciar(this);
+        if (!pid.contains("ligado")) AcessoId.ligar(this);  // primeira vez: já fica pronto pelo ID
+        else if (pid.getBoolean("ligado", false) && AcessoId.eu == null) AcessoId.ligar(this);
     }
 
     private void mostrar() {
+        boolean ligado = AcessoId.config(this).getBoolean("ligado", false);
+        idStatus.setText(ligado ? AcessoId.estado : "Desligado: ninguém acessa pelo ID.");
+        idBotao.setText(ligado ? "Desligar o acesso pelo ID" : "Ligar o acesso pelo ID");
         String est = Conexao.eu != null ? Conexao.estado : (Conexao.config(this).getString("servidor", "").isEmpty() ? "Ainda não conectado." : "Desligado.");
         status.setText(est);
         controle.setText(Toques.ativo() ? "Controle: ligado (dá pra tocar e digitar pelo site)." : "Controle: desligado (só ver a tela).");

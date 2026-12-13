@@ -445,12 +445,17 @@ class SessaoRemota:
         self.baixando = set()
 
     # --- captura (roda sempre na mesma thread)
-    def capturar(self):
+    def preparar_tela(self):
+        """Abre a tela e o mouse/teclado (sempre no fio da captura)."""
         with self.trava_tela:
             if self.tela is None:
                 classe = ag.TelaTeste if ag.modo_teste() or ag.TelaReal is None else ag.TelaReal
                 self.tela = classe(self.monitor)
                 self.entrada = (ag.EntradaTeste if ag.modo_teste() or ag.EntradaReal is None else ag.EntradaReal)(self.tela)
+
+    def capturar(self):
+        self.preparar_tela()
+        with self.trava_tela:
             tela = self.tela
             bruto = tela.capturar()
             ow, oh = ag.tamanho_saida(tela.w, tela.h, self.maximo)
@@ -559,6 +564,8 @@ class SessaoRemota:
             return
         if t == "eventos":
             lista = self.eventos_permitidos(m.get("eventos") or [])
+            if lista and self.entrada is None:  # chegou comando antes da primeira imagem: abre o mouse/teclado já
+                await asyncio.get_running_loop().run_in_executor(self.captura, self.preparar_tela)
             if lista and self.entrada is not None:
                 sessao_fake = ag.SessaoTela.__new__(ag.SessaoTela)
                 sessao_fake.entrada = self.entrada

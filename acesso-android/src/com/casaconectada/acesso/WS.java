@@ -23,7 +23,10 @@ public class WS {
     private final SecureRandom aleatorio = new SecureRandom();
     private volatile boolean fechada = false;
 
-    public WS(String endereco) throws IOException {
+    public WS(String endereco) throws IOException { this(endereco, "/api/agente"); }
+
+    /** caminho: o que vai depois do endereço (ex.: /peerjs?key=...). */
+    public WS(String endereco, String caminho) throws IOException {
         String url = endereco.trim();
         boolean seguro = url.startsWith("https://");
         if (url.contains("://")) url = url.substring(url.indexOf("://") + 3);
@@ -54,7 +57,7 @@ public class WS {
         byte[] k = new byte[16];
         aleatorio.nextBytes(k);
         String chave = Base64.encodeToString(k, Base64.NO_WRAP);
-        String pedido = "GET /api/agente HTTP/1.1\r\nHost: " + url + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+        String pedido = "GET " + caminho + " HTTP/1.1\r\nHost: " + url + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                 + "Sec-WebSocket-Key: " + chave + "\r\nSec-WebSocket-Version: 13\r\nUser-Agent: CasaConectada-Android/1.0\r\n\r\n";
         out.write(pedido.getBytes("UTF-8"));
         out.flush();

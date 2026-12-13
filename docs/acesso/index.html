@@ -264,6 +264,11 @@
           <div><b>Casa Conectada Acesso para Windows</b><br><small style="color:var(--fraco)">Abra no computador: ele mostra o ID. Pode criar uma senha pra entrar sem ninguém aceitar.</small></div>
           <a class="botao" href="https://github.com/joaovitor6002/casa-conectada/releases/latest/download/CasaConectadaAcesso.exe">Baixar</a>
         </div>
+        <div class="baixar" style="margin-top:14px">
+          <span class="ico"><svg class="i"><use href="#i-mao"/></svg></span>
+          <div><b>Celular ou TV com Android</b><br><small style="color:var(--fraco)">Instale o app, abra e passe o ID. Pra poder tocar e digitar, ligue o controle em Acessibilidade.</small></div>
+          <a class="botao" href="CasaConectadaAcesso.apk">Baixar</a>
+        </div>
       </div>
     </section>
 
@@ -356,8 +361,18 @@
     </div></div>
 
     <div class="pop escondido" id="popAcoes">
-      <h3>Ações no computador <button class="sec" data-fechar>Fechar</button></h3>
-      <div class="grupo">
+      <h3><span id="tituloAcoes">Ações no computador</span> <button class="sec" data-fechar>Fechar</button></h3>
+      <div class="grupo escondido" id="acoesAndroid">
+        <button class="sec" data-atalho="voltar">Voltar</button>
+        <button class="sec" data-atalho="inicio">Início</button>
+        <button class="sec" data-atalho="recentes">Apps abertos</button>
+        <button class="sec" data-atalho="notificacoes">Notificações</button>
+        <button class="sec" data-atalho="volume_menos">Volume −</button>
+        <button class="sec" data-atalho="volume_mais">Volume +</button>
+        <button class="sec" data-atalho="play_pausa">Play/pausa</button>
+        <button class="sec" data-atalho="ligar_desligar">Menu de desligar</button>
+      </div>
+      <div class="grupo" id="acoesWindows">
         <button class="sec" data-atalho="ctrl_shift_esc">Gerenciador de tarefas</button>
         <button class="sec" data-atalho="win_d">Mostrar a área de trabalho</button>
         <button class="sec" data-atalho="win_e">Abrir o Explorador</button>
@@ -376,7 +391,8 @@
           <button class="sec" data-energia="desligar">Desligar</button>
         </div>
       </div>
-      <p>O Windows não deixa mandar Ctrl+Alt+Del de longe: use o Gerenciador de tarefas.</p>
+      <p id="notaWindows">O Windows não deixa mandar Ctrl+Alt+Del de longe: use o Gerenciador de tarefas.</p>
+      <p id="notaAndroid" class="escondido">No Android: botão direito do mouse (ou tocar com 2 dedos) = Voltar.</p>
     </div>
 
     <div class="pop escondido" id="popArquivos">
@@ -785,7 +801,7 @@ async function conectar(id, senha, opcoes) {
   clearTimeout(caiu.t);
   Object.assign(S, { alvo: id, sid: aleatorio(8), liberado: false, respondeu: false, monitor: 0, pedeSenha: false, saindo: false });
   if (!rec) {
-    Object.assign(S, { perm: {}, chat: [], novas: 0, ficha: "", reconectarAte: 0, tentativa: 0, energia: "", recursos: [] });
+    Object.assign(S, { perm: {}, chat: [], novas: 0, ficha: "", reconectarAte: 0, tentativa: 0, energia: "", recursos: [], so: "", modo: AJ.modo });
     $("msgs").innerHTML = ""; $("chat").classList.add("escondido");
   }
   S.chave = senha ? await derivarChave(senha, id) : chaveSalva(id);
@@ -866,6 +882,16 @@ function chegouResposta(origem, p) {
     S.pc.setRemoteDescription({ type: "answer", sdp: sdp }).catch(function (e) { estadoSessao({ texto: "Erro ao conectar: " + e.message, botoes: true }); });
   }
 }
+function ajustarAoSistema(m) {  // celular/TV Android: ações do Android e toque direto
+  const android = S.so === "android";
+  $("acoesAndroid").classList.toggle("escondido", !android);
+  $("acoesWindows").classList.toggle("escondido", android);
+  $("notaAndroid").classList.toggle("escondido", !android);
+  $("notaWindows").classList.toggle("escondido", android);
+  $("tituloAcoes").textContent = android ? (m.tv ? "Ações na TV" : "Ações no celular") : "Ações no computador";
+  if (android) { S.modo = ler("cc_modo_android", "") || "direto"; aplicarModo(); }
+  if (android && m.controle_ligado === false) recado("O controle está desligado nesse aparelho (Acessibilidade): dá pra ver, mas não mexer.");
+}
 function aplicarPermissoes() {
   const ctrl = permite("controle");
   ["bAcoes", "bTeclado", "bModo"].forEach(function (b) { $(b).disabled = !ctrl; });
@@ -884,6 +910,8 @@ async function mensagemDoHost(dados) {
   let m; try { m = JSON.parse(dados); } catch (e) { return; }
   if (m.t === "oi") {
     S.nonce = m.nonce; S.monitores = m.monitores || []; S.pedeSenha = !!m.pede_senha; S.recursos = m.recursos || [];
+    S.so = m.so || "windows";
+    ajustarAoSistema(m);
     guardarMacs(S.alvo, m.macs);
     if (m.nome) { S.nomeHost = nomeDe(S.alvo) || m.nome; $("nomeSessao").textContent = S.nomeHost; S.nomeReal = m.nome; }
     const pedido = { t: "entrar" };
@@ -1140,6 +1168,11 @@ palco.addEventListener("pointerdown", function (e) {
   T.rolando = false; T.arrastando = false; T.prontoArrastar = false;
   if (!permite("controle")) return;
   T.segurandoArraste = S.modo === "touchpad" && agora - T.tapAnterior < 300;  // toque e segura logo depois de um toque: arrastar
+  if (S.modo === "direto" && S.so === "android") {  // Android: o dedo desce na hora (segurar = toque longo do próprio Android)
+    eventos([ev("down", 0, T.inicio.p)]);
+    T.arrastando = true;
+    return;
+  }
   if (S.modo === "direto") eventos([ev("move", 0, T.inicio.p)]);
   clearTimeout(T.longo);
   T.longo = setTimeout(function () {
@@ -1337,7 +1370,9 @@ $("aAqui").addEventListener("click", async function () {
 document.querySelectorAll("[data-atalho]").forEach(function (b) { b.addEventListener("click", function () { eventos([{ t: "atalho", nome: b.dataset.atalho }]); recado(b.textContent); }); });
 document.querySelectorAll("[data-tecla]").forEach(function (b) { b.addEventListener("click", function () { tecla(b.dataset.tecla); }); });
 $("bModo").addEventListener("click", function () {
-  S.modo = S.modo === "touchpad" ? "direto" : "touchpad"; AJ.modo = S.modo; salvarAjustes(); $("ajModo").value = S.modo; aplicarModo();
+  S.modo = S.modo === "touchpad" ? "direto" : "touchpad";
+  if (S.so === "android") gravar("cc_modo_android", S.modo); else { AJ.modo = S.modo; salvarAjustes(); $("ajModo").value = S.modo; }
+  aplicarModo();
   recado(S.modo === "touchpad" ? "Touchpad: arraste o dedo pra mover a seta, toque pra clicar, 2 dedos rolam." : "Toque direto: onde você toca, clica.");
 });
 $("bSair").addEventListener("click", sair);

@@ -12,5 +12,8 @@ public class AoLigar extends BroadcastReceiver {
         if (!p.getString("servidor", "").isEmpty() && (!p.getString("token", "").isEmpty() || !p.getString("codigo", "").isEmpty())) {
             try { Conexao.iniciar(c); } catch (Exception e) { /* */ }
         }
+        if (AcessoId.config(c).getBoolean("ligado", false)) {
+            try { AcessoId.ligar(c); } catch (Exception e) { /* */ }
+        }
     }
 }

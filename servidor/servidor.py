@@ -6593,6 +6593,43 @@ def mensagem_por_cast(ip, texto, segundos=10, voltar_para=""):
 
 
 # ---------- Instalar o app de avisos na TV (Casa Conectada Avisos, feito pra cá) ----------
+PACOTE_ACESSO = "com.casaconectada.acesso"
+
+
+@app.route("/api/dispositivos/<id_disp>/app-acesso", methods=["POST"])
+@exige_admin
+def rota_app_acesso(id_disp):
+    """Instala o Casa Conectada Acesso (acesso pelo ID, de qualquer lugar) na TV pelo ADB, liga o controle
+    (serviço de acessibilidade do próprio app) e abre o app pra mostrar o ID. acao: "status" | "instalar"."""
+    aparelho = next((d for d in listar_dispositivos_salvos() if d.get("id") == id_disp), None)
+    if not aparelho or aparelho.get("tipo") != "tv":
+        return jsonify({"erro": "TV não encontrada"}), 404
+    acao = str((request.get_json(silent=True) or {}).get("acao", "status"))
+    ok, saida, codigo = adb_executar(aparelho, ["shell", f"dumpsys package {PACOTE_ACESSO} | grep versionName"])
+    if not ok:
+        return jsonify({"erro": saida or "A TV não respondeu"}), codigo
+    versao = (saida or "").split("versionName=")[-1].strip() if "versionName=" in (saida or "") else ""
+    if acao != "instalar":
+        return jsonify({"ok": True, "instalado": bool(versao), "versao": versao})
+    apk = PASTA_SITE / "casa-acesso.apk"
+    if not apk.exists():
+        return jsonify({"erro": "Falta o arquivo casa-acesso.apk na pasta do site."}), 500
+    ok, saida, codigo = adb_executar(aparelho, ["install", "-r", str(apk)], limite=180)
+    if not ok or "Success" not in (saida or ""):
+        linhas = [l.strip() for l in (saida or "").splitlines() if l.strip() and not l.strip().startswith("at ")]
+        return jsonify({"erro": "A TV não deixou instalar: " + (" | ".join(linhas)[:400] or "sem resposta")
+                        + ". Se apareceu uma pergunta na TV (Play Protect), aceite e tente de novo."}), 502
+    # liga o controle (acessibilidade) sem tirar os que já estavam ligados
+    servico = f"{PACOTE_ACESSO}/{PACOTE_ACESSO}.Toques"
+    _, ligados, _ = adb_executar(aparelho, ["shell", "settings get secure enabled_accessibility_services"])
+    lista = [x for x in (ligados or "").strip().split(":") if x and x != "null" and x != servico]
+    adb_executar(aparelho, ["shell", "settings put secure enabled_accessibility_services " + ":".join(lista + [servico])])
+    adb_executar(aparelho, ["shell", "settings put secure accessibility_enabled 1"])
+    adb_executar(aparelho, ["shell", f"am start -n {PACOTE_ACESSO}/.Principal"])
+    registrar("site", request.usuario, f"Casa Conectada Acesso instalado em {aparelho['nome']}", True, "")
+    return jsonify({"ok": True, "instalado": True})
+
+
 @app.route("/api/dispositivos/<id_disp>/app-avisos", methods=["POST"])
 @exige_admin
 def rota_app_avisos(id_disp):

@@ -911,6 +911,13 @@
             </div>
           </div>
           <div class="painel so-tv so-admin">
+            <h3>Acesso pelo ID (de qualquer lugar)</h3>
+            <p class="detalhe" id="statusAppAcesso" style="margin-bottom:10px">Com o app "Casa Conectada Acesso" na TV, dá pra ver e controlar a tela dela de qualquer lugar pelo ID, igual ao PC.</p>
+            <div class="linha-botoes">
+              <button id="btnInstalarAcesso">Instalar nesta TV</button>
+            </div>
+          </div>
+          <div class="painel so-tv so-admin">
             <h3>Avisos por cima do vídeo</h3>
             <p class="detalhe" id="statusAppAvisos" style="margin-bottom:10px">Com o app "Casa Conectada Avisos" na TV, as mensagens aparecem no canto da tela sem tirar do vídeo.</p>
             <div class="linha-botoes">
@@ -2286,6 +2293,7 @@
       contarUso("d:" + a.id);
       setTimeout(desenharTimer, 0);
       setTimeout(statusAppAvisos, 0);
+      setTimeout(statusAppAcesso, 0);
       setTimeout(carregarUsoTV, 0);
       if (telaViva.ligada && telaViva.aparelho !== a.id) pararTelaViva();
       if (janelaTV.aberta && janelaTV.aparelho !== a.id) fecharJanelaTV();
@@ -4446,6 +4454,29 @@
       }
       } finally { miniaturasRodando = false; }
     }
+
+    // ---------- App de acesso pelo ID na TV ----------
+    async function statusAppAcesso() {
+      if (!atual || atual.tipo !== "tv" || meuPapel !== "admin") return;
+      const t = pegar("statusAppAcesso");
+      try {
+        const r = await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/app-acesso", { acao: "status" });
+        t.textContent = r.instalado ? "Instalado nessa TV (versão " + r.versao + "). Abra o app na TV pra ver o ID. (Dá pra reinstalar pra atualizar.)"
+          : "Ainda não instalado nessa TV. Clique em Instalar (leva uns 30 segundos).";
+        pegar("btnInstalarAcesso").textContent = r.instalado ? "Reinstalar / atualizar" : "Instalar nesta TV";
+      } catch (erro) { t.textContent = erro.message; }
+    }
+    pegar("btnInstalarAcesso").addEventListener("click", async function () {
+      if (!atual) return;
+      const b = this, t = pegar("statusAppAcesso");
+      b.disabled = true;
+      t.textContent = "Instalando na TV, ligando o controle e abrindo o app (uns 30 segundos)... se a TV perguntar alguma coisa, aceite.";
+      try {
+        await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/app-acesso", { acao: "instalar" });
+        t.textContent = "Pronto! O app abriu na TV com o ID de 9 números. Na primeira vez que acessar, alguém precisa apertar \"Começar agora\" na TV.";
+      } catch (erro) { t.textContent = erro.message; }
+      b.disabled = false;
+    });
 
     // ---------- App de avisos na TV ----------
     async function statusAppAvisos() {

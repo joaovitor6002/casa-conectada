@@ -136,7 +136,12 @@ public class AcessoId extends Service {
         startForeground(NOTIF, notifPronto());
         fio = new HandlerThread("cc-acesso-id");
         fio.start();
-        h = new Handler(fio.getLooper());
+        h = new Handler(fio.getLooper()) {  // um erro numa mensagem não derruba o app nem o fio
+            @Override public void dispatchMessage(android.os.Message msg) {
+                try { super.dispatchMessage(msg); }
+                catch (Throwable t) { estado = "Erro: " + t.getClass().getSimpleName() + " " + t.getMessage(); atualizarNotif(); }
+            }
+        };
         h.post(new Runnable() { public void run() { prepararWebrtc(); } });
         h.postDelayed(vigiarGiro, 1000);
     }
@@ -176,6 +181,11 @@ public class AcessoId extends Service {
     }
 
     void prepararWebrtc() {
+        try { prepararWebrtc2(); }
+        catch (Throwable t) { fabrica = null; estado = "Este aparelho não conseguiu ligar o WebRTC: " + t.getMessage(); atualizarNotif(); }
+    }
+
+    void prepararWebrtc2() {
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(getApplicationContext())
                 .createInitializationOptions());
         egl = EglBase.create();

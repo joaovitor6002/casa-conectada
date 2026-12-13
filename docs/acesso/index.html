@@ -7,163 +7,369 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="CC Acesso">
-<meta name="theme-color" content="#14213D">
+<meta name="theme-color" content="#0F1830">
 <title>Casa Conectada Acesso</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icone-192.png">
 <link rel="apple-touch-icon" href="icone-192.png">
 <style>
-  :root { --fundo: #14213D; --cartao: #1D2D50; --borda: #2A3A63; --texto: #E9EEF8; --fraco: #AEB9D6; --destaque: #4FD1A5; --verde: #1f6f5c; --vermelho: #c0392b; }
+  :root {
+    --fundo: #0F1830; --lateral: #0B1327; --cartao: #17244A; --cartao2: #1C2C57; --borda: #26386A;
+    --texto: #EAF0FB; --fraco: #9FB0D6; --destaque: #3DDC97; --verde: #23B27A; --azul: #5B8CFF;
+    --perigo: #E5534B; --aviso: #F5B94A; --raio: 16px;
+    --topo: env(safe-area-inset-top); --baixo: env(safe-area-inset-bottom);
+  }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--texto); font-family: -apple-system, "Segoe UI", Roboto, sans-serif; }
+  html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--texto); font: 15px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }
   body { overscroll-behavior: none; }
   .escondido { display: none !important; }
-  button { font: inherit; border: 0; border-radius: 10px; padding: 11px 16px; background: var(--verde); color: #fff; cursor: pointer; }
-  button.cinza { background: #2A3658; }
-  button:disabled { opacity: .5; cursor: default; }
-  input, select, textarea { font: inherit; font-size: 16px; width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--borda); background: #101A33; color: var(--texto); }
-  label { display: block; color: var(--fraco); font-size: 14px; margin: 12px 0 6px; }
-  #inicio { max-width: 520px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 24px) 18px calc(env(safe-area-inset-bottom) + 24px); }
-  h1 { font-size: 26px; margin: 0 0 4px; }
-  h2 { font-size: 17px; margin: 0 0 10px; }
-  .sub { color: var(--fraco); margin: 0 0 20px; }
-  .painel { background: var(--cartao); border: 1px solid var(--borda); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
-  #campoId { font-size: 26px; letter-spacing: 3px; font-variant-numeric: tabular-nums; text-align: center; }
-  .opcao { display: flex; align-items: center; gap: 8px; color: var(--fraco); font-size: 14px; }
+  button { font: inherit; border: 0; border-radius: 12px; padding: 11px 18px; background: var(--verde); color: #fff; cursor: pointer; font-weight: 600; }
+  button.sec { background: var(--cartao2); color: var(--texto); font-weight: 500; }
+  button.perigo { background: var(--perigo); }
+  button.peq { padding: 7px 12px; font-size: 13px; border-radius: 10px; }
+  button:disabled { opacity: .4; cursor: default; }
+  input, select, textarea { font: inherit; font-size: 16px; width: 100%; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--borda); background: #0D1730; color: var(--texto); }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--azul); border-color: transparent; }
+  label.rot { display: block; color: var(--fraco); font-size: 13px; margin: 14px 0 6px; }
+  svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+  a { color: var(--destaque); }
+
+  /* ---------- tela inicial ---------- */
+  #inicio { display: flex; height: 100%; }
+  #menu { width: 228px; background: var(--lateral); border-right: 1px solid #16224A; display: flex; flex-direction: column; padding: calc(var(--topo) + 18px) 12px 16px; gap: 4px; }
+  .marca { display: flex; align-items: center; gap: 10px; padding: 0 8px 18px; }
+  .marca img { width: 36px; height: 36px; border-radius: 10px; }
+  .marca b { display: block; font-size: 15px; }
+  .marca small { color: var(--fraco); font-size: 12px; }
+  .aba { display: flex; align-items: center; gap: 11px; padding: 10px 12px; width: 100%; background: none; color: var(--fraco); font-weight: 500; text-align: left; border-radius: 10px; }
+  .aba:hover { background: #142046; color: var(--texto); }
+  .aba.ativa { background: #1A2B5C; color: var(--texto); }
+  #menu .pe { margin-top: auto; padding: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 999px; font-size: 12px; background: #16314A; color: #BFEFD9; white-space: nowrap; }
+  .chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--destaque); }
+  .chip.ruim { background: #3A2C14; color: #FFDFA3; }
+  .chip.ruim::before { background: var(--aviso); }
+  #conteudo { flex: 1; overflow-y: auto; padding: calc(var(--topo) + 26px) 30px calc(var(--baixo) + 40px); }
+  .secao { display: none; max-width: 940px; margin: 0 auto; }
+  .secao.ativa { display: block; }
+  .cabeca { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+  .cabeca .mobile-marca { display: none; }
+  h1 { font-size: 24px; margin: 0; }
+  h2 { font-size: 16px; margin: 0 0 12px; display: flex; align-items: center; gap: 9px; }
+  .sub { color: var(--fraco); margin: 4px 0 22px; }
+  .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 20px; margin-bottom: 18px; }
+  .conectar { display: flex; gap: 10px; }
+  #campoId { font: 600 24px ui-monospace, Consolas, monospace; letter-spacing: 3px; text-align: center; }
+  .conectar button { flex: 0 0 auto; padding: 0 26px; font-size: 16px; }
+  .link { background: none; color: var(--destaque); padding: 10px 0 0; font-weight: 500; font-size: 14px; }
+  .opcao { display: flex; align-items: center; gap: 8px; color: var(--fraco); font-size: 14px; margin-top: 10px; }
   .opcao input { width: auto; margin: 0; }
-  #btnConectar { width: 100%; margin-top: 16px; font-size: 17px; padding: 14px; }
-  .aviso { min-height: 20px; color: #F5C26B; font-size: 14px; margin: 10px 0 0; }
-  .recente { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--borda); }
-  .recente:first-child { border-top: 0; }
-  .recente div { flex: 1; min-width: 0; }
-  .recente strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .recente small { color: var(--fraco); font-variant-numeric: tabular-nums; }
-  .recente button { padding: 8px 12px; font-size: 14px; }
-  .passos { color: var(--fraco); padding-left: 20px; line-height: 1.6; font-size: 14px; margin: 0; }
-  .passos a { color: var(--destaque); }
-  .rodape { color: var(--fraco); font-size: 12px; text-align: center; }
-  /* sessão */
+  .aviso { color: var(--aviso); font-size: 14px; margin: 10px 0 0; }
+  .aviso:empty { display: none; }
+  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+  .apar { background: var(--cartao); border: 1px solid var(--borda); border-radius: 14px; overflow: hidden; cursor: pointer; position: relative; }
+  .apar:hover { border-color: var(--azul); }
+  .apar .foto { aspect-ratio: 16 / 9; background: #0A1226 center / cover no-repeat; display: grid; place-items: center; color: #33467A; }
+  .apar .foto svg { width: 42px; height: 42px; stroke-width: 1.5; }
+  .apar .txt { padding: 10px 12px 12px; }
+  .apar b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .apar small { color: var(--fraco); font-family: ui-monospace, Consolas, monospace; }
+  .apar .quando { color: var(--fraco); font-size: 12px; float: right; font-family: inherit; }
+  .apar .acoes { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
+  .apar .acoes button { padding: 6px; border-radius: 9px; background: rgba(11, 19, 39, .8); color: var(--texto); }
+  .apar .acoes button.on { color: #FFD15C; }
+  .apar .cad { position: absolute; top: 8px; left: 8px; background: rgba(11, 19, 39, .8); border-radius: 9px; padding: 5px; display: flex; }
+  .apar .cad svg { width: 16px; height: 16px; }
+  .vazio { color: var(--fraco); padding: 8px 0; }
+  .linha { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .linha > input { flex: 1; min-width: 150px; }
+  .cfg { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--borda); }
+  .cfg:last-child { border-bottom: 0; }
+  .cfg .t b { display: block; font-weight: 600; }
+  .cfg .t small { color: var(--fraco); }
+  .cfg select, .cfg input:not([type=checkbox]) { max-width: 230px; }
+  .chave { position: relative; width: 46px; height: 26px; flex: 0 0 auto; }
+  .chave input { opacity: 0; width: 0; height: 0; }
+  .chave span { position: absolute; inset: 0; background: #2A3A66; border-radius: 999px; transition: .15s; cursor: pointer; }
+  .chave span::after { content: ""; position: absolute; width: 20px; height: 20px; left: 3px; top: 3px; border-radius: 50%; background: #fff; transition: .15s; }
+  .chave input:checked + span { background: var(--verde); }
+  .chave input:checked + span::after { transform: translateX(20px); }
+  .passos { color: var(--fraco); padding-left: 20px; line-height: 1.7; margin: 0; }
+  .baixar { display: flex; align-items: center; gap: 16px; }
+  .baixar .ico { width: 52px; height: 52px; border-radius: 14px; background: #13305A; display: grid; place-items: center; color: var(--azul); flex: 0 0 auto; }
+  .baixar .ico svg { width: 28px; height: 28px; }
+  .baixar div { flex: 1; }
+  .baixar a.botao { text-decoration: none; background: var(--verde); color: #fff; padding: 10px 16px; border-radius: 12px; font-weight: 600; white-space: nowrap; }
+
+  @media (max-width: 760px) {
+    #inicio { flex-direction: column; }
+    #menu { order: 2; width: auto; flex-direction: row; justify-content: space-around; padding: 6px 6px calc(var(--baixo) + 6px); border-right: 0; border-top: 1px solid #16224A; gap: 0; }
+    #menu .marca, #menu .pe { display: none; }
+    .aba { flex-direction: column; gap: 3px; font-size: 11px; padding: 7px 4px; width: auto; flex: 1; align-items: center; }
+    .aba.ativa { background: none; color: var(--destaque); }
+    #conteudo { padding: calc(var(--topo) + 16px) 16px 24px; }
+    .cabeca .mobile-marca { display: block; width: 30px; height: 30px; border-radius: 8px; }
+    .cabeca .chip { margin-left: auto; }
+    .conectar { flex-direction: column; }
+    .conectar button { padding: 14px; }
+    .grade { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    h1 { font-size: 21px; }
+    .cfg.larga { flex-wrap: wrap; }
+    .cfg select, .cfg input:not([type=checkbox]) { max-width: none; }
+    .baixar { flex-wrap: wrap; }
+    .baixar div { flex-basis: calc(100% - 70px); }
+    .baixar a.botao { width: 100%; text-align: center; }
+  }
+  @media (min-width: 761px) { .cabeca .chip { display: none; } }
+
+  /* ---------- sessão ---------- */
   #sessao { position: fixed; inset: 0; background: #000; display: flex; flex-direction: column; }
-  #barra { display: flex; gap: 6px; padding: calc(env(safe-area-inset-top) + 6px) 8px 6px; background: #101A33; overflow-x: auto; align-items: center; flex: 0 0 auto; }
-  #barra button, #barra select { flex: 0 0 auto; padding: 7px 10px; font-size: 13px; border-radius: 8px; width: auto; }
-  #barra .nome { flex: 1 0 auto; font-weight: 600; font-size: 14px; padding: 0 6px; white-space: nowrap; }
-  #barra button.ligado { background: var(--destaque); color: #0b1a14; }
-  #barra button.gravando { background: var(--vermelho); }
+  #barra { display: flex; align-items: center; gap: 2px; padding: calc(var(--topo) + 5px) 8px 5px; background: #0B1327; border-bottom: 1px solid #1A2850; flex: 0 0 auto; overflow-x: auto; scrollbar-width: none; }
+  #barra::-webkit-scrollbar { display: none; }
+  #barra .quem { display: flex; align-items: center; gap: 9px; padding: 0 10px 0 4px; margin-right: 6px; border-right: 1px solid #1F2E58; flex: 0 0 auto; }
+  #barra .quem b { font-size: 14px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+  #barra .quem small { color: var(--fraco); font-size: 11px; display: block; white-space: nowrap; }
+  .pontinho { width: 9px; height: 9px; border-radius: 50%; background: var(--aviso); flex: 0 0 auto; }
+  .pontinho.ok { background: var(--destaque); }
+  .ferr { display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; color: #C9D4EE; padding: 6px 9px; border-radius: 10px; font-size: 11px; font-weight: 500; flex: 0 0 auto; position: relative; }
+  .ferr:hover { background: #16234A; color: #fff; }
+  .ferr.ligado { background: #123B2C; color: var(--destaque); }
+  .ferr.gravando { color: #FF7A72; }
+  .ferr .bola { position: absolute; top: 2px; right: 4px; min-width: 16px; height: 16px; border-radius: 8px; background: var(--perigo); color: #fff; font-size: 10px; line-height: 16px; padding: 0 4px; }
+  .ferr.sair { color: #FF8A82; }
+  .sep { width: 1px; align-self: stretch; background: #1F2E58; margin: 4px 4px; flex: 0 0 auto; }
+  .espaco { flex: 1 0 8px; }
   #sessao.sem-barra #barra { display: none; }
   #palco { position: relative; flex: 1; min-height: 0; touch-action: none; overflow: hidden; user-select: none; -webkit-user-select: none; }
   #video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; pointer-events: none; }
-  #estado { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(20, 33, 61, .95); padding: 14px 18px; border-radius: 14px; max-width: 85%; text-align: center; line-height: 1.5; }
-  #estado button { margin-top: 10px; }
-  #info { position: absolute; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 6px); font-size: 11px; color: #cfd8ef; background: rgba(0, 0, 0, .45); padding: 3px 8px; border-radius: 8px; pointer-events: none; }
-  #recado { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 34px); transform: translateX(-50%); background: rgba(20, 33, 61, .95); padding: 8px 14px; border-radius: 999px; font-size: 13px; max-width: 90%; text-align: center; pointer-events: none; }
+  #estado { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(15, 24, 48, .97); border: 1px solid var(--borda); padding: 22px 24px; border-radius: 18px; width: min(420px, 90%); text-align: center; line-height: 1.5; z-index: 4; }
+  #estado .giro { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #26386A; border-top-color: var(--destaque); margin: 0 auto 12px; animation: giro 1s linear infinite; }
+  @keyframes giro { to { transform: rotate(360deg); } }
+  #estado .botoes { display: flex; gap: 8px; justify-content: center; margin-top: 14px; flex-wrap: wrap; }
+  #estado form { display: flex; gap: 8px; margin-top: 14px; }
+  #info { position: absolute; right: 8px; bottom: calc(var(--baixo) + 6px); font-size: 11px; color: #cfd8ef; background: rgba(0, 0, 0, .5); padding: 3px 9px; border-radius: 8px; pointer-events: none; }
+  #recado { position: absolute; left: 50%; bottom: calc(var(--baixo) + 34px); transform: translateX(-50%); background: rgba(15, 24, 48, .96); border: 1px solid var(--borda); padding: 9px 16px; border-radius: 999px; font-size: 13px; max-width: 90%; text-align: center; pointer-events: none; z-index: 6; }
   #cursor { position: absolute; width: 18px; height: 18px; margin: -2px 0 0 -2px; pointer-events: none; }
-  #mostrarBarra { position: absolute; top: calc(env(safe-area-inset-top) + 6px); right: 8px; padding: 6px 10px; font-size: 12px; background: rgba(16, 26, 51, .8); }
-  .pop { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: min(560px, 94%); background: #16223F; border: 1px solid var(--borda); border-radius: 14px; padding: 12px; z-index: 5; }
-  .pop .linha { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .pop .linha button { padding: 8px 11px; font-size: 13px; }
-  .pop textarea { min-height: 80px; }
-  .pop p { margin: 6px 0 0; color: var(--fraco); font-size: 13px; }
+  #mostrarBarra { position: absolute; top: calc(var(--topo) + 6px); left: 50%; transform: translateX(-50%); padding: 5px 14px; font-size: 12px; background: rgba(11, 19, 39, .85); border: 1px solid var(--borda); z-index: 3; }
+  .pop { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: min(560px, 94%); background: #121D3D; border: 1px solid var(--borda); border-radius: 16px; padding: 14px; z-index: 5; box-shadow: 0 16px 40px rgba(0, 0, 0, .5); max-height: calc(100% - 16px); overflow-y: auto; }
+  .pop h3 { margin: 0 0 10px; font-size: 14px; color: var(--fraco); font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  .pop h3 button { padding: 4px 10px; font-size: 12px; }
+  .pop .grupo { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .pop .grupo button { padding: 8px 11px; font-size: 13px; font-weight: 500; }
+  .pop .grupo button.on { background: #123B2C; color: var(--destaque); }
+  .pop textarea { min-height: 84px; }
+  .pop p { margin: 4px 0 0; color: var(--fraco); font-size: 13px; }
+  .pop .titulo { color: var(--fraco); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; margin: 6px 0 6px; }
+  #chat { position: absolute; top: 0; right: 0; bottom: 0; width: min(340px, 100%); background: #101A36; border-left: 1px solid var(--borda); display: flex; flex-direction: column; z-index: 6; }
+  #chat header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--borda); font-weight: 600; }
+  #chat header button { margin-left: auto; }
+  #msgs { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; user-select: text; -webkit-user-select: text; }
+  .msg { max-width: 84%; padding: 8px 11px; border-radius: 12px; background: var(--cartao2); word-wrap: break-word; }
+  .msg.eu { align-self: flex-end; background: var(--verde); }
+  .msg small { display: block; font-size: 11px; opacity: .7; }
+  #chat form { display: flex; gap: 8px; padding: 10px 10px calc(var(--baixo) + 10px); border-top: 1px solid var(--borda); }
+  #chat form button { padding: 0 14px; }
   .oculto { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; }
+  #soVer { position: absolute; top: 8px; left: 8px; z-index: 3; }
 </style>
 </head>
 <body>
-<main id="inicio">
-  <h1>Casa Conectada Acesso</h1>
-  <p class="sub">Veja e controle outro aparelho pelo ID dele, de qualquer lugar.</p>
-  <div class="painel">
-    <label for="campoId">ID do aparelho</label>
-    <input id="campoId" inputmode="numeric" placeholder="123 456 789" maxlength="11" autocomplete="off">
-    <label for="campoSenha">Senha (se tiver)</label>
-    <input id="campoSenha" type="password" placeholder="Sem senha, o dono aceita na tela dele" autocomplete="off">
-    <label for="campoNome">Seu nome (o outro lado vê)</label>
-    <input id="campoNome" maxlength="30" placeholder="Ex: João Vitor" autocomplete="off">
-    <label class="opcao"><input type="checkbox" id="lembrar" checked> Lembrar deste aparelho (e da senha, guardada embaralhada)</label>
-    <button id="btnConectar">Conectar</button>
-    <p class="aviso" id="avisoInicio"></p>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-casa" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-estrela" viewBox="0 0 24 24"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></symbol>
+  <symbol id="i-ajustes" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+  <symbol id="i-tela" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-raio" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></symbol>
+  <symbol id="i-teclado" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol>
+  <symbol id="i-mao" viewBox="0 0 24 24"><path d="M9 11V5a2 2 0 0 1 4 0v5M13 10V4a2 2 0 0 1 4 0v7M17 8a2 2 0 0 1 4 0v6a8 8 0 0 1-8 8h-1a8 8 0 0 1-6.3-3L3 15.5a2 2 0 0 1 3-2.6L9 15V9a2 2 0 0 0-4 0"/></symbol>
+  <symbol id="i-olho" viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-area" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></symbol>
+  <symbol id="i-arquivo" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3-3 3 3"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-foto" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
+  <symbol id="i-gravar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></symbol>
+  <symbol id="i-sair" viewBox="0 0 24 24"><path d="M18.4 6.6a9 9 0 1 1-12.8 0M12 2v10"/></symbol>
+  <symbol id="i-cheia" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-cadeado" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-lixo" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></symbol>
+  <symbol id="i-baixar" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+</svg>
+
+<div id="inicio">
+  <nav id="menu">
+    <div class="marca"><img src="icone-192.png" alt=""><div><b>Casa Conectada</b><small>Acesso remoto</small></div></div>
+    <button class="aba ativa" data-aba="sInicio"><svg class="i"><use href="#i-casa"/></svg>Início</button>
+    <button class="aba" data-aba="sFavoritos"><svg class="i"><use href="#i-estrela"/></svg>Favoritos</button>
+    <button class="aba" data-aba="sAjustes"><svg class="i"><use href="#i-ajustes"/></svg>Ajustes</button>
+    <div class="pe"><span class="chip ruim" id="chipSinal">conectando...</span></div>
+  </nav>
+  <div id="conteudo">
+    <section class="secao ativa" id="sInicio">
+      <div class="cabeca"><img class="mobile-marca" src="icone-192.png" alt=""><h1>Acessar um aparelho</h1><span class="chip ruim" id="chipSinal2">conectando...</span></div>
+      <p class="sub">Digite o ID de 9 números que aparece no outro aparelho.</p>
+      <div class="cartao">
+        <div class="conectar">
+          <input id="campoId" inputmode="numeric" placeholder="123 456 789" maxlength="11" autocomplete="off" aria-label="ID do aparelho">
+          <button id="btnConectar">Conectar</button>
+        </div>
+        <button class="link" id="mostrarSenha">Tenho a senha desse aparelho</button>
+        <div id="caixaSenha" class="escondido">
+          <label class="rot" for="campoSenha">Senha (com ela você entra sem precisar aceitarem lá)</label>
+          <input id="campoSenha" type="password" autocomplete="off">
+        </div>
+        <p class="aviso" id="avisoInicio"></p>
+      </div>
+      <h2 id="tituloRecentes">Recentes</h2>
+      <div class="grade" id="recentes"></div>
+      <div class="cartao" style="margin-top:22px">
+        <h2>Deixar um computador ser acessado</h2>
+        <div class="baixar">
+          <span class="ico"><svg class="i"><use href="#i-tela"/></svg></span>
+          <div><b>Casa Conectada Acesso para Windows</b><br><small style="color:var(--fraco)">Abra no computador: ele mostra o ID. Pode criar uma senha pra entrar sem ninguém aceitar.</small></div>
+          <a class="botao" href="https://github.com/joaovitor6002/casa-conectada/releases/latest/download/CasaConectadaAcesso.exe">Baixar</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="secao" id="sFavoritos">
+      <div class="cabeca"><img class="mobile-marca" src="icone-192.png" alt=""><h1>Favoritos</h1></div>
+      <p class="sub">Os aparelhos que você acessa sempre, com um nome fácil.</p>
+      <div class="cartao">
+        <div class="linha">
+          <input id="favNome" placeholder="Nome (ex: PC do quarto)" maxlength="40">
+          <input id="favId" inputmode="numeric" placeholder="ID" maxlength="11" style="max-width:170px;font-family:ui-monospace,Consolas,monospace">
+          <button id="favAdd">Adicionar</button>
+        </div>
+      </div>
+      <div class="grade" id="favoritos"></div>
+    </section>
+
+    <section class="secao" id="sAjustes">
+      <div class="cabeca"><img class="mobile-marca" src="icone-192.png" alt=""><h1>Ajustes</h1></div>
+      <p class="sub">Ficam guardados só neste aparelho.</p>
+      <div class="cartao">
+        <h2>Geral</h2>
+        <div class="cfg larga"><div class="t"><b>Seu nome</b><small>Aparece pra quem está no outro aparelho.</small></div><input id="ajNome" maxlength="30" placeholder="Ex: João Vitor"></div>
+        <div class="cfg larga"><div class="t"><b>Qualidade da imagem</b><small>Dá pra trocar durante o acesso.</small></div>
+          <select id="ajQualidade"><option value="fluida">Fluida (internet fraca)</option><option value="rapida">Rápida</option><option value="normal">Normal</option><option value="alta">Alta (mais nítida)</option></select></div>
+        <div class="cfg larga"><div class="t"><b>Toque na tela (celular)</b><small>Touchpad: o dedo move uma setinha. Direto: clica onde tocar.</small></div>
+          <select id="ajModo"><option value="touchpad">Touchpad</option><option value="direto">Toque direto</option></select></div>
+        <div class="cfg"><div class="t"><b>Mostrar velocidade da conexão</b><small>Quadros por segundo, atraso e o caminho usado.</small></div><label class="chave"><input type="checkbox" id="ajInfo"><span></span></label></div>
+      </div>
+      <div class="cartao">
+        <h2>Segurança</h2>
+        <div class="cfg"><div class="t"><b>Lembrar as senhas</b><small>Guardadas embaralhadas (não dá pra ler a senha de volta).</small></div><label class="chave"><input type="checkbox" id="ajLembrar"><span></span></label></div>
+        <div class="cfg"><div class="t"><b>Esquecer as senhas salvas</b><small id="qtdSenhas"></small></div><button class="sec peq" id="ajEsquecer">Esquecer</button></div>
+        <div class="cfg"><div class="t"><b>Apagar os recentes</b><small>Tira a lista e as fotinhas das telas.</small></div><button class="sec peq" id="ajLimpar">Apagar</button></div>
+      </div>
+      <div class="cartao" id="cartaoInstalar">
+        <h2>Instalar este app</h2>
+        <ol class="passos" id="passosInstalar"></ol>
+      </div>
+      <div class="cartao">
+        <h2>Sobre</h2>
+        <p style="margin:0 0 8px">Casa Conectada Acesso: ver e controlar aparelhos de longe, de graça. A imagem e os comandos vão direto de um aparelho pro outro, criptografados.</p>
+        <p style="margin:0;color:var(--fraco);font-size:13px">Feito por João Vitor (@joaovitor6002), com a ajuda do Claude (Anthropic). <a href="https://github.com/joaovitor6002/casa-conectada">Código aberto</a>.</p>
+      </div>
+    </section>
   </div>
-  <div class="painel" id="painelRecentes">
-    <h2>Recentes</h2>
-    <div id="recentes"></div>
-  </div>
-  <div class="painel">
-    <h2>Deixar um computador ser acessado</h2>
-    <ol class="passos">
-      <li>No computador, baixe o <a href="https://github.com/joaovitor6002/casa-conectada/releases/latest/download/CasaConectadaAcesso.exe">Casa Conectada Acesso para Windows</a> e abra.</li>
-      <li>Ele mostra o ID de 9 números. Digite aqui pra conectar.</li>
-      <li>Se quiser entrar sem ninguém aceitar lá, crie uma senha no programa.</li>
-    </ol>
-  </div>
-  <div class="painel" id="painelInstalar">
-    <h2>Instalar este app</h2>
-    <ol class="passos" id="passosInstalar"></ol>
-  </div>
-  <p class="rodape">Ponto de encontro: <span id="estadoSinal">conectando...</span> · <a style="color:inherit" href="https://github.com/joaovitor6002/casa-conectada">código aberto</a></p>
-</main>
+</div>
 
 <div id="sessao" class="escondido">
   <div id="barra">
-    <span class="nome" id="nomeSessao">Conectando</span>
-    <button class="cinza" id="bTeclado" title="Abrir o teclado">Teclado</button>
-    <button class="cinza" id="bModo" title="Dedo direto na tela ou como touchpad de notebook">Touchpad</button>
-    <button class="cinza" id="bTeclas">Teclas</button>
-    <button class="cinza" id="bArea">Copiar/colar</button>
-    <button class="cinza" id="bArquivo">Arquivo</button>
-    <button class="cinza escondido" id="bMonitor">Tela</button>
-    <select id="qualidade" title="Qualidade">
-      <option value="fluida">Fluida</option><option value="rapida">Rápida</option><option value="normal" selected>Normal</option><option value="alta">Alta</option>
-    </select>
-    <button class="cinza" id="bFoto">Foto</button>
-    <button class="cinza" id="bGravar">Gravar</button>
-    <button class="cinza" id="bCheia">Tela cheia</button>
-    <button class="cinza" id="bEsconder" title="Esconder esta barra">Esconder</button>
-    <button id="bSair" style="background:var(--vermelho)">Sair</button>
+    <div class="quem"><span class="pontinho" id="pontinho"></span><div><b id="nomeSessao">Conectando</b><small id="subSessao"></small></div></div>
+    <button class="ferr" id="bAcoes"><svg class="i"><use href="#i-raio"/></svg>Ações</button>
+    <button class="ferr" id="bTeclado"><svg class="i"><use href="#i-teclado"/></svg>Teclado</button>
+    <button class="ferr" id="bModo"><svg class="i"><use href="#i-mao"/></svg>Touchpad</button>
+    <button class="ferr" id="bExibir"><svg class="i"><use href="#i-olho"/></svg>Exibição</button>
+    <span class="sep"></span>
+    <button class="ferr" id="bArea"><svg class="i"><use href="#i-area"/></svg>Copiar/colar</button>
+    <button class="ferr" id="bArquivo"><svg class="i"><use href="#i-arquivo"/></svg>Arquivos</button>
+    <button class="ferr" id="bChat"><svg class="i"><use href="#i-chat"/></svg>Chat<span class="bola escondido" id="bolaChat"></span></button>
+    <button class="ferr" id="bFoto"><svg class="i"><use href="#i-foto"/></svg>Foto</button>
+    <button class="ferr" id="bGravar"><svg class="i"><use href="#i-gravar"/></svg>Gravar</button>
+    <span class="espaco"></span>
+    <button class="ferr" id="bCheia"><svg class="i"><use href="#i-cheia"/></svg>Tela cheia</button>
+    <button class="ferr sair" id="bSair"><svg class="i"><use href="#i-sair"/></svg>Encerrar</button>
   </div>
   <div id="palco">
     <video id="video" autoplay playsinline muted></video>
     <svg id="cursor" class="escondido" viewBox="0 0 18 18"><path d="M2 2 L2 15 L6 11 L9 17 L11 16 L8 10 L14 10 Z" fill="#fff" stroke="#000" stroke-width="1.2"/></svg>
+    <span class="chip ruim escondido" id="soVer">Só olhando: o dono não liberou controlar</span>
     <div id="estado"></div>
     <div id="recado" class="escondido"></div>
     <div id="info"></div>
-    <button id="mostrarBarra" class="escondido">Barra</button>
+    <button id="mostrarBarra" class="escondido">Mostrar barra</button>
+
+    <div class="pop escondido" id="popAcoes">
+      <h3>Ações no computador <button class="sec" data-fechar>Fechar</button></h3>
+      <div class="grupo">
+        <button class="sec" data-atalho="ctrl_shift_esc">Gerenciador de tarefas</button>
+        <button class="sec" data-atalho="win_d">Mostrar a área de trabalho</button>
+        <button class="sec" data-atalho="win_e">Abrir o Explorador</button>
+        <button class="sec" data-atalho="win_r">Executar...</button>
+        <button class="sec" data-atalho="win_tab">Ver janelas</button>
+        <button class="sec" data-atalho="alt_tab">Trocar de janela</button>
+        <button class="sec" data-atalho="alt_f4">Fechar a janela</button>
+        <button class="sec" data-atalho="print">Print da tela</button>
+        <button class="sec" data-atalho="bloquear" id="aBloquear">Bloquear o computador</button>
+      </div>
+      <p>O Windows não deixa mandar Ctrl+Alt+Del de longe: use o Gerenciador de tarefas.</p>
+    </div>
+
+    <div class="pop escondido" id="popTeclado">
+      <h3>Teclado <button class="sec" data-fechar>Fechar</button></h3>
+      <div class="grupo" id="grupoAbrirTeclado"><button id="abrirTeclado">Abrir o teclado do celular</button></div>
+      <div class="titulo">Teclas</div>
+      <div class="grupo">
+        <button class="sec" data-tecla="Escape">Esc</button><button class="sec" data-tecla="Tab">Tab</button>
+        <button class="sec" data-tecla="Enter">Enter</button><button class="sec" data-tecla="Backspace">Apagar</button>
+        <button class="sec" data-tecla="Delete">Delete</button><button class="sec" data-atalho="win">Win</button>
+        <button class="sec" data-tecla="Home">Home</button><button class="sec" data-tecla="End">End</button>
+        <button class="sec" data-tecla="ArrowLeft">←</button><button class="sec" data-tecla="ArrowUp">↑</button>
+        <button class="sec" data-tecla="ArrowDown">↓</button><button class="sec" data-tecla="ArrowRight">→</button>
+        <button class="sec" data-tecla="F5">F5</button>
+      </div>
+      <div class="titulo">Atalhos</div>
+      <div class="grupo">
+        <button class="sec" data-atalho="ctrl_a">Ctrl+A</button><button class="sec" data-atalho="ctrl_c">Ctrl+C</button>
+        <button class="sec" data-atalho="ctrl_v">Ctrl+V</button><button class="sec" data-atalho="ctrl_x">Ctrl+X</button>
+        <button class="sec" data-atalho="ctrl_z">Ctrl+Z</button><button class="sec" data-atalho="ctrl_s">Ctrl+S</button>
+      </div>
+    </div>
+
+    <div class="pop escondido" id="popExibir">
+      <h3>Exibição <button class="sec" data-fechar>Fechar</button></h3>
+      <div class="titulo">Qualidade</div>
+      <div class="grupo" id="grupoQualidade">
+        <button class="sec" data-q="fluida">Fluida</button><button class="sec" data-q="rapida">Rápida</button>
+        <button class="sec" data-q="normal">Normal</button><button class="sec" data-q="alta">Alta</button>
+      </div>
+      <div id="blocoMonitores" class="escondido"><div class="titulo">Monitor</div><div class="grupo" id="listaMonitores"></div></div>
+      <div class="titulo">Mais</div>
+      <div class="grupo">
+        <button class="sec" id="eInfo">Mostrar velocidade</button>
+        <button class="sec" id="eEsconder">Esconder a barra</button>
+      </div>
+    </div>
+
     <div class="pop escondido" id="popArea">
+      <h3>Copiar e colar <button class="sec" data-fechar>Fechar</button></h3>
       <textarea id="textoArea" placeholder="Escreva aqui pra mandar, ou pegue o que está copiado lá"></textarea>
-      <div class="linha">
+      <div class="grupo" style="margin-top:8px">
         <button id="aColar">Colar lá</button>
-        <button class="cinza" id="aMandar">Copiar lá</button>
-        <button class="cinza" id="aPegar">Pegar de lá</button>
-        <button class="cinza" id="aAqui">Copiar aqui</button>
-        <button class="cinza" id="aFechar">Fechar</button>
+        <button class="sec" id="aMandar">Só copiar lá</button>
+        <button class="sec" id="aPegar">Pegar o que está copiado lá</button>
+        <button class="sec" id="aAqui">Copiar aqui</button>
       </div>
       <p id="avisoArea"></p>
     </div>
-    <div class="pop escondido" id="popTeclas">
-      <div class="linha">
-        <button class="cinza" data-atalho="win">Iniciar (Win)</button>
-        <button class="cinza" data-atalho="alt_tab">Alt+Tab</button>
-        <button class="cinza" data-atalho="win_tab">Janelas</button>
-        <button class="cinza" data-atalho="win_d">Área de trabalho</button>
-        <button class="cinza" data-atalho="ctrl_shift_esc">Gerenciador de tarefas</button>
-        <button class="cinza" data-atalho="alt_f4">Fechar (Alt+F4)</button>
-        <button class="cinza" data-atalho="win_e">Explorador</button>
-        <button class="cinza" data-atalho="win_r">Executar</button>
-        <button class="cinza" data-atalho="print">Print</button>
-        <button class="cinza" data-tecla="Escape">Esc</button>
-        <button class="cinza" data-tecla="Tab">Tab</button>
-        <button class="cinza" data-tecla="Delete">Delete</button>
-        <button class="cinza" data-atalho="ctrl_a">Ctrl+A</button>
-        <button class="cinza" data-atalho="ctrl_c">Ctrl+C</button>
-        <button class="cinza" data-atalho="ctrl_v">Ctrl+V</button>
-        <button class="cinza" data-atalho="ctrl_z">Ctrl+Z</button>
-        <button class="cinza" data-tecla="ArrowLeft">←</button>
-        <button class="cinza" data-tecla="ArrowUp">↑</button>
-        <button class="cinza" data-tecla="ArrowDown">↓</button>
-        <button class="cinza" data-tecla="ArrowRight">→</button>
-        <button class="cinza" data-atalho="bloquear">Bloquear o PC</button>
-        <button class="cinza" id="tFechar">Fechar</button>
-      </div>
-      <p>Ctrl+Alt+Del o Windows não deixa mandar: use o Gerenciador de tarefas.</p>
+
+    <div id="chat" class="escondido">
+      <header><svg class="i"><use href="#i-chat"/></svg><span id="chatTitulo">Chat</span><button class="sec peq" id="fecharChat">Fechar</button></header>
+      <div id="msgs"></div>
+      <form id="formChat"><input id="txtChat" placeholder="Mensagem" autocomplete="off"><button>Enviar</button></form>
     </div>
-    <div class="pop escondido" id="popMonitor"><div class="linha" id="listaMonitores"></div></div>
   </div>
   <input id="teclado" class="oculto" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Teclado">
   <input type="file" id="arquivo" multiple class="escondido">
@@ -176,12 +382,43 @@ const PARAMS = new URLSearchParams(location.search);
 const SINAL = (PARAMS.get("sinal") || "wss://0.peerjs.com").replace(/\/$/, "");
 const ICE = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }];
 const PREFIXO = "cc-";
+const TOQUE = matchMedia("(pointer: coarse)").matches;
 function aleatorio(n) { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, function (b) { return b.toString(16).padStart(2, "0"); }).join(""); }
 function idBonito(id) { return id.slice(0, 3) + " " + id.slice(3, 6) + " " + id.slice(6); }
 function hex(buf) { return Array.from(new Uint8Array(buf), function (b) { return b.toString(16).padStart(2, "0"); }).join(""); }
 function deHex(h) { const a = new Uint8Array(h.length / 2); for (let i = 0; i < a.length; i++) a[i] = parseInt(h.substr(i * 2, 2), 16); return a; }
 function ler(k, padrao) { try { const v = localStorage.getItem(k); return v === null ? padrao : JSON.parse(v); } catch (e) { return padrao; } }
-function gravar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* */ } }
+function gravar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* cheio ou bloqueado */ } }
+function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
+function icone(nome) { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("class", "i"); const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + nome); s.appendChild(u); return s; }
+function formatarId(campo) {
+  campo.addEventListener("input", function () {
+    const d = campo.value.replace(/\D/g, "").slice(0, 9);
+    campo.value = d.length > 6 ? idBonito(d) : (d.length > 3 ? d.slice(0, 3) + " " + d.slice(3) : d);
+  });
+}
+function haQuanto(t) {
+  const s = (Date.now() - t) / 1000;
+  if (s < 90) return "agora";
+  if (s < 3600) return "há " + Math.round(s / 60) + " min";
+  if (s < 86400) return "há " + Math.round(s / 3600) + " h";
+  if (s < 172800) return "ontem";
+  return "há " + Math.round(s / 86400) + " dias";
+}
+
+// ---------- ajustes ----------
+const AJ = Object.assign({ nome: "", qualidade: "normal", modo: TOQUE ? "touchpad" : "direto", info: true, lembrar: true }, ler("cc_ajustes", {}));
+(function migrar() {  // versões antigas guardavam nome, modo e senhas em outros lugares
+  if (!AJ.nome && ler("cc_nome", "")) AJ.nome = ler("cc_nome", "");
+  if (ler("cc_modo", "")) AJ.modo = ler("cc_modo", "");
+  const chaves = ler("cc_chaves", {});
+  let mudou = false;
+  ler("cc_recentes", []).forEach(function (r) { if (r.chave && !chaves[r.id]) { chaves[r.id] = r.chave; mudou = true; } delete r.chave; });
+  if (mudou) { gravar("cc_chaves", chaves); gravar("cc_recentes", ler("cc_recentes", []).map(function (r) { delete r.chave; return r; })); }
+})();
+if (PARAMS.get("nome") && !AJ.nome) AJ.nome = PARAMS.get("nome").slice(0, 30);
+function salvarAjustes() { gravar("cc_ajustes", AJ); }
+salvarAjustes();
 
 // ---------- senha: a mesma conta do programa do computador (a senha nunca vai pela internet) ----------
 async function derivarChave(senha, id) {
@@ -193,32 +430,35 @@ async function provar(chaveHex, nonce) {
   const k = await crypto.subtle.importKey("raw", deHex(chaveHex), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return hex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(nonce)));
 }
+function chaveSalva(id) { return ler("cc_chaves", {})[id] || ""; }
+function guardarChave(id, chave) { const c = ler("cc_chaves", {}); if (chave && AJ.lembrar) c[id] = chave; else delete c[id]; gravar("cc_chaves", c); }
 
 // ---------- ponto de encontro (PeerJS) ----------
 const sinal = { ws: null, pronto: false, meuId: PREFIXO + "v-" + aleatorio(8), batida: null, esperas: [] };
+function mostrarSinal(texto, ok) { [$("chipSinal"), $("chipSinal2")].forEach(function (c) { c.textContent = texto; c.classList.toggle("ruim", !ok); }); }
 function ligarSinal() {
   const url = SINAL + "/peerjs?key=peerjs&id=" + sinal.meuId + "&token=" + aleatorio(6) + "&version=1.5.4";
   let ws;
-  try { ws = new WebSocket(url); } catch (e) { $("estadoSinal").textContent = "sem conexão"; setTimeout(ligarSinal, 3000); return; }
+  try { ws = new WebSocket(url); } catch (e) { mostrarSinal("sem conexão", false); setTimeout(ligarSinal, 3000); return; }
   sinal.ws = ws;
   ws.onmessage = function (e) {
     let m; try { m = JSON.parse(e.data); } catch (x) { return; }
     if (m.type === "OPEN") {
       sinal.pronto = true;
-      $("estadoSinal").textContent = "ok";
+      mostrarSinal("Pronto", true);
       sinal.esperas.splice(0).forEach(function (f) { f(); });
     } else if (m.type === "ID-TAKEN") {
       sinal.meuId = PREFIXO + "v-" + aleatorio(8);
     } else if (m.type === "ANSWER") {
       chegouResposta(m.src, m.payload || {});
     } else if (m.type === "EXPIRE") {
-      if (S.pc && m.src === PREFIXO + S.alvo && !S.respondeu) estadoSessao("O aparelho " + idBonito(S.alvo) + " está desligado, sem internet ou com o programa fechado.", true);
+      if (S.pc && m.src === PREFIXO + S.alvo && !S.respondeu) estadoSessao({ texto: "O aparelho " + idBonito(S.alvo) + " está desligado, sem internet ou com o programa fechado.", botoes: true });
     }
   };
   ws.onclose = function () {
     sinal.pronto = false;
     clearInterval(sinal.batida);
-    $("estadoSinal").textContent = "reconectando...";
+    mostrarSinal("reconectando...", false);
     setTimeout(ligarSinal, 2500);
   };
   clearInterval(sinal.batida);
@@ -237,48 +477,101 @@ function enviarSinal(tipo, destino, payload) {
   return true;
 }
 
-// ---------- recentes ----------
+// ---------- recentes e favoritos ----------
 function recentes() { return ler("cc_recentes", []); }
-function lembrarRecente(r) {
-  const lista = recentes().filter(function (x) { return x.id !== r.id; });
-  lista.unshift(r);
-  gravar("cc_recentes", lista.slice(0, 10));
-  desenharRecentes();
+function favoritos() { return ler("cc_favoritos", []); }
+function fotos() { return ler("cc_fotos", {}); }
+function nomeDe(id) { const f = favoritos().find(function (x) { return x.id === id; }); if (f) return f.nome; const r = recentes().find(function (x) { return x.id === id; }); return r ? r.nome : ""; }
+function lembrarRecente(id, nome) {
+  const lista = recentes().filter(function (x) { return x.id !== id; });
+  lista.unshift({ id: id, nome: nome, quando: Date.now() });
+  gravar("cc_recentes", lista.slice(0, 12));
+  desenharListas();
 }
-function desenharRecentes() {
-  const caixa = $("recentes"), lista = recentes();
-  caixa.innerHTML = "";
-  $("painelRecentes").classList.toggle("escondido", !lista.length);
-  lista.forEach(function (r) {
-    const l = document.createElement("div"); l.className = "recente";
-    const t = document.createElement("div");
-    const n = document.createElement("strong"); n.textContent = r.nome || "Aparelho";
-    const s = document.createElement("small"); s.textContent = idBonito(r.id) + (r.chave ? " · com senha" : "");
-    t.appendChild(n); t.appendChild(s); l.appendChild(t);
-    const b = document.createElement("button"); b.textContent = "Conectar";
-    b.addEventListener("click", function () { $("campoId").value = idBonito(r.id); conectar(r.id, "", true); });
-    const x = document.createElement("button"); x.className = "cinza"; x.textContent = "Tirar";
-    x.addEventListener("click", function () { gravar("cc_recentes", recentes().filter(function (y) { return y.id !== r.id; })); desenharRecentes(); });
-    l.appendChild(b); l.appendChild(x);
-    caixa.appendChild(l);
+function alternarFavorito(id, nome) {
+  let lista = favoritos();
+  if (lista.some(function (x) { return x.id === id; })) lista = lista.filter(function (x) { return x.id !== id; });
+  else lista.unshift({ id: id, nome: nome || idBonito(id) });
+  gravar("cc_favoritos", lista); desenharListas();
+}
+function guardarFoto(id) {
+  const v = $("video");
+  if (!v.videoWidth) return;
+  try {
+    const c = document.createElement("canvas"), w = 320, h = Math.round(320 * v.videoHeight / v.videoWidth);
+    c.width = w; c.height = h; c.getContext("2d").drawImage(v, 0, 0, w, h);
+    const f = fotos(); f[id] = c.toDataURL("image/jpeg", 0.6);
+    const ids = recentes().map(function (r) { return r.id; }).concat(favoritos().map(function (r) { return r.id; }));
+    Object.keys(f).forEach(function (k) { if (ids.indexOf(k) < 0 && k !== id) delete f[k]; });
+    gravar("cc_fotos", f);
+  } catch (e) { /* */ }
+}
+function cartaoAparelho(a, tipo) {
+  const c = el("div", "apar"), ft = fotos()[a.id];
+  const foto = el("div", "foto");
+  if (ft) foto.style.backgroundImage = "url(" + ft + ")"; else foto.appendChild(icone("tela"));
+  c.appendChild(foto);
+  if (chaveSalva(a.id)) { const cad = el("span", "cad"); cad.title = "Senha salva"; cad.appendChild(icone("cadeado")); c.appendChild(cad); }
+  const t = el("div", "txt");
+  if (a.quando) t.appendChild(el("small", "quando", haQuanto(a.quando)));
+  t.appendChild(el("b", "", a.nome || idBonito(a.id)));
+  t.appendChild(el("small", "", idBonito(a.id)));
+  c.appendChild(t);
+  const acoes = el("div", "acoes");
+  const fav = el("button"); fav.title = "Favorito"; fav.appendChild(icone("estrela"));
+  if (favoritos().some(function (x) { return x.id === a.id; })) fav.classList.add("on");
+  fav.addEventListener("click", function (e) { e.stopPropagation(); alternarFavorito(a.id, a.nome); });
+  const tirar = el("button"); tirar.title = "Tirar da lista"; tirar.appendChild(icone("lixo"));
+  tirar.addEventListener("click", function (e) {
+    e.stopPropagation();
+    if (tipo === "fav") gravar("cc_favoritos", favoritos().filter(function (x) { return x.id !== a.id; }));
+    else gravar("cc_recentes", recentes().filter(function (x) { return x.id !== a.id; }));
+    desenharListas();
   });
+  acoes.appendChild(fav); acoes.appendChild(tirar); c.appendChild(acoes);
+  c.addEventListener("click", function () { conectar(a.id, ""); });
+  return c;
+}
+function desenharListas() {
+  const r = $("recentes"), f = $("favoritos"), lr = recentes(), lf = favoritos();
+  r.innerHTML = ""; f.innerHTML = "";
+  $("tituloRecentes").classList.toggle("escondido", !lr.length);
+  lr.forEach(function (a) { r.appendChild(cartaoAparelho(a, "rec")); });
+  if (!lf.length) f.appendChild(el("p", "vazio", "Nenhum favorito ainda. Toque na estrela de um aparelho recente, ou adicione acima."));
+  lf.forEach(function (a) { f.appendChild(cartaoAparelho(a, "fav")); });
+  const n = Object.keys(ler("cc_chaves", {})).length;
+  $("qtdSenhas").textContent = n ? n + " aparelho(s) com senha salva." : "Nenhuma senha salva.";
 }
 
 // ---------- sessão ----------
-const S = { pc: null, dc: null, alvo: "", sid: "", liberado: false, chave: "", lembrar: true, respondeu: false, nomeHost: "", nonce: "",
-            monitores: [], modo: ler("cc_modo", "") || (matchMedia("(pointer: coarse)").matches ? "touchpad" : "direto"), relogios: [], tentouSenha: false };
-function estadoSessao(texto, comBotao) {
+const S = { pc: null, dc: null, alvo: "", sid: "", liberado: false, chave: "", respondeu: false, nomeHost: "", nonce: "", pedeSenha: false,
+            monitores: [], monitor: 0, modo: AJ.modo, relogios: [], perm: {}, chat: [], novas: 0 };
+function permite(k) { return S.perm[k] !== false; }
+function estadoSessao(o) {
   const e = $("estado");
   e.innerHTML = "";
-  if (!texto) { e.classList.add("escondido"); return; }
+  if (!o) { e.classList.add("escondido"); return; }
   e.classList.remove("escondido");
-  e.appendChild(document.createTextNode(texto));
-  if (comBotao) {
-    const b = document.createElement("div");
-    const v = document.createElement("button"); v.textContent = "Voltar"; v.addEventListener("click", sair);
-    const t = document.createElement("button"); t.className = "cinza"; t.textContent = "Tentar de novo"; t.style.marginLeft = "8px";
-    t.addEventListener("click", function () { conectar(S.alvo, "", S.lembrar); });
-    b.appendChild(v); b.appendChild(t); e.appendChild(b);
+  if (o.girando) e.appendChild(el("div", "giro"));
+  e.appendChild(el("div", "", o.texto));
+  if (o.senha) {
+    const f = el("form"), c = el("input"); c.type = "password"; c.placeholder = o.senha; c.autocomplete = "off";
+    const b = el("button", "", "Entrar"); f.appendChild(c); f.appendChild(b);
+    f.addEventListener("submit", async function (ev) {
+      ev.preventDefault();
+      if (!c.value) return;
+      S.chave = await derivarChave(c.value, S.alvo);
+      estadoSessao({ texto: "Conferindo a senha...", girando: true });
+      mandar({ t: "entrar", prova: await provar(S.chave, S.nonce) });
+    });
+    e.appendChild(f);
+    if (!TOQUE) setTimeout(function () { c.focus(); }, 50);
+  }
+  if (o.botoes) {
+    const b = el("div", "botoes");
+    const t = el("button", "", "Tentar de novo"); t.addEventListener("click", function () { conectar(S.alvo, ""); });
+    const v = el("button", "sec", "Voltar"); v.addEventListener("click", sair);
+    b.appendChild(t); b.appendChild(v); e.appendChild(b);
   }
 }
 function recado(texto) {
@@ -287,23 +580,25 @@ function recado(texto) {
   clearTimeout(recado.t); recado.t = setTimeout(function () { r.classList.add("escondido"); }, 4000);
 }
 function mandar(obj) { if (S.dc && S.dc.readyState === "open") S.dc.send(JSON.stringify(obj)); }
-function eventos(lista) { if (S.liberado) mandar({ t: "eventos", eventos: lista }); }
+function eventos(lista) { if (S.liberado && permite("controle")) mandar({ t: "eventos", eventos: lista }); }
+function mostrarStatus(texto, ok) { $("subSessao").textContent = texto; $("pontinho").classList.toggle("ok", !!ok); }
 
-async function conectar(id, senha, lembrar) {
+async function conectar(id, senha) {
   id = String(id).replace(/\D/g, "");
   if (id.length !== 9) { $("avisoInicio").textContent = "O ID tem 9 números."; return; }
   encerrarSessao(true);
-  S.alvo = id; S.sid = aleatorio(8); S.liberado = false; S.respondeu = false; S.lembrar = lembrar; S.tentouSenha = false;
-  const salvo = recentes().find(function (r) { return r.id === id; });
-  S.chave = senha ? await derivarChave(senha, id) : ((salvo && salvo.chave) || "");
-  S.nomeHost = (salvo && salvo.nome) || idBonito(id);
+  Object.assign(S, { alvo: id, sid: aleatorio(8), liberado: false, respondeu: false, perm: {}, chat: [], novas: 0, monitor: 0, pedeSenha: false });
+  S.chave = senha ? await derivarChave(senha, id) : chaveSalva(id);
+  S.nomeHost = nomeDe(id) || idBonito(id);
   $("inicio").classList.add("escondido");
   $("sessao").classList.remove("escondido");
   $("nomeSessao").textContent = S.nomeHost;
-  $("info").textContent = "";
-  estadoSessao("Procurando o aparelho " + idBonito(id) + "...");
-  history.pushState({ sessao: true }, "", "#sessao");
-  try { await esperarSinal(8000); } catch (e) { estadoSessao(e.message, true); return; }
+  mostrarStatus("procurando...", false);
+  $("info").textContent = ""; $("msgs").innerHTML = ""; $("chat").classList.add("escondido"); atualizarBola();
+  aplicarPermissoes();
+  estadoSessao({ texto: "Procurando o aparelho " + idBonito(id) + "...", girando: true });
+  if (location.hash !== "#sessao") history.pushState({ sessao: true }, "", "#sessao");
+  try { await esperarSinal(8000); } catch (e) { estadoSessao({ texto: e.message, botoes: true }); return; }
   const pc = S.pc = new RTCPeerConnection({ iceServers: ICE });
   const tr = pc.addTransceiver("video", { direction: "recvonly" });
   try {  // prefere H.264 (o chip de vídeo decodifica)
@@ -313,9 +608,9 @@ async function conectar(id, senha, lembrar) {
   } catch (e) { /* */ }
   const dc = S.dc = pc.createDataChannel("controle", { ordered: true });
   dc.binaryType = "arraybuffer";
-  dc.onopen = function () { estadoSessao("Conectado! Entrando..."); };
+  dc.onopen = function () { estadoSessao({ texto: "Conectado! Entrando...", girando: true }); mostrarStatus("conectado", true); };
   dc.onmessage = function (e) { mensagemDoHost(e.data); };
-  dc.onclose = function () { if (S.dc === dc && S.liberado) { S.liberado = false; estadoSessao("A conexão terminou.", true); } };
+  dc.onclose = function () { if (S.dc === dc && S.liberado) { S.liberado = false; mostrarStatus("desconectado", false); estadoSessao({ texto: "A conexão terminou.", botoes: true }); } };
   pc.ontrack = function (e) {
     const v = $("video");
     v.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
@@ -323,8 +618,9 @@ async function conectar(id, senha, lembrar) {
   };
   pc.onconnectionstatechange = function () {
     if (S.pc !== pc) return;
-    if (pc.connectionState === "failed") estadoSessao("Não deu pra ligar os dois aparelhos (a rede de um deles bloqueia conexão direta). Tente outra rede (Wi-Fi ou 4G).", true);
-    if (pc.connectionState === "disconnected") recado("A conexão está instável...");
+    if (pc.connectionState === "failed") { mostrarStatus("falhou", false); estadoSessao({ texto: "Não deu pra ligar os dois aparelhos (a rede de um deles bloqueia conexão direta). Tente outra rede (Wi-Fi ou 4G).", botoes: true }); }
+    if (pc.connectionState === "disconnected") { mostrarStatus("instável...", false); recado("A conexão está instável..."); }
+    if (pc.connectionState === "connected") mostrarStatus(S.liberado ? "conectado" : "entrando...", true);
   };
   const oferta = await pc.createOffer();
   await pc.setLocalDescription(oferta);
@@ -334,14 +630,13 @@ async function conectar(id, senha, lembrar) {
     pc.addEventListener("icegatheringstatechange", function () { if (pc.iceGatheringState === "complete") { clearTimeout(t); ok(); } });
   });
   if (S.pc !== pc) return;
-  const nome = ($("campoNome").value || "").trim() || "Alguém";
   // o PeerJS só repassa no formato da biblioteca dele: nossos dados vão no "metadata"
   enviarSinal("OFFER", PREFIXO + id, { sdp: { type: "offer", sdp: pc.localDescription.sdp }, type: "media", connectionId: "mc_" + S.sid,
-                                       metadata: { t: "oferta", sessao: S.sid, nome: nome }, browser: "casaconectada" });
+                                       metadata: { t: "oferta", sessao: S.sid, nome: AJ.nome || "Alguém" }, browser: "casaconectada" });
   S.relogios.push(setTimeout(function () {
-    if (S.pc === pc && !S.respondeu) estadoSessao("O aparelho " + idBonito(id) + " não respondeu. Ele está ligado e com o programa aberto?", true);
+    if (S.pc === pc && !S.respondeu) estadoSessao({ texto: "O aparelho " + idBonito(id) + " não respondeu. Ele está ligado, com internet e com o programa aberto?", botoes: true });
   }, 25000));
-  S.relogios.push(setTimeout(function () { if (S.pc === pc && !S.respondeu) estadoSessao("Achando o caminho até o " + idBonito(id) + "..."); }, 4000));
+  S.relogios.push(setTimeout(function () { if (S.pc === pc && !S.respondeu) estadoSessao({ texto: "Achando o caminho até o " + idBonito(id) + "...", girando: true }); }, 4000));
   S.relogios.push(setInterval(estatisticas, 1000));
 }
 function chegouResposta(origem, p) {
@@ -349,44 +644,67 @@ function chegouResposta(origem, p) {
   S.respondeu = true;
   const sdp = p.sdp && p.sdp.sdp;
   if (sdp) {
-    estadoSessao("Ligando os dois aparelhos...");
-    S.pc.setRemoteDescription({ type: "answer", sdp: sdp }).catch(function (e) { estadoSessao("Erro ao conectar: " + e.message, true); });
+    estadoSessao({ texto: "Ligando os dois aparelhos...", girando: true });
+    S.pc.setRemoteDescription({ type: "answer", sdp: sdp }).catch(function (e) { estadoSessao({ texto: "Erro ao conectar: " + e.message, botoes: true }); });
   }
+}
+function aplicarPermissoes() {
+  const ctrl = permite("controle");
+  ["bAcoes", "bTeclado", "bModo"].forEach(function (b) { $(b).disabled = !ctrl; });
+  $("bModo").classList.toggle("escondido", !TOQUE);
+  $("bArea").disabled = !permite("area");
+  $("bArquivo").disabled = !permite("arquivos");
+  $("aBloquear").classList.toggle("escondido", S.perm.bloquear === false);
+  $("soVer").classList.toggle("escondido", !S.liberado || ctrl);
+  cursor.classList.toggle("escondido", S.modo !== "touchpad" || !S.liberado || !ctrl);
+  if (!ctrl || !permite("area") || !permite("arquivos")) fecharPops();
 }
 async function mensagemDoHost(dados) {
   if (typeof dados !== "string") return;
   let m; try { m = JSON.parse(dados); } catch (e) { return; }
   if (m.t === "oi") {
-    S.nonce = m.nonce; S.monitores = m.monitores || [];
-    if (m.nome) { S.nomeHost = m.nome; $("nomeSessao").textContent = m.nome; }
-    if (S.chave) { mandar({ t: "entrar", prova: await provar(S.chave, S.nonce) }); estadoSessao("Conferindo a senha..."); }
-    else { mandar({ t: "entrar" }); estadoSessao(m.pede_senha ? "Pedindo pra entrar (ou digite a senha na próxima vez)..." : "Pedindo pra entrar..."); }
+    S.nonce = m.nonce; S.monitores = m.monitores || []; S.pedeSenha = !!m.pede_senha;
+    if (m.nome) { S.nomeHost = nomeDe(S.alvo) || m.nome; $("nomeSessao").textContent = S.nomeHost; S.nomeReal = m.nome; }
+    if (S.chave) { mandar({ t: "entrar", prova: await provar(S.chave, S.nonce) }); estadoSessao({ texto: "Conferindo a senha...", girando: true }); }
+    else { mandar({ t: "entrar" }); estadoSessao({ texto: "Pedindo pra entrar...", girando: true }); }
   } else if (m.t === "esperando") {
-    estadoSessao((m.texto || "Esperando aceitarem...") + " A pergunta aparece na tela do " + S.nomeHost + ".");
+    mostrarStatus("esperando aceitarem", true);
+    estadoSessao({ texto: "Esperando aceitarem na tela do " + (S.nomeReal || S.nomeHost) + "...", girando: true,
+                   senha: S.pedeSenha ? "Ou digite a senha dele" : "" });
   } else if (m.t === "senha_errada") {
-    S.nonce = m.nonce;
-    const s = prompt("Senha errada. Digite a senha do " + S.nomeHost + " (ou deixe vazio pra pedir que aceitem lá):");
-    if (s) { S.chave = await derivarChave(s, S.alvo); mandar({ t: "entrar", prova: await provar(S.chave, S.nonce) }); }
-    else { S.chave = ""; mandar({ t: "entrar" }); }
+    S.nonce = m.nonce; S.chave = ""; guardarChave(S.alvo, "");
+    estadoSessao({ texto: "Senha errada. Tente de novo:", senha: "Senha do " + (S.nomeReal || S.nomeHost), botoes: true });
   } else if (m.t === "liberado") {
     S.liberado = true;
     if (m.monitores) S.monitores = m.monitores;
-    estadoSessao("");
-    $("bMonitor").classList.toggle("escondido", S.monitores.length < 2);
-    if (S.lembrar) lembrarRecente({ id: S.alvo, nome: S.nomeHost, chave: S.chave || "", quando: Date.now() });
-    mandar({ t: "qualidade", q: $("qualidade").value });
-    aplicarModo();
+    S.perm = m.permissoes || {};
+    estadoSessao(null);
+    mostrarStatus("conectado", true);
+    guardarChave(S.alvo, S.chave);
+    lembrarRecente(S.alvo, nomeDe(S.alvo) || S.nomeReal || "");
+    mandar({ t: "qualidade", q: AJ.qualidade });
+    marcarQualidade(AJ.qualidade);
+    aplicarModo(); aplicarPermissoes();
+    S.relogios.push(setTimeout(function () { guardarFoto(S.alvo); desenharListas(); }, 3000));
+    S.relogios.push(setInterval(function () { guardarFoto(S.alvo); }, 60000));
+  } else if (m.t === "permissoes") {
+    S.perm = m.p || {};
+    aplicarPermissoes();
+    recado("O dono mudou o que você pode fazer.");
   } else if (m.t === "recusado") {
-    S.liberado = false; estadoSessao(m.motivo || "Não deixaram entrar.", true);
+    S.liberado = false; mostrarStatus("recusado", false); estadoSessao({ texto: m.motivo || "Não deixaram entrar.", botoes: true });
   } else if (m.t === "fim") {
-    S.liberado = false; estadoSessao("Acabou: " + (m.motivo || "o outro lado encerrou") + ".", true);
+    if (S.liberado) guardarFoto(S.alvo);
+    S.liberado = false; mostrarStatus("encerrado", false); estadoSessao({ texto: "Acabou: " + (m.motivo || "o outro lado encerrou") + ".", botoes: true });
   } else if (m.t === "area") {
     $("textoArea").value = m.texto || ""; $("avisoArea").textContent = m.texto ? "Veio o que estava copiado lá." : "Não tem texto copiado lá.";
   } else if (m.t === "colado") {
     $("avisoArea").textContent = m.ok ? (m.e_colar ? "Colado lá." : "Copiado lá.") : "Não deu.";
   } else if (m.t === "arquivo_ok") {
-    recado(m.ok ? "Arquivo salvo lá em " + m.caminho : "O arquivo não chegou.");
-  } else if (m.t === "aviso") {
+    recado(m.ok ? "Arquivo salvo lá em " + m.caminho : "O arquivo não chegou" + (m.motivo ? " (" + m.motivo + ")." : "."));
+  } else if (m.t === "chat") {
+    adicionarChat(false, m.texto || "", m.nome || S.nomeHost);
+  } else if (m.t === "aviso" || m.t === "negado") {
     recado(m.texto);
   }
 }
@@ -394,7 +712,8 @@ async function estatisticas() {
   if (!S.pc) return;
   try {
     const r = await S.pc.getStats();
-    let qps = 0, larg = 0, alt = 0, rtt = null, par = null, tipos = {};
+    let qps = 0, larg = 0, alt = 0, rtt = null, par = null;
+    const tipos = {};
     r.forEach(function (s) {
       if (s.type === "inbound-rtp" && s.kind === "video") { qps = s.framesPerSecond || 0; larg = s.frameWidth || 0; alt = s.frameHeight || 0; }
       if (s.type === "candidate-pair" && (s.nominated || s.selected) && s.state === "succeeded") par = s;
@@ -404,19 +723,22 @@ async function estatisticas() {
       r.forEach(function (s) { if (s.id === par.localCandidateId || s.id === par.remoteCandidateId) tipos[s.candidateType] = true; });
     }
     const via = tipos.relay ? "por servidor" : (tipos.host && !tipos.srflx && !tipos.prflx ? "direto (mesma rede)" : "direto pela internet");
+    if (S.liberado && rtt != null) mostrarStatus(Math.round(rtt * 1000) + " ms · " + via, true);
+    $("info").classList.toggle("escondido", !AJ.info);
     $("info").textContent = (S.liberado ? Math.round(qps) + " qps · " + larg + "x" + alt : "") + (rtt != null ? " · " + Math.round(rtt * 1000) + " ms" : "") + (par ? " · " + via : "");
   } catch (e) { /* */ }
 }
 function encerrarSessao(silencioso) {
   if (gravacao.rec) { try { gravacao.rec.stop(); } catch (e) { /* */ } }
+  if (S.liberado && S.alvo) guardarFoto(S.alvo);
   S.relogios.forEach(function (t) { clearTimeout(t); clearInterval(t); });
   S.relogios = [];
   if (S.dc) { try { if (S.dc.readyState === "open") S.dc.send(JSON.stringify({ t: "sair" })); } catch (e) { /* */ } }
   if (S.pc) { try { S.pc.close(); } catch (e) { /* */ } }
   S.pc = null; S.dc = null; S.liberado = false;
   const v = $("video"); if (v.srcObject) { v.srcObject = null; }
-  ["popArea", "popTeclas", "popMonitor"].forEach(function (p) { $(p).classList.add("escondido"); });
-  if (!silencioso) { $("sessao").classList.add("escondido"); $("inicio").classList.remove("escondido"); }
+  fecharPops(); $("chat").classList.add("escondido");
+  if (!silencioso) { $("sessao").classList.add("escondido"); $("inicio").classList.remove("escondido"); desenharListas(); }
 }
 function sair() {
   encerrarSessao(false);
@@ -424,6 +746,28 @@ function sair() {
   if (location.hash === "#sessao") history.back();
 }
 window.addEventListener("popstate", function () { if (S.pc || !$("sessao").classList.contains("escondido")) encerrarSessao(false); });
+
+// ---------- chat ----------
+function adicionarChat(eu, texto, quem) {
+  const hora = new Date().toTimeString().slice(0, 5);
+  const d = el("div", "msg" + (eu ? " eu" : ""), texto);
+  d.appendChild(el("small", "", (eu ? "você" : quem) + " · " + hora));
+  $("msgs").appendChild(d); $("msgs").scrollTop = $("msgs").scrollHeight;
+  if (!eu && $("chat").classList.contains("escondido")) { S.novas++; atualizarBola(); recado((quem || "Mensagem") + ": " + texto.slice(0, 80)); }
+}
+function atualizarBola() { $("bolaChat").textContent = S.novas; $("bolaChat").classList.toggle("escondido", !S.novas); }
+$("bChat").addEventListener("click", function () {
+  const c = $("chat"); c.classList.toggle("escondido");
+  $("chatTitulo").textContent = "Chat com " + (S.nomeReal || S.nomeHost);
+  if (!c.classList.contains("escondido")) { S.novas = 0; atualizarBola(); fecharPops(); if (!TOQUE) $("txtChat").focus(); }
+});
+$("fecharChat").addEventListener("click", function () { $("chat").classList.add("escondido"); });
+$("formChat").addEventListener("submit", function (e) {
+  e.preventDefault();
+  const t = $("txtChat").value.trim();
+  if (!t || !S.liberado) return;
+  mandar({ t: "chat", texto: t }); adicionarChat(true, t); $("txtChat").value = "";
+});
 
 // ---------- mouse, dedo e teclado ----------
 const video = $("video"), palco = $("palco"), cursor = $("cursor");
@@ -441,8 +785,8 @@ function ev(acao, botao, p) { return { t: "mouse", a: acao, b: botao, x: p.x, y:
 const T = { botoes: {}, toques: {}, inicio: null, arrastando: false, rolando: false, longo: null, ultimo: 0, ultimaY: 0, cur: { x: 0.5, y: 0.5 }, tapAnterior: 0, segurandoArraste: false };
 function mediaY() { const k = Object.keys(T.toques); return k.reduce(function (s, i) { return s + T.toques[i].y; }, 0) / Math.max(1, k.length); }
 function aplicarModo() {
-  $("bModo").textContent = S.modo === "touchpad" ? "Modo: touchpad" : "Modo: toque direto";
-  cursor.classList.toggle("escondido", S.modo !== "touchpad" || !S.liberado);
+  $("bModo").lastChild.textContent = S.modo === "touchpad" ? "Touchpad" : "Toque direto";
+  cursor.classList.toggle("escondido", S.modo !== "touchpad" || !S.liberado || !permite("controle"));
   desenharCursor();
 }
 function desenharCursor() {
@@ -452,8 +796,11 @@ function desenharCursor() {
   cursor.style.top = (a.y0 - r.top + T.cur.y * a.h) + "px";
 }
 function pontoCursor() { const a = areaVideo(); return { x: Math.round(T.cur.x * a.vw), y: Math.round(T.cur.y * a.vh), w: a.vw, h: a.vh }; }
+function foraDoVideo(e) { return e.target.closest && (e.target.closest(".pop") || e.target.closest("button") || e.target.closest("#chat") || e.target.closest("#estado")); }
 palco.addEventListener("pointerdown", function (e) {
-  if (!S.liberado || e.target.closest(".pop") || e.target.closest("button")) return;
+  if (!S.liberado || foraDoVideo(e)) return;
+  fecharPops();
+  if (!permite("controle")) return;
   e.preventDefault();
   try { palco.setPointerCapture(e.pointerId); } catch (x) { /* */ }
   if (e.pointerType === "mouse") { const p = pontoDe(e.clientX, e.clientY); if (p.dentro) { T.botoes[e.button] = true; eventos([ev("down", e.button, p)]); } return; }
@@ -480,10 +827,10 @@ palco.addEventListener("pointerdown", function (e) {
   }, 600);
 });
 palco.addEventListener("pointermove", function (e) {
-  if (!S.liberado) return;
+  if (!S.liberado || !permite("controle")) return;
   const agora = Date.now();
   if (e.pointerType === "mouse") {
-    if (agora - T.ultimo < 15 || (e.target.closest && e.target.closest(".pop"))) return;
+    if (agora - T.ultimo < 15 || foraDoVideo(e)) return;
     T.ultimo = agora;
     const p = pontoDe(e.clientX, e.clientY);
     if (p.dentro) eventos([ev("move", 0, p)]);
@@ -543,24 +890,24 @@ function terminar(e) {
 }
 palco.addEventListener("pointerup", terminar);
 palco.addEventListener("pointercancel", terminar);
-palco.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+palco.addEventListener("contextmenu", function (e) { if (!foraDoVideo(e)) e.preventDefault(); });
 palco.addEventListener("wheel", function (e) {
-  if (!S.liberado) return;
+  if (!S.liberado || foraDoVideo(e)) return;
   e.preventDefault();
   const f = e.deltaMode === 1 ? 40 : (e.deltaMode === 2 ? 800 : 1);
   eventos([{ t: "roda", dy: Math.round(e.deltaY * f * 1.2), dx: Math.round(e.deltaX * f * 1.2) }]);
 }, { passive: false });
 window.addEventListener("resize", desenharCursor);
 const apertadas = {};
-function digitandoEmCampo(e) { return e.target && (e.target.closest && (e.target.closest(".pop") || e.target.id === "teclado")); }
+function digitandoEmCampo(e) { const t = e.target; return t && (t.id !== "teclado") && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT"); }
 document.addEventListener("keydown", function (e) {
-  if (!S.liberado || $("sessao").classList.contains("escondido") || digitandoEmCampo(e)) return;
+  if (!S.liberado || $("sessao").classList.contains("escondido") || digitandoEmCampo(e) || e.target.id === "teclado") return;
   e.preventDefault();
   apertadas[e.code] = true;
   eventos([{ t: "pctecla", code: e.code, key: e.key, down: true }]);
 });
 document.addEventListener("keyup", function (e) {
-  if (!S.liberado || $("sessao").classList.contains("escondido") || digitandoEmCampo(e)) return;
+  if (!S.liberado || $("sessao").classList.contains("escondido") || digitandoEmCampo(e) || e.target.id === "teclado") return;
   e.preventDefault();
   delete apertadas[e.code];
   eventos([{ t: "pctecla", code: e.code, key: e.key, down: false }]);
@@ -573,26 +920,50 @@ function tecla(codigo) { eventos([{ t: "pctecla", code: codigo, key: "", down: t
 (function tecladoDoCelular() {  // campo escondido: o teclado do celular manda o que for digitado
   const c = $("teclado");
   c.value = " ";
-  $("bTeclado").addEventListener("click", function () { c.value = " "; c.focus(); });
+  $("abrirTeclado").addEventListener("click", function () { fecharPops(); c.value = " "; c.focus(); });
   c.addEventListener("input", function () {
     const v = c.value;
     if (v.length < 1) tecla("Backspace");
     else if (v.length > 1) { const novo = v.charAt(0) === " " ? v.slice(1) : v; if (novo) eventos([{ t: "texto", v: novo }]); }
     c.value = " ";
   });
-  c.addEventListener("keydown", function (e) {
-    if (e.key === "Enter") { e.preventDefault(); tecla("Enter"); }
-    else if (e.key === "Backspace" && c.value === " ") { /* o input cuida */ }
-  });
+  c.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); tecla("Enter"); } });
 })();
 
-// ---------- ferramentas ----------
+// ---------- barra de ferramentas ----------
+const POPS = ["popAcoes", "popTeclado", "popExibir", "popArea"];
+function fecharPops() { POPS.forEach(function (p) { $(p).classList.add("escondido"); }); }
 function alternarPop(id) {
-  ["popArea", "popTeclas", "popMonitor"].forEach(function (p) { if (p !== id) $(p).classList.add("escondido"); });
-  $(id).classList.toggle("escondido");
+  const abrir = $(id).classList.contains("escondido");
+  fecharPops(); $("chat").classList.add("escondido");
+  if (abrir) $(id).classList.remove("escondido");
 }
+document.querySelectorAll("[data-fechar]").forEach(function (b) { b.addEventListener("click", fecharPops); });
+$("bAcoes").addEventListener("click", function () { alternarPop("popAcoes"); });
+$("bTeclado").addEventListener("click", function () {
+  if (TOQUE && $("popTeclado").classList.contains("escondido")) { $("teclado").value = " "; $("teclado").focus(); }  // no celular já abre o teclado
+  alternarPop("popTeclado");
+});
+$("grupoAbrirTeclado").classList.toggle("escondido", !TOQUE);
+$("bExibir").addEventListener("click", function () {
+  const l = $("listaMonitores"); l.innerHTML = "";
+  $("blocoMonitores").classList.toggle("escondido", S.monitores.length < 2);
+  S.monitores.forEach(function (m) {
+    const b = el("button", "sec" + (m.n === S.monitor ? " on" : ""), "Tela " + (m.n + 1) + (m.principal ? " (principal)" : "") + " · " + m.w + "x" + m.h);
+    b.addEventListener("click", function () { S.monitor = m.n; mandar({ t: "monitor", n: m.n }); fecharPops(); recado("Mostrando a tela " + (m.n + 1)); });
+    l.appendChild(b);
+  });
+  $("eInfo").textContent = AJ.info ? "Esconder velocidade" : "Mostrar velocidade";
+  alternarPop("popExibir");
+});
+function marcarQualidade(q) { document.querySelectorAll("[data-q]").forEach(function (b) { b.classList.toggle("on", b.dataset.q === q); }); }
+document.querySelectorAll("[data-q]").forEach(function (b) {
+  b.addEventListener("click", function () { mandar({ t: "qualidade", q: b.dataset.q }); marcarQualidade(b.dataset.q); recado("Qualidade: " + b.textContent); });
+});
+$("eInfo").addEventListener("click", function () { AJ.info = !AJ.info; salvarAjustes(); $("ajInfo").checked = AJ.info; $("info").classList.toggle("escondido", !AJ.info); fecharPops(); });
+$("eEsconder").addEventListener("click", function () { fecharPops(); $("sessao").classList.add("sem-barra"); $("mostrarBarra").classList.remove("escondido"); desenharCursor(); });
+$("mostrarBarra").addEventListener("click", function () { $("sessao").classList.remove("sem-barra"); $("mostrarBarra").classList.add("escondido"); desenharCursor(); });
 $("bArea").addEventListener("click", function () { alternarPop("popArea"); });
-$("aFechar").addEventListener("click", function () { $("popArea").classList.add("escondido"); });
 $("aColar").addEventListener("click", function () { mandar({ t: "colar", texto: $("textoArea").value, e_colar: true }); });
 $("aMandar").addEventListener("click", function () { mandar({ t: "colar", texto: $("textoArea").value, e_colar: false }); });
 $("aPegar").addEventListener("click", function () { $("avisoArea").textContent = "..."; mandar({ t: "copiar" }); });
@@ -600,37 +971,25 @@ $("aAqui").addEventListener("click", async function () {
   try { await navigator.clipboard.writeText($("textoArea").value); $("avisoArea").textContent = "Copiado aqui."; }
   catch (e) { $("textoArea").select(); document.execCommand("copy"); $("avisoArea").textContent = "Copiado aqui."; }
 });
-$("bTeclas").addEventListener("click", function () { alternarPop("popTeclas"); });
-$("tFechar").addEventListener("click", function () { $("popTeclas").classList.add("escondido"); });
-document.querySelectorAll("[data-atalho]").forEach(function (b) { b.addEventListener("click", function () { eventos([{ t: "atalho", nome: b.dataset.atalho }]); }); });
+document.querySelectorAll("[data-atalho]").forEach(function (b) { b.addEventListener("click", function () { eventos([{ t: "atalho", nome: b.dataset.atalho }]); recado(b.textContent); }); });
 document.querySelectorAll("[data-tecla]").forEach(function (b) { b.addEventListener("click", function () { tecla(b.dataset.tecla); }); });
-$("bModo").addEventListener("click", function () { S.modo = S.modo === "touchpad" ? "direto" : "touchpad"; gravar("cc_modo", S.modo); aplicarModo(); recado(S.modo === "touchpad" ? "Touchpad: arraste o dedo pra mover a seta, toque pra clicar, 2 dedos rolam." : "Toque direto: onde você toca, clica."); });
-$("bMonitor").addEventListener("click", function () {
-  const l = $("listaMonitores"); l.innerHTML = "";
-  S.monitores.forEach(function (m) {
-    const b = document.createElement("button"); b.className = "cinza";
-    b.textContent = "Tela " + (m.n + 1) + (m.principal ? " (principal)" : "") + " · " + m.w + "x" + m.h;
-    b.addEventListener("click", function () { mandar({ t: "monitor", n: m.n }); $("popMonitor").classList.add("escondido"); });
-    l.appendChild(b);
-  });
-  alternarPop("popMonitor");
+$("bModo").addEventListener("click", function () {
+  S.modo = S.modo === "touchpad" ? "direto" : "touchpad"; AJ.modo = S.modo; salvarAjustes(); $("ajModo").value = S.modo; aplicarModo();
+  recado(S.modo === "touchpad" ? "Touchpad: arraste o dedo pra mover a seta, toque pra clicar, 2 dedos rolam." : "Toque direto: onde você toca, clica.");
 });
-$("qualidade").addEventListener("change", function () { mandar({ t: "qualidade", q: this.value }); });
-$("bEsconder").addEventListener("click", function () { $("sessao").classList.add("sem-barra"); $("mostrarBarra").classList.remove("escondido"); desenharCursor(); });
-$("mostrarBarra").addEventListener("click", function () { $("sessao").classList.remove("sem-barra"); $("mostrarBarra").classList.add("escondido"); desenharCursor(); });
 $("bSair").addEventListener("click", sair);
 $("bCheia").addEventListener("click", function () {
-  const el = $("sessao");
+  const s = $("sessao");
   if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); return; }
-  if (el.requestFullscreen) {
-    el.requestFullscreen().then(function () {
+  if (s.requestFullscreen) {
+    s.requestFullscreen().then(function () {
       if (screen.orientation && screen.orientation.lock && innerWidth < innerHeight) screen.orientation.lock("landscape").catch(function () {});
     }).catch(function () { recado("Este navegador não deixa tela cheia."); });
-  } else if (navigator.standalone === false || /iPhone|iPad/.test(navigator.userAgent)) {
-    recado("No iPhone: Compartilhar > Adicionar à Tela de Início. Aberto por lá, o app já ocupa a tela toda. Gire o celular pra deitar.");
+  } else if (/iPhone|iPad/.test(navigator.userAgent)) {
+    recado("No iPhone: Compartilhar > Adicionar à Tela de Início. Aberto por lá, o app ocupa a tela toda. Gire o celular pra deitar.");
   }
 });
-document.addEventListener("fullscreenchange", desenharCursor);
+document.addEventListener("fullscreenchange", function () { $("bCheia").lastChild.textContent = document.fullscreenElement ? "Sair da tela cheia" : "Tela cheia"; desenharCursor(); });
 function baixar(blob, nome) {
   const u = URL.createObjectURL(blob), a = document.createElement("a");
   a.href = u; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
@@ -655,17 +1014,18 @@ $("bGravar").addEventListener("click", function () {
   gravacao.rec.onstop = function () {
     const t = gravacao.rec.mimeType || tipo || "video/webm";
     if (gravacao.partes.length) baixar(new Blob(gravacao.partes, { type: t }), nomeArquivo("gravacao", t.indexOf("mp4") >= 0 ? "mp4" : "webm"));
-    gravacao.rec = null; b.textContent = "Gravar"; b.classList.remove("gravando");
+    gravacao.rec = null; b.lastChild.textContent = "Gravar"; b.classList.remove("gravando");
   };
   gravacao.rec.start(1000);
-  b.textContent = "Parar gravação"; b.classList.add("gravando");
-  recado("Gravando. Toque em Parar gravação pra salvar.");
+  b.lastChild.textContent = "Parar"; b.classList.add("gravando");
+  recado("Gravando. Toque em Parar pra salvar o vídeo.");
 });
 $("bArquivo").addEventListener("click", function () { $("arquivo").click(); });
 $("arquivo").addEventListener("change", function () { enviarArquivos(this.files); this.value = ""; });
 palco.addEventListener("dragover", function (e) { if (S.liberado) e.preventDefault(); });
-palco.addEventListener("drop", function (e) { e.preventDefault(); if (S.liberado && e.dataTransfer) enviarArquivos(e.dataTransfer.files); });
+palco.addEventListener("drop", function (e) { e.preventDefault(); if (S.liberado && permite("arquivos") && e.dataTransfer) enviarArquivos(e.dataTransfer.files); });
 async function enviarArquivos(arquivos) {
+  if (!permite("arquivos")) { recado("O dono não liberou mandar arquivos."); return; }
   for (const arq of Array.from(arquivos || [])) {
     if (!S.liberado || !S.dc) return;
     const id = aleatorio(8), cab = deHex(id), dc = S.dc;
@@ -685,33 +1045,56 @@ async function enviarArquivos(arquivos) {
 }
 
 // ---------- tela inicial ----------
-$("campoNome").value = ler("cc_nome", "");
-$("campoNome").addEventListener("change", function () { gravar("cc_nome", this.value.trim()); });
-$("campoId").addEventListener("input", function () {
-  const d = this.value.replace(/\D/g, "").slice(0, 9);
-  this.value = d.length > 6 ? idBonito(d) : (d.length > 3 ? d.slice(0, 3) + " " + d.slice(3) : d);
+document.querySelectorAll(".aba").forEach(function (b) {
+  b.addEventListener("click", function () {
+    document.querySelectorAll(".aba").forEach(function (x) { x.classList.toggle("ativa", x === b); });
+    document.querySelectorAll(".secao").forEach(function (s) { s.classList.toggle("ativa", s.id === b.dataset.aba); });
+    $("conteudo").scrollTop = 0;
+  });
 });
+formatarId($("campoId")); formatarId($("favId"));
+$("mostrarSenha").addEventListener("click", function () { $("caixaSenha").classList.remove("escondido"); $("mostrarSenha").classList.add("escondido"); $("campoSenha").focus(); });
 $("btnConectar").addEventListener("click", function () {
   $("avisoInicio").textContent = "";
-  gravar("cc_nome", $("campoNome").value.trim());
-  conectar($("campoId").value, $("campoSenha").value, $("lembrar").checked);
+  conectar($("campoId").value, $("campoSenha").value);
   $("campoSenha").value = "";
 });
+$("campoId").addEventListener("keydown", function (e) { if (e.key === "Enter") $("btnConectar").click(); });
 $("campoSenha").addEventListener("keydown", function (e) { if (e.key === "Enter") $("btnConectar").click(); });
+$("favAdd").addEventListener("click", function () {
+  const id = $("favId").value.replace(/\D/g, "");
+  if (id.length !== 9) { $("favId").focus(); return; }
+  const lista = favoritos().filter(function (x) { return x.id !== id; });
+  lista.unshift({ id: id, nome: $("favNome").value.trim() || idBonito(id) });
+  gravar("cc_favoritos", lista); $("favId").value = ""; $("favNome").value = ""; desenharListas();
+});
+// ajustes
+$("ajNome").value = AJ.nome; $("ajQualidade").value = AJ.qualidade; $("ajModo").value = AJ.modo; $("ajInfo").checked = AJ.info; $("ajLembrar").checked = AJ.lembrar;
+$("ajNome").addEventListener("change", function () { AJ.nome = this.value.trim(); salvarAjustes(); });
+$("ajQualidade").addEventListener("change", function () { AJ.qualidade = this.value; salvarAjustes(); });
+$("ajModo").addEventListener("change", function () { AJ.modo = S.modo = this.value; salvarAjustes(); });
+$("ajInfo").addEventListener("change", function () { AJ.info = this.checked; salvarAjustes(); });
+$("ajLembrar").addEventListener("change", function () { AJ.lembrar = this.checked; salvarAjustes(); if (!AJ.lembrar) { gravar("cc_chaves", {}); desenharListas(); } });
+$("ajEsquecer").addEventListener("click", function () { gravar("cc_chaves", {}); desenharListas(); });
+$("ajLimpar").addEventListener("click", function () { gravar("cc_recentes", []); gravar("cc_fotos", {}); desenharListas(); });
 (function instrucoes() {
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), android = /Android/.test(navigator.userAgent);
   const instalado = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
   const p = $("passosInstalar");
-  if (instalado) { $("painelInstalar").classList.add("escondido"); return; }
-  const li = function (t) { const e = document.createElement("li"); e.textContent = t; p.appendChild(e); };
+  if (instalado) { $("cartaoInstalar").classList.add("escondido"); return; }
+  const li = function (t) { p.appendChild(el("li", "", t)); };
   if (ios) { li("No Safari, toque em Compartilhar (o quadrado com a seta)."); li("Toque em Adicionar à Tela de Início."); li("Abra pelo ícone novo: fica em tela cheia, igual um app."); }
   else if (android) { li("No Chrome, toque nos 3 pontinhos."); li("Toque em Instalar app (ou Adicionar à tela inicial)."); }
   else { li("No Chrome ou Edge, clique no ícone de instalar na barra de endereço (ou menu > Instalar)."); }
 })();
-desenharRecentes();
-const doLink = (location.hash.match(/id=(\d{9})/) || [])[1];
-if (doLink) { $("campoId").value = idBonito(doLink); setTimeout(function () { $("campoSenha").focus(); }, 300); }
+desenharListas();
 ligarSinal();
+const doLink = (location.hash.match(/id=(\d{9})/) || [])[1];
+if (doLink) {
+  $("campoId").value = idBonito(doLink);
+  if (PARAMS.get("auto")) { history.replaceState(null, "", location.pathname + location.search.replace(/[?&]auto=1/, "")); conectar(doLink, ""); }
+  else setTimeout(function () { $("campoId").focus(); }, 300);
+}
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(function () {});
 </script>
 </body>

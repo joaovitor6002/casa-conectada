@@ -21,22 +21,25 @@ jobs:
         with:
           python-version: "3.12"
       - name: Instalar
-        run: pip install aiortc pyinstaller
+        run: pip install aiortc pystray pillow pyinstaller
       - name: Testar (liga no ponto de encontro de verdade)
         run: python acesso-pc/acesso.py --teste
       - name: Montar o .exe
         run: >
           pyinstaller --onefile --noconsole --name CasaConectadaAcesso --icon acesso-pc/icone.ico
-          --paths servidor --hidden-import agente
+          --paths servidor --hidden-import agente --hidden-import pystray._win32
+          --add-data "acesso-pc/ui;ui"
           --collect-all aiortc --collect-all av --collect-all aioice --collect-all pylibsrtp
           acesso-pc/acesso.py
       - name: Publicar
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: acesso-v1.0.${{ github.run_number }}
-          name: Casa Conectada Acesso 1.0.${{ github.run_number }}
+          tag_name: acesso-v2.0.${{ github.run_number }}
+          name: Casa Conectada Acesso 2.0.${{ github.run_number }}
           body: |
             O nosso AnyDesk. Baixe o CasaConectadaAcesso.exe, abra e passe o ID pra quem vai acessar.
+            Novidades da 2.0: janela nova com abas (Início, Catálogo, Histórico, Configurações, Sobre), ícone perto do relógio,
+            escolher o que a pessoa pode fazer na hora de aceitar (controlar, copiar e colar, arquivos, bloquear), chat entre os dois lados.
             Pra acessar: https://joaovitor6002.github.io/casa-conectada/acesso/
           files: dist/CasaConectadaAcesso.exe
           make_latest: true

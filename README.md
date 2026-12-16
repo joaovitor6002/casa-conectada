@@ -8,7 +8,7 @@
 
 ---
 
-<p align="center"><a href="docs/img/apresentacao.mp4"><img src="docs/img/video-capa.png" width="640" alt="Vídeo de apresentação do Casa Conectada (40 segundos)"></a><br><sub>▶ Vídeo de 40 segundos mostrando o projeto (clique pra assistir)</sub></p>
+<p align="center"><a href="docs/img/apresentacao.mp4"><img src="docs/img/video-capa.png" width="640" alt="Vídeo de apresentação do Casa Conectada (40 segundos)"></a><br><sub>▶ Vídeo de 40 segundos mostrando o projeto, com música própria (clique pra assistir)</sub></p>
 
 ![Tela inicial do Casa Conectada no PC](docs/img/inicio-pc.png)
 

@@ -113,6 +113,9 @@ class ControleVirtual:
         if erro != ERRO_NENHUM:
             _dll.vigem_target_free(self.alvo)
             self.alvo = None
+            if erro in (0xE0000007, 0xE0000009):
+                raise OSError("O driver do controle virtual está instalado, mas não respondeu: reinicie o computador "
+                              "(depois de instalar o ViGEmBus o Windows precisa reiniciar uma vez).")
             raise OSError(f"Não consegui plugar o controle virtual (0x{erro:08X}).")
 
     def atualizar(self, m):

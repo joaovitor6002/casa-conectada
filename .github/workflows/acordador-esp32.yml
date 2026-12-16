@@ -16,7 +16,8 @@ jobs:
         run: |
           arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core install esp32:esp32@3.0.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-          arduino-cli lib install "WebSockets" "ArduinoJson" "ImprovWiFiLibrary"
+          arduino-cli lib search improv --names || true
+          arduino-cli lib install "WebSockets" "ArduinoJson" "Improv WiFi Library"
           arduino-cli lib list
       - name: Compilar
         run: arduino-cli compile --fqbn esp32:esp32:esp32 --output-dir build esp32/acordador

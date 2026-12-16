@@ -33,7 +33,7 @@ jobs:
           New-Item -ItemType Directory -Force acesso-pc\vigem | Out-Null
           Copy-Item vgamepad-0.2.0\vgamepad\win\vigem\client\x64\ViGEmClient.dll acesso-pc\vigem\
           Copy-Item vgamepad-0.2.0\LICENSE acesso-pc\vigem\LICENSE-vgamepad.txt
-      - name: Testar o controle virtual (sem driver: tem que avisar direitinho)
+      - name: Testar o controle virtual (sem driver tem que avisar direitinho)
         run: python .github/teste-controle.py
       - name: Testar o controle virtual com o driver ViGEmBus instalado
         continue-on-error: true

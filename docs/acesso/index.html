@@ -159,6 +159,8 @@
   #estado { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(15, 24, 48, .97); border: 1px solid var(--borda); padding: 22px 24px; border-radius: 18px; width: min(420px, 90%); text-align: center; line-height: 1.5; z-index: 4; }
   #estado .giro { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #26386A; border-top-color: var(--destaque); margin: 0 auto 12px; animation: giro 1s linear infinite; }
   @keyframes giro { to { transform: rotate(360deg); } }
+  #palco.soltar::after { content: "Solte aqui pra mandar pro computador"; position: absolute; inset: 12px; border: 3px dashed #7AA2FF; border-radius: 16px;
+    display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; color: #fff; background: rgba(10,20,50,.55); pointer-events: none; z-index: 5; }
   #estado .botoes { display: flex; gap: 8px; justify-content: center; margin-top: 14px; flex-wrap: wrap; }
   #estado form { display: flex; gap: 8px; margin-top: 14px; }
   #info { position: absolute; right: 8px; bottom: calc(var(--baixo) + 6px); font-size: 11px; color: #cfd8ef; background: rgba(0, 0, 0, .5); padding: 3px 9px; border-radius: 8px; pointer-events: none; }
@@ -296,6 +298,7 @@
         <div class="cfg larga"><div class="t"><b>Toque na tela (celular)</b><small>Touchpad: o dedo move uma setinha. Direto: clica onde tocar.</small></div>
           <select id="ajModo"><option value="touchpad">Touchpad</option><option value="direto">Toque direto</option></select></div>
         <div class="cfg larga"><div class="t"><b>Ponte (opcional)</b><small>Pra redes que bloqueiam conexão direta: link de credenciais da Metered (Open Relay, grátis). Também dá pra pôr no programa do PC.</small></div><input id="ajPonte" placeholder="https://...metered.live/api/v1/turn/credentials?apiKey=..."></div>
+        <div class="cfg larga"><div class="t"><b>Levar os favoritos pra outro aparelho</b><small>Gera um link com seus favoritos (nomes, IDs e o que precisa pra ligar). Abra no outro aparelho e pronto. As senhas não vão junto.</small></div><button class="sec" id="ajLevarFav">Gerar link</button></div>
         <div class="cfg"><div class="t"><b>Mostrar velocidade da conexão</b><small>Quadros por segundo, atraso e o caminho usado.</small></div><label class="chave"><input type="checkbox" id="ajInfo"><span></span></label></div>
       </div>
       <div class="cartao">
@@ -1362,6 +1365,11 @@ $("bExibir").addEventListener("click", function () {
     b.addEventListener("click", function () { S.monitor = m.n; mandar({ t: "monitor", n: m.n }); fecharPops(); recado("Mostrando a tela " + (m.n + 1)); });
     l.appendChild(b);
   });
+  if (S.monitores.length > 1 && S.so === "windows") {
+    const t = el("button", "sec" + (S.monitor === -1 ? " on" : ""), "Todas juntas (lado a lado)");
+    t.addEventListener("click", function () { S.monitor = -1; mandar({ t: "monitor", n: -1 }); fecharPops(); recado("Mostrando todas as telas"); });
+    l.appendChild(t);
+  }
   $("eInfo").textContent = AJ.info ? "Esconder velocidade" : "Mostrar velocidade";
   alternarPop("popExibir");
 });
@@ -1477,8 +1485,9 @@ document.querySelectorAll("[data-energia]").forEach(function (b) {
   });
 });
 $("arquivo").addEventListener("change", function () { enviarArquivos(this.files); this.value = ""; });
-palco.addEventListener("dragover", function (e) { if (S.liberado) e.preventDefault(); });
-palco.addEventListener("drop", function (e) { e.preventDefault(); if (S.liberado && permite("arquivos") && e.dataTransfer) enviarArquivos(e.dataTransfer.files); });
+palco.addEventListener("dragover", function (e) { if (S.liberado) { e.preventDefault(); palco.classList.add("soltar"); } });
+palco.addEventListener("dragleave", function () { palco.classList.remove("soltar"); });
+palco.addEventListener("drop", function (e) { e.preventDefault(); palco.classList.remove("soltar"); if (S.liberado && permite("arquivos") && e.dataTransfer) enviarArquivos(e.dataTransfer.files); });
 async function enviarArquivos(arquivos) {
   if (!permite("arquivos")) { recado("O dono não liberou mandar arquivos."); return; }
   for (const arq of Array.from(arquivos || [])) {
@@ -1546,6 +1555,33 @@ $("ajLimpar").addEventListener("click", function () { gravar("cc_recentes", []);
 })();
 desenharListas();
 ligarSinal();
+// ---------- levar favoritos pra outro aparelho (tudo no link, nada passa por servidor) ----------
+function b64url(txt) { return btoa(unescape(encodeURIComponent(txt))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+function deB64url(txt) { return decodeURIComponent(escape(atob(txt.replace(/-/g, "+").replace(/_/g, "/")))); }
+$("ajLevarFav").addEventListener("click", async function () {
+  const lista = favoritos().map(function (f) { return { i: f.id, n: f.nome, m: macsDe(f.id) }; });
+  if (!lista.length) { recado("Você ainda não tem favoritos (toque na estrela de um aparelho)."); return; }
+  const link = location.origin + location.pathname + "#fav=" + b64url(JSON.stringify(lista));
+  try {
+    if (navigator.share) await navigator.share({ title: "Meus favoritos do Casa Conectada Acesso", url: link });
+    else { await navigator.clipboard.writeText(link); recado("Link copiado! Abra no outro aparelho."); }
+  } catch (e) { if (e && e.name !== "AbortError") prompt("Copie este link e abra no outro aparelho:", link); }
+});
+(function receberFavoritos() {
+  const m = location.hash.match(/fav=([A-Za-z0-9_-]+)/);
+  if (!m) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  let lista; try { lista = JSON.parse(deB64url(m[1])); } catch (e) { return; }
+  if (!Array.isArray(lista)) return;
+  lista = lista.filter(function (x) { return x && /^\d{9}$/.test(String(x.i)); }).slice(0, 50);
+  if (!lista.length || !confirm("Adicionar " + lista.length + " favorito(s) neste aparelho?")) return;
+  const atuais = favoritos();
+  lista.forEach(function (x) {
+    if (!atuais.some(function (f) { return f.id === String(x.i); })) atuais.push({ id: String(x.i), nome: String(x.n || "").slice(0, 40) || idBonito(String(x.i)) });
+    if (Array.isArray(x.m)) guardarMacs(String(x.i), x.m.filter(function (mac) { return /^[0-9a-f:-]{12,17}$/i.test(mac); }));
+  });
+  gravar("cc_favoritos", atuais); desenharListas(); recado("Favoritos adicionados!");
+})();
 const doLink = (location.hash.match(/id=(\d{9})/) || [])[1];
 if (doLink) {
   $("campoId").value = idBonito(doLink);

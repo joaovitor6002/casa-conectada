@@ -288,7 +288,11 @@ if sys.platform == "win32":
     class TelaWindows:
         def __init__(self, monitor=0):
             mons = listar_monitores()
-            m = mons[monitor] if 0 <= monitor < len(mons) else mons[0]
+            if monitor == -1 and len(mons) > 1:  # todas as telas juntas (lado a lado, como o Windows arruma)
+                m = {"x": user32.GetSystemMetrics(76), "y": user32.GetSystemMetrics(77),
+                     "w": user32.GetSystemMetrics(78) // 2 * 2, "h": user32.GetSystemMetrics(79) // 2 * 2}
+            else:
+                m = mons[monitor] if 0 <= monitor < len(mons) else mons[0]
             self.x, self.y, self.w, self.h = m["x"], m["y"], m["w"], m["h"]
             self.hdc_tela = user32.GetDC(None)
             self.hdc_mem = gdi32.CreateCompatibleDC(self.hdc_tela)

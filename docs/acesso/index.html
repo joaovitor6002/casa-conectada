@@ -387,6 +387,11 @@
         <button class="sec" data-atalho="bloquear" id="aBloquear">Bloquear o computador</button>
         <button class="sec escondido" data-atalho="ctrl_alt_del" id="aCad">Ctrl+Alt+Del</button>
       </div>
+      <div id="blocoControle" class="escondido">
+        <div class="titulo">Controle de videogame</div>
+        <div class="grupo"><button class="sec" id="aGamepad">Usar meu controle no computador</button></div>
+        <p class="dica" id="dicaGamepad" style="margin:6px 0 0;font-size:13px;opacity:.8">Ligue um controle (Xbox, PlayStation...) neste aparelho pelo Bluetooth ou cabo e aperte um botão. No computador ele aparece como um controle de Xbox.</p>
+      </div>
       <div id="blocoEnergia" class="escondido">
         <div class="titulo">Energia</div>
         <div class="grupo">
@@ -921,6 +926,7 @@ function aplicarPermissoes() {
   $("aBloquear").classList.toggle("escondido", S.perm.bloquear === false);
   $("blocoEnergia").classList.toggle("escondido", !tem("energia") || S.perm.bloquear === false);
   $("aCad").classList.toggle("escondido", !tem("ctrl_alt_del"));
+  $("blocoControle").classList.toggle("escondido", !tem("gamepad") || !navigator.getGamepads);
   $("notaWindows").classList.toggle("escondido", S.so === "android" || tem("ctrl_alt_del"));
   $("soVer").classList.toggle("escondido", !S.liberado || ctrl);
   cursor.classList.toggle("escondido", S.modo !== "touchpad" || !S.liberado || !ctrl);
@@ -957,6 +963,7 @@ async function mensagemDoHost(dados) {
     if (m.monitores) S.monitores = m.monitores;
     if (m.ficha) S.ficha = m.ficha;
     S.perm = m.permissoes || {};
+    GP.ultimo = {}; if (GP.ligado && !GP.raf) GP.raf = requestAnimationFrame(lerControles);
     estadoSessao(null);
     mostrarStatus("conectado", true);
     guardarChave(S.alvo, S.chave);
@@ -1555,6 +1562,45 @@ $("ajLimpar").addEventListener("click", function () { gravar("cc_recentes", []);
 })();
 desenharListas();
 ligarSinal();
+// ---------- controle de videogame: lê o controle deste aparelho e manda pro computador ----------
+const GP = { ligado: false, ultimo: {}, raf: 0 };
+const ORDEM_BOTOES = [0x1000, 0x2000, 0x4000, 0x8000, 0x0100, 0x0200, 0, 0, 0x0020, 0x0010, 0x0040, 0x0080, 0x0001, 0x0002, 0x0004, 0x0008, 0x0400];
+function zona(v) { v = Number(v) || 0; return Math.abs(v) < 0.08 ? 0 : Math.round(v * 100) / 100; }
+function lerControles() {
+  if (!GP.ligado || !S.liberado) { GP.raf = 0; return; }
+  const lista = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (let k = 0; k < lista.length && k < 4; k++) {
+    const g = lista[k];
+    if (!g || !g.connected) continue;
+    let b = 0;
+    g.buttons.forEach(function (bt, n) { if (ORDEM_BOTOES[n] && (bt.pressed || bt.value > 0.5)) b |= ORDEM_BOTOES[n]; });
+    const ax = g.axes || [];
+    const m = { b: b, lt: zona(g.buttons[6] && g.buttons[6].value), rt: zona(g.buttons[7] && g.buttons[7].value),
+                lx: zona(ax[0]), ly: -zona(ax[1]), rx: zona(ax[2]), ry: -zona(ax[3]) };
+    const chave = JSON.stringify(m);
+    if (chave !== GP.ultimo[k]) { GP.ultimo[k] = chave; mandar(Object.assign({ t: "gamepad", i: k }, m)); }
+  }
+  GP.raf = requestAnimationFrame(lerControles);
+}
+function ligarControle(sim) {
+  GP.ligado = sim;
+  $("aGamepad").textContent = sim ? "Parar de usar o controle" : "Usar meu controle no computador";
+  $("aGamepad").classList.toggle("on", sim);
+  if (sim) {
+    if (!permite("controle")) { recado("Quem está no computador não deixou mexer."); ligarControle(false); return; }
+    const tem1 = Array.prototype.some.call(navigator.getGamepads(), function (g) { return g && g.connected; });
+    recado(tem1 ? "Controle ligado: pode jogar!" : "Aperte um botão do controle pra ele aparecer.");
+    if (!GP.raf) GP.raf = requestAnimationFrame(lerControles);
+  } else {
+    Object.keys(GP.ultimo).forEach(function (k) { mandar({ t: "gamepad_fim", i: Number(k) }); });
+    GP.ultimo = {};
+  }
+}
+$("aGamepad").addEventListener("click", function () { ligarControle(!GP.ligado); fecharPops(); });
+window.addEventListener("gamepadconnected", function (e) {
+  if (GP.ligado) { recado("Controle conectado: " + (e.gamepad.id || "").split("(")[0].trim()); if (!GP.raf) GP.raf = requestAnimationFrame(lerControles); }
+});
+
 // ---------- levar favoritos pra outro aparelho (tudo no link, nada passa por servidor) ----------
 function b64url(txt) { return btoa(unescape(encodeURIComponent(txt))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
 function deB64url(txt) { return decodeURIComponent(escape(atob(txt.replace(/-/g, "+").replace(/_/g, "/")))); }

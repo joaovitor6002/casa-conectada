@@ -38,6 +38,10 @@ for _p in (AQUI, os.path.join(AQUI, "..", "servidor")):
     if os.path.isfile(os.path.join(_p, "agente.py")) and _p not in sys.path:
         sys.path.insert(0, _p)
 import agente as ag  # noqa: E402  (tela, mouse, teclado, área de transferência, WebSocket)
+try:
+    import controle as controle_virtual  # noqa: E402  (controle de videogame virtual, Windows)
+except Exception:
+    controle_virtual = None
 import rede  # noqa: E402  (ligar pela rede, endereços das placas)
 
 import av  # noqa: E402
@@ -534,6 +538,8 @@ class SessaoRemota:
         self.maximo = QUALIDADES.get(app.cfg.get("qualidade"), QUALIDADES["normal"])
         self.perm = dict(app.cfg["permissoes"])
         self.monitor = 0
+        self.controles = {}  # número do controle -> ControleVirtual
+        self.aviso_controle = False
         self.tela = None
         self.entrada = None
         self.trava_tela = threading.Lock()
@@ -636,7 +642,8 @@ class SessaoRemota:
                          "so": "windows" if sys.platform == "win32" else sys.platform,
                          "pede_senha": bool(self.app.cfg.get("chave")),
                          "pede_codigo": bool(self.app.cfg.get("chave") and self.app.cfg.get("totp")), "monitores": ag.listar_monitores(), "versao": VERSAO,
-                         "macs": self.app.macs(), "recursos": ["som", "pegar_arquivos", "energia", "ficha", "chat", "bloqueio"] + (["ctrl_alt_del"] if MODO_SISTEMA else [])})
+                         "macs": self.app.macs(), "recursos": ["som", "pegar_arquivos", "energia", "ficha", "chat", "bloqueio"] + (["ctrl_alt_del"] if MODO_SISTEMA else [])
+                         + (["gamepad"] if controle_virtual is not None and sys.platform == "win32" else [])})
 
         @pc.on("connectionstatechange")
         async def ao_estado():
@@ -721,6 +728,12 @@ class SessaoRemota:
                              "Ctrl+Alt+Del só dá com o modo serviço ligado no computador (Configurações > Segurança)."})
             if lista:
                 await asyncio.get_running_loop().run_in_executor(self.captura, self.executar_eventos, lista)
+        elif t == "gamepad":
+            self.usar_controle(m)
+        elif t == "gamepad_fim":
+            c = self.controles.pop(int(m.get("i", 0)) if str(m.get("i", "0")).isdigit() else 0, None)
+            if c:
+                c.fechar()
         elif t == "monitor":
             self.trocar_monitor(m.get("n", 0))
         elif t == "qualidade":
@@ -897,10 +910,37 @@ class SessaoRemota:
             self.chave_fim = secrets.token_urlsafe(18)
             threading.Thread(target=self.app.avisar_site, args=(self, como), daemon=True).start()
 
+    def usar_controle(self, m):
+        if not self.perm.get("controle") or controle_virtual is None:
+            return
+        try:
+            i = max(0, min(3, int(m.get("i", 0))))
+        except (TypeError, ValueError):
+            return
+        c = self.controles.get(i)
+        if c is None:
+            if self.aviso_controle:
+                return
+            try:
+                c = self.controles[i] = controle_virtual.ControleVirtual()
+                self.app.historia(f"{self.quem} plugou um controle de videogame (nº {i + 1})")
+                self.mandar({"t": "aviso", "texto": f"Controle {i + 1} plugado no computador."})
+            except OSError as e:
+                self.aviso_controle = True
+                self.mandar({"t": "aviso", "texto": str(e)})
+                return
+        try:
+            c.atualizar(m)
+        except OSError:
+            pass
+
     async def encerrar(self, motivo):
         if self.encerrada:
             return
         self.encerrada = True
+        for c in list(self.controles.values()):
+            c.fechar()
+        self.controles.clear()
         self.mandar({"t": "fim", "motivo": motivo})
         try:
             if self.entrada is not None:

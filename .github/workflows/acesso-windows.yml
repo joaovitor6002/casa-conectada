@@ -22,6 +22,25 @@ jobs:
           python-version: "3.12"
       - name: Instalar
         run: pip install aiortc pystray pillow PyAudioWPatch pyinstaller segno
+      - name: Controle virtual (ViGEmClient.dll do vgamepad 0.2.0, conferido pelo sha256 do PyPI)
+        shell: powershell
+        run: |
+          $url = "https://files.pythonhosted.org/packages/source/v/vgamepad/vgamepad-0.2.0.tar.gz"
+          Invoke-WebRequest $url -OutFile vg.tar.gz
+          $h = (Get-FileHash vg.tar.gz -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne "6ac247e6441e194a0277b46f6f9abc02d7995de5ed8dc495b67eddd214364a88") { throw "sha256 diferente: $h" }
+          tar -xzf vg.tar.gz
+          New-Item -ItemType Directory -Force acesso-pc\vigem | Out-Null
+          Copy-Item vgamepad-0.2.0\vgamepad\win\vigem\client\x64\ViGEmClient.dll acesso-pc\vigem\
+          Copy-Item vgamepad-0.2.0\LICENSE acesso-pc\vigem\LICENSE-vgamepad.txt
+      - name: Testar o controle virtual (sem driver: tem que avisar direitinho)
+        run: python .github/teste-controle.py
+      - name: Testar o controle virtual com o driver ViGEmBus instalado
+        continue-on-error: true
+        shell: powershell
+        run: |
+          Start-Process msiexec -ArgumentList "/i vgamepad-0.2.0\vgamepad\win\vigem\install\x64\ViGEmBusSetup_x64.msi /qn /norestart" -Wait
+          python .github/teste-controle.py
       - name: Versão
         shell: bash
         run: echo "2.2.${{ github.run_number }}" > acesso-pc/ui/versao.txt
@@ -33,8 +52,8 @@ jobs:
         run: >
           pyinstaller --onefile --noconsole --name CasaConectadaAcesso --icon acesso-pc/icone.ico
           --paths servidor --paths acesso-pc --hidden-import agente --hidden-import rede --hidden-import pystray._win32
-          --hidden-import pyaudiowpatch --hidden-import servico --hidden-import segno
-          --add-data "acesso-pc/ui;ui"
+          --hidden-import pyaudiowpatch --hidden-import servico --hidden-import segno --hidden-import controle
+          --add-data "acesso-pc/ui;ui" --add-data "acesso-pc/vigem;vigem"
           --collect-all aiortc --collect-all av --collect-all aioice --collect-all pylibsrtp
           acesso-pc/acesso.py
       - name: Acordador (pra Orange Pi, Raspberry ou PC velho com Python)

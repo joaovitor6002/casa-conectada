@@ -10,6 +10,16 @@
 
 ![Tela inicial do Casa Conectada no PC](docs/img/inicio-pc.png)
 
+## Por dentro, em resumo
+
+| Parte | O que é | Feito com |
+|---|---|---|
+| **Site + servidor** | Controla TVs, celulares e computadores da casa, com IA, bot do Telegram, cenas e horários | Python (Flask), HTML/CSS/JS puros, ADB |
+| **Casa Conectada Acesso** | Acesso remoto próprio (tipo AnyDesk), de qualquer lugar, ponta a ponta | WebRTC (aiortc), H.264 pela placa de vídeo, PeerJS, PWA |
+| **App Android** | Deixa o celular ou a TV ser acessado pelo ID | Java + WebRTC nativo, montado sem Android Studio |
+| **Acordador ESP32** | Plaquinha de R$ 30 que liga os PCs pela rede, instalada pelo navegador | C++ (Arduino), Wake-on-LAN, Improv Wi-Fi |
+| **CI** | Cada mudança gera o `.exe`, testa num Windows de verdade (modo serviço, tela de bloqueio, controle virtual) e publica | GitHub Actions, PyInstaller |
+
 ## O que ele faz
 
 **Controle dos aparelhos**
@@ -69,6 +79,15 @@
 - 🎬 Atalho para o Jellyfin (filmes e séries da casa), achado sozinho na rede.
 - Modo claro, cor de destaque, botão voltar (também o do celular), controle da TV pelo teclado e tour de boas-vindas.
 - 🤖 Assistente de IA (Claude, da Anthropic) que controla os aparelhos por conversa e voz. Já está pronto no código e só precisa de uma chave da API.
+
+**Casa Conectada Acesso (o nosso "AnyDesk")**
+- Ver e controlar o computador ou o celular de **qualquer lugar**, só com o ID de 9 números. A imagem vai direto entre os aparelhos (WebRTC), criptografada.
+- No PC: imagem comprimida pela **placa de vídeo** (NVIDIA, Intel ou AMD), som, área de transferência, mandar e pegar arquivos, chat, várias telas (ou todas juntas), suspender/reiniciar/desligar.
+- **Segurança:** o dono sempre aceita na tela ou define uma senha; **código de 6 dígitos** (app autenticador) opcional; aviso no **Telegram** quando alguém entra, com botão pra encerrar na hora; aviso sempre visível com "Encerrar".
+- **Modo serviço:** funciona na tela de bloqueio, no Ctrl+Alt+Del e nas janelas de administrador.
+- **Controle de videogame:** o controle ligado no celular/iPhone vira um controle de Xbox no computador.
+- Ligar o computador desligado de longe (Wake-on-LAN) com um "acordador" em casa: outro PC, uma Orange Pi ou um **ESP32** ([página de instalação](https://joaovitor6002.github.io/casa-conectada/acordador/)).
+- Programa do Windows que se instala e **se atualiza sozinho**; visualizador que funciona como app no iPhone, Android e PC ([abrir](https://joaovitor6002.github.io/casa-conectada/acesso/)).
 
 | Celular | Notificações |
 |---|---|
@@ -140,7 +159,10 @@ Notebook antigo (Windows 7) ── mesmo servidor, recebe as versões novas sozi
 - [x] Nuvem da casa: backup de fotos, Jellyfin e bloqueador de anúncios
 - [x] Rotinas por presença, backup, alertas e gráfico da internet
 - [x] Avisos no celular e acesso de fora de casa
-- [ ] Ativar o assistente de IA
+- [x] Acesso remoto próprio (Casa Conectada Acesso) no Windows e no Android
+- [x] Acordador ESP32 instalado pelo navegador
+- [ ] Testar o acordador ESP32 numa placa de verdade
+- [ ] Servidor 24h numa Orange Pi
 
 ---
 

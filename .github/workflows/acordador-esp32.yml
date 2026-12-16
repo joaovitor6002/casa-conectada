@@ -24,6 +24,7 @@ jobs:
       - name: Juntar num arquivo só e publicar na página de instalação
         run: |
           ls -la build
+          mkdir -p docs/acordador/firmware
           cp build/acordador.ino.merged.bin docs/acordador/firmware/acordador-esp32.bin
           sha256sum docs/acordador/firmware/acordador-esp32.bin
           git config user.name "github-actions[bot]"

@@ -1,0 +1,8 @@
+{
+  "name": "Casa Conectada Acordador",
+  "version": "1.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [{ "path": "firmware/acordador-esp32.bin", "offset": 0 }] }
+  ]
+}

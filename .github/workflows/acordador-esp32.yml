@@ -1,0 +1,31 @@
+name: Acordador ESP32
+on:
+  push:
+    branches: [main]
+    paths: ["esp32/**", ".github/workflows/acordador-esp32.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Instalar o ESP32 e as bibliotecas
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.0.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "WebSockets" "ArduinoJson" "ImprovWiFiLibrary"
+          arduino-cli lib list
+      - name: Compilar
+        run: arduino-cli compile --fqbn esp32:esp32:esp32 --output-dir build esp32/acordador
+      - name: Juntar num arquivo só e publicar na página de instalação
+        run: |
+          ls -la build
+          cp build/acordador.ino.merged.bin docs/acordador/firmware/acordador-esp32.bin
+          sha256sum docs/acordador/firmware/acordador-esp32.bin
+          git config user.name "github-actions[bot]"
+          git config user.email "41898208+github-actions[bot]@users.noreply.github.com"
+          git add docs/acordador/firmware/acordador-esp32.bin
+          git diff --cached --quiet || (git commit -m "Acordador ESP32: firmware novo" && git pull --rebase && git push)

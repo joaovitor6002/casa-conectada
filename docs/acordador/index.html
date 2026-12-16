@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Casa Conectada Acordador · ESP32</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  :root { --fundo: #0F1830; --cartao: #17244A; --borda: #26386A; --texto: #EAF0FB; --fraco: #9FB0D6; --verde: #23B27A; --aviso: #F5B94A; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fundo); color: var(--texto); font: 16px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .sub { color: var(--fraco); margin: 0 0 28px; }
+  .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: 16px; padding: 20px 22px; margin-bottom: 16px; }
+  .cartao h2 { font-size: 18px; margin: 0 0 10px; }
+  ol { margin: 0; padding-left: 22px; } li { margin: 6px 0; }
+  small, .fraco { color: var(--fraco); }
+  esp-web-install-button button, .botao { font: inherit; font-weight: 700; border: 0; border-radius: 12px; padding: 13px 22px; background: var(--verde); color: #fff; cursor: pointer; }
+  .aviso { border-left: 4px solid var(--aviso); padding: 8px 14px; background: rgba(245,185,74,.08); border-radius: 8px; margin-top: 14px; }
+  a { color: #8FB3FF; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Acordador ESP32</h1>
+  <p class="sub">Uma plaquinha de uns R$ 30 que fica ligada 24h na tomada e liga os computadores da casa pela rede quando você aperta <b>Ligar</b> no Casa Conectada Acesso, de qualquer lugar.</p>
+
+  <div class="cartao">
+    <h2>1. Instale (uns 2 minutos)</h2>
+    <ol>
+      <li>Ligue o ESP32 no computador pelo cabo USB (cabo de dados, não só de carregar).</li>
+      <li>Aperte o botão abaixo e escolha a porta que aparecer (algo como "USB Serial" ou "CP210x").</li>
+      <li>Quando terminar, a página pede o <b>nome e a senha do Wi-Fi</b> da casa.</li>
+      <li>No fim, toque em <b>"Visit device"</b>: abre o app de acesso e coloca o acordador nos seus Favoritos.</li>
+    </ol>
+    <p style="margin:18px 0 0"><esp-web-install-button manifest="manifest.json">
+      <button slot="activate">Instalar no ESP32</button>
+      <span slot="unsupported">Este navegador não consegue falar com o USB. Use o <b>Chrome</b> ou o <b>Edge</b> num computador (no iPhone não dá).</span>
+      <span slot="not-allowed">Abra esta página pelo endereço https pra instalar.</span>
+    </esp-web-install-button></p>
+    <p class="aviso">Se o computador não achar a porta, instale o driver do chip USB da sua placa (CP210x ou CH340) e tente de novo.</p>
+  </div>
+
+  <div class="cartao">
+    <h2>2. Prepare o computador que vai ser ligado</h2>
+    <p style="margin:0">No programa <b>Casa Conectada Acesso</b> do computador: <b>Configurações &gt; Ligar de longe &gt; Preparar</b>. Ele liga o "acordar pela rede" no Windows. Funciona melhor com o computador no <b>cabo de rede</b> e na tomada.</p>
+  </div>
+
+  <div class="cartao">
+    <h2>3. Use</h2>
+    <p style="margin:0">No app de acesso, o computador desligado aparece com o botão <b>Ligar</b>. Ao apertar, o acordador manda o sinal na rede de casa, e o LED azul da placa pisca 4 vezes.
+    O acordador também aparece nos Favoritos como <b>Acordador ESP32</b>, com a bolinha verde quando está ligado.</p>
+  </div>
+
+  <div class="cartao">
+    <h2>Qual ESP32 comprar?</h2>
+    <p style="margin:0">Qualquer <b>ESP32 DevKit (ESP-WROOM-32)</b> com USB serve. Para deixar ligado, um carregador de celular comum resolve.
+      <small>(Os modelos ESP32-C3, S2 e S3 ainda não estão nesta página.)</small></p>
+  </div>
+  <p class="fraco" style="text-align:center"><a href="../acesso/">Abrir o Casa Conectada Acesso</a> · código em <a href="https://github.com/joaovitor6002/casa-conectada/tree/main/esp32">esp32/</a></p>
+</main>
+</body>
+</html>

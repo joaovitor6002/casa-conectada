@@ -1005,6 +1005,7 @@
                 <option value="texto">Digitar texto</option>
                 <option value="mensagem">Mostrar mensagem</option>
                 <option value="acordar">Ligar TV</option>
+                <option value="pc">Computador (dormir, desligar...)</option>
                 <option value="esperar">Esperar</option>
               </select>
               <select id="passoDisp"></select>
@@ -1039,6 +1040,14 @@
             </div>
             <div id="grupoTexto" class="escondido">
               <input id="passoTexto" placeholder="Texto a digitar" autocomplete="off">
+            </div>
+            <div id="grupoPc" class="escondido">
+              <select id="passoPc">
+                <option value="suspender">Pôr pra dormir</option>
+                <option value="bloquear">Bloquear a tela</option>
+                <option value="desligar">Desligar (avisa 1 minuto antes)</option>
+                <option value="reiniciar">Reiniciar (avisa 1 minuto antes)</option>
+              </select>
             </div>
             <div id="grupoEsperar" class="escondido">
               <input id="passoSegundos" type="number" min="1" max="30" value="3" title="Segundos">
@@ -2513,6 +2522,7 @@
       if (p.tipo === "texto") return "Digitar \"" + p.texto + "\" em " + nomeAparelho(p.dispositivo_id);
       if (p.tipo === "mensagem") return "Mensagem \"" + p.texto + "\" em " + nomeAparelho(p.dispositivo_id);
       if (p.tipo === "acordar") return "Ligar " + nomeAparelho(p.dispositivo_id);
+      if (p.tipo === "pc") return ({ suspender: "Pôr pra dormir", bloquear: "Bloquear", desligar: "Desligar", reiniciar: "Reiniciar" }[p.acao] || p.acao) + " " + nomeAparelho(p.dispositivo_id);
       if (p.tipo === "esperar") return "Esperar " + p.segundos + " s";
       return "?";
     }
@@ -2535,6 +2545,7 @@
       pegar("grupoApp").classList.toggle("escondido", tipo !== "app");
       pegar("grupoTexto").classList.toggle("escondido", tipo !== "texto" && tipo !== "mensagem");
       pegar("grupoEsperar").classList.toggle("escondido", tipo !== "esperar");
+      pegar("grupoPc").classList.toggle("escondido", tipo !== "pc");
       pegar("passoDisp").classList.toggle("escondido", tipo === "esperar");
     }
     pegar("passoTipo").addEventListener("change", atualizarCamposPasso);
@@ -2591,6 +2602,8 @@
         if (passo.texto === "") { erro.textContent = "Digite o texto."; return; }
       } else if (tipo === "esperar") {
         passo.segundos = Math.max(1, Math.min(30, parseInt(pegar("passoSegundos").value, 10) || 1));
+      } else if (tipo === "pc") {
+        passo.acao = pegar("passoPc").value;
       }
       passosNovaCena.push(passo);
       desenharPassos();

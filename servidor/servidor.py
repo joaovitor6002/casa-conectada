@@ -141,7 +141,8 @@ TECLAS = {
     **{f"NUM_{n}": 7 + n for n in range(10)},
 }
 TIPOS = {"tv", "notebook", "celular", "servidor", "outro"}
-TIPOS_PASSO = {"comando", "app", "texto", "mensagem", "esperar", "acordar"}
+TIPOS_PASSO = {"comando", "app", "texto", "mensagem", "esperar", "acordar", "pc"}
+ACOES_PASSO_PC = {"bloquear": "Bloquear", "suspender": "Pôr pra dormir", "desligar": "Desligar", "reiniciar": "Reiniciar"}
 PAPEIS = {"admin", "usuario"}
 NOME_USUARIO_RE = re.compile(r"^[a-z0-9_.-]{3,20}$")
 LIMITE_CAPA = 5 * 1024 * 1024  # 5 MB por foto de capa
@@ -1808,6 +1809,8 @@ def descrever_passo(passo, aparelho):
         return f"Mensagem \"{passo.get('texto', '')[:30]}\" em {nome}"
     if tipo == "acordar":
         return f"Ligar {nome}"
+    if tipo == "pc":
+        return f"{ACOES_PASSO_PC.get(passo.get('acao'), passo.get('acao'))} {nome}"
     if tipo == "esperar":
         return f"Esperar {passo.get('segundos')} s"
     return "passo desconhecido"
@@ -1840,6 +1843,10 @@ def executar_passo(passo, dispositivos, origem, usuario):
         ok, erro, codigo = mostrar_mensagem(aparelho, passo.get("texto", ""))
     elif tipo == "acordar":
         ok, erro, codigo = ligar_aparelho(aparelho)
+    elif tipo == "pc":
+        ok, resultado = pedir_acao_pc(aparelho, passo.get("acao"), "", usuario)
+        erro, codigo = ("" if ok else ("O computador não respondeu (ele precisa ter o Casa Conectada aberto)."
+                                       if resultado == "sem_agente" else str(resultado))), (200 if ok else 502)
     else:
         return False, "passo", "tipo de passo desconhecido", 400
 
@@ -1895,6 +1902,10 @@ def validar_passos(passos, dispositivos):
             if not texto:
                 return None, "Escreva a mensagem."
             passo["texto"] = texto
+        elif tipo == "pc":
+            if p.get("acao") not in ACOES_PASSO_PC:
+                return None, "Ação de computador inválida."
+            passo["acao"] = p["acao"]
         limpos.append(passo)
     if espera_total > 120:
         return None, "Esperas demais: no máximo 120 segundos no total."
@@ -4194,6 +4205,21 @@ def rota_sync_pc():
     return app.response_class(cifrar(resposta), mimetype="application/octet-stream")
 
 
+def pedir_acao_pc(aparelho, acao, texto, quem):
+    """Faz a ação neste computador ou pede pro Casa Conectada do outro computador. Devolve (ok, resultado)."""
+    if aparelho["ip"] in ("127.0.0.1", ip_da_rede()):
+        return executar_no_pc(acao, texto)
+    try:
+        pedido = json.dumps({"acao": acao, "texto": str(texto)[:150], "quem": quem}).encode()
+        resposta = json.loads(_postar_cifrado(f"http://{aparelho['ip']}:{PORTA}/api/sync/pc", pedido, 15).decode())
+        return resposta.get("ok"), resposta.get("resultado")
+    except urllib.error.HTTPError as erro:
+        return False, ("Esse computador tem o Casa Conectada, mas recusou o pedido "
+                       f"({erro.code}): ele está numa versão antiga ou com outra chave.")
+    except (OSError, ValueError):
+        return False, "sem_agente"
+
+
 @app.route("/api/dispositivos/<id_disp>/pc", methods=["POST"])
 @exige_login
 def acao_no_pc(id_disp):
@@ -4207,19 +4233,9 @@ def acao_no_pc(id_disp):
         return jsonify({"erro": "ação desconhecida"}), 400
     if acao not in ("info", "mensagem") and request.papel != "admin":
         return jsonify({"erro": "Só o administrador pode fazer isso."}), 403
-    if aparelho["ip"] in ("127.0.0.1", ip_da_rede()):
-        ok, resultado = executar_no_pc(acao, dados.get("texto", ""))
-    else:
-        try:
-            pedido = json.dumps({"acao": acao, "texto": str(dados.get("texto", ""))[:150],
-                                 "quem": request.usuario}).encode()
-            resposta = json.loads(_postar_cifrado(f"http://{aparelho['ip']}:{PORTA}/api/sync/pc", pedido, 15).decode())
-            ok, resultado = resposta.get("ok"), resposta.get("resultado")
-        except urllib.error.HTTPError as erro:
-            return jsonify({"erro": "Esse computador tem o Casa Conectada, mas recusou o pedido "
-                                    f"({erro.code}): ele está numa versão antiga ou com outra chave."}), 502
-        except (OSError, ValueError):
-            return jsonify({"erro": "sem_agente"}), 502
+    ok, resultado = pedir_acao_pc(aparelho, acao, dados.get("texto", ""), request.usuario)
+    if not ok and resultado == "sem_agente":
+        return jsonify({"erro": "sem_agente"}), 502
     if acao != "info":
         registrar("site", request.usuario, f"{aparelho['nome']}: {acao}", bool(ok), "" if ok else str(resultado))
     if not ok:
@@ -8977,6 +8993,67 @@ def telegram_controle(chat_id, texto):
                                  "reply_markup": teclado_controle(escolhida["id"])})
 
 
+# ---------- Casa Conectada Acesso: avisa no Telegram quem entrou, com botão pra encerrar ----------
+acessos_avisados = {}  # código curto -> {"sessao", "chave", "porta", "pc", "quem", "t"}
+_avisos_acesso = []
+
+
+@app.route("/api/acesso/evento", methods=["POST"])
+def rota_evento_acesso():
+    """O programa Casa Conectada Acesso, rodando neste mesmo computador, conta que alguém entrou."""
+    if request.remote_addr != "127.0.0.1" or "Cf-Connecting-Ip" in request.headers or "X-Forwarded-For" in request.headers:
+        return jsonify({"erro": "só deste computador"}), 403
+    agora = time.time()
+    _avisos_acesso[:] = [t for t in _avisos_acesso if agora - t < 60]
+    if len(_avisos_acesso) >= 10:
+        return jsonify({"erro": "avisos demais"}), 429
+    _avisos_acesso.append(agora)
+    d = request.get_json(silent=True) or {}
+    limpar = lambda v, n: re.sub(r"[\x00-\x1f<>]", "", str(v or ""))[:n]
+    pc, quem, como = limpar(d.get("pc"), 40) or "o computador", limpar(d.get("quem"), 40) or "Alguém", limpar(d.get("como"), 40)
+    for k in [k for k, v in acessos_avisados.items() if agora - v["t"] > 12 * 3600]:
+        acessos_avisados.pop(k, None)
+    codigo = secrets.token_hex(4)
+    try:
+        porta = int(d.get("porta", 47821))
+    except (TypeError, ValueError):
+        porta = 47821
+    acessos_avisados[codigo] = {"sessao": limpar(d.get("sessao"), 80), "chave": limpar(d.get("chave"), 80),
+                                "porta": porta if 1024 < porta < 65536 else 47821, "pc": pc, "quem": quem, "t": agora}
+    texto = f"🖥️ {quem} entrou no {pc} pelo Casa Conectada Acesso" + (f" ({como})" if como else "") + \
+        f" às {datetime.now().strftime('%H:%M')}. Se não foi você que deixou, encerre:"
+    registrar("acesso", quem, f"Entrou no {pc} pelo Acesso", True)
+    cfg = config_telegram()
+    usuarios = ler_usuarios()
+    for chat_id, info in (cfg["chats"].items() if cfg["token"] else []):
+        if (usuarios.get(info.get("usuario")) or {}).get("papel") == "admin":
+            threading.Thread(target=lambda c=chat_id: telegram_api("sendMessage", {
+                "chat_id": c, "text": texto,
+                "reply_markup": {"inline_keyboard": [[{"text": "⛔ Encerrar o acesso", "callback_data": "acf:" + codigo}]]}}),
+                daemon=True).start()
+    return jsonify({"ok": True})
+
+
+def encerrar_acesso_remoto(codigo, usuario):
+    a = acessos_avisados.get(codigo)
+    if not a:
+        return "Esse acesso já acabou (ou o aviso é antigo)."
+    try:
+        corpo = json.dumps({"sessao": a["sessao"], "chave": a["chave"]}).encode()
+        pedido = urllib.request.Request(f"http://127.0.0.1:{a['porta']}/api/fim-externo", data=corpo,
+                                        headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(pedido, timeout=5) as r:
+            r.read()
+    except urllib.error.HTTPError as erro:
+        acessos_avisados.pop(codigo, None)
+        return "Esse acesso já tinha acabado." if erro.code == 404 else f"O programa recusou ({erro.code})."
+    except OSError:
+        return "O programa Acesso não respondeu."
+    acessos_avisados.pop(codigo, None)
+    registrar("telegram", usuario, f"Encerrou o acesso de {a['quem']} no {a['pc']}", True)
+    return f"Acesso de {a['quem']} encerrado."
+
+
 def telegram_botao(consulta, token):
     chat_id = ((consulta.get("message") or {}).get("chat") or {}).get("id")
     info = config_telegram()["chats"].get(str(chat_id))
@@ -8984,6 +9061,11 @@ def telegram_botao(consulta, token):
     try:
         if not info or info.get("usuario") not in ler_usuarios():
             resposta = "Você não está ligado ao bot."
+        elif str(consulta.get("data", "")).startswith("acf:"):
+            if (ler_usuarios().get(info["usuario"]) or {}).get("papel") != "admin":
+                resposta = "Só o administrador pode encerrar."
+            else:
+                resposta = encerrar_acesso_remoto(str(consulta["data"])[4:], info["usuario"])
         else:
             partes = str(consulta.get("data", "")).split(":")
             aparelhos = listar_dispositivos_salvos()

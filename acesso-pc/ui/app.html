@@ -204,6 +204,7 @@
               <b>antes de alguém fazer login</b>, mas só com a senha de acesso (lá não tem ninguém pra aceitar). O Windows pergunta se pode
               (é coisa de administrador). Com ele ligado, mudar a senha ou as permissões pede confirmação aqui na tela.</small></div>
             <div class="linha" style="margin-top:10px"><button class="pequeno" id="botaoServico">Ligar o modo serviço</button><span class="dica" style="margin:0" id="estadoServico"></span></div></div>
+          <div class="opcao"><div class="txt"><b>Avisar no Telegram quem entrou</b><small>Se o site Casa Conectada roda neste computador, o bot do Telegram avisa os administradores, com um botão pra encerrar o acesso na hora.</small></div><label class="chave"><input type="checkbox" id="cfgTelegram"><span></span></label></div>
           <div class="opcao"><div class="txt"><b>Aviso durante o acesso</b><small>Aparece pequeno no canto de baixo, perto do relógio, com o botão Encerrar. Vira uma bolinha sozinho e dá pra arrastar. Quem está acessando não vê ele na imagem.</small></div><span class="chip">sempre ligado</span></div>
         </div>
         <div class="grupo" id="gTela">
@@ -359,6 +360,7 @@ function desenhar() {
     be.onclick = () => api("/api/encerrar", { sessao: s.origem }).then(atualizar);
     a.appendChild(d);
   });
+  chave($("cfgTelegram"), e.cfg.avisar_telegram, v => api("/api/config", { avisar_telegram: v }));
   chave($("cfgPlaca"), e.cfg.placa_video, v => api("/api/config", { placa_video: v }));
   $("txtPlaca").textContent = "Comprime a imagem pela placa (NVIDIA, Intel ou AMD): menos atraso e o processador fica livre." + (e.codificador ? " Último acesso usou: " + e.codificador + "." : "");
   chave($("cfgAtualizar"), e.cfg.atualizar_sozinho, v => api("/api/config", { atualizar_sozinho: v }));

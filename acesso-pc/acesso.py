@@ -202,7 +202,8 @@ def ler_config():
     if not isinstance(cfg.get("catalogo"), list):
         cfg["catalogo"] = []
     cfg.setdefault("atualizar_sozinho", True)
-    cfg.setdefault("placa_video", True)  # comprimir a imagem pela placa de vídeo quando tiver
+    cfg.setdefault("placa_video", True)
+    cfg.setdefault("avisar_telegram", True)  # se o site Casa Conectada roda neste PC, ele avisa no Telegram quem entrou  # comprimir a imagem pela placa de vídeo quando tiver
     cfg.setdefault("ponte", "")  # servidor TURN (opcional), pra redes que bloqueiam conexão direta
     salvar_config(cfg)
     return cfg
@@ -858,6 +859,9 @@ class SessaoRemota:
                      "qualidade": self.app.cfg.get("qualidade"), "ficha": self.ficha})
         self.app.historia(f"{self.quem} entrou ({como})")
         self.app.sessao_mudou()
+        if self.app.cfg.get("avisar_telegram", True):
+            self.chave_fim = secrets.token_urlsafe(18)
+            threading.Thread(target=self.app.avisar_site, args=(self, como), daemon=True).start()
 
     async def encerrar(self, motivo):
         if self.encerrada:
@@ -1522,6 +1526,18 @@ class Programa:
             pass
         print(linha, flush=True)
 
+    def avisar_site(self, sessao, como):
+        """Conta pro site Casa Conectada (se ele roda neste PC) que alguém entrou: ele avisa no Telegram com botão Encerrar."""
+        corpo = json.dumps({"pc": self.cfg["nome"], "quem": sessao.quem, "como": como, "sessao": sessao.origem,
+                            "chave": sessao.chave_fim, "porta": PORTA_UI}).encode()
+        porta = int(os.environ.get("CASA_PORTA_SITE") or self.cfg.get("porta_site") or 5000)
+        try:
+            pedido = urllib.request.Request(f"http://127.0.0.1:{porta}/api/acesso/evento", data=corpo,
+                                            headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(pedido, timeout=4).read()
+        except Exception:
+            pass  # sem site neste PC: tudo bem
+
     def historia(self, texto):
         """Fica no Histórico da janela (e no registro)."""
         self.registrar(texto)
@@ -1643,7 +1659,7 @@ class Programa:
         c = self.cfg
         return {"id": c["id"], "nome": c["nome"], "versao": VERSAO, "sinal": self.estado, "sinal_detalhe": self.detalhe,
                 "sinal_url": SINAL_PADRAO, "tem_senha": bool(c.get("chave")), "pasta": ag.pasta_downloads(),
-                "cfg": {k: c[k] for k in ("iniciar_windows", "ao_fechar", "qualidade", "qps", "espera", "permissoes", "atualizar_sozinho", "placa_video")},
+                "cfg": {k: c[k] for k in ("iniciar_windows", "ao_fechar", "qualidade", "qps", "espera", "permissoes", "atualizar_sozinho", "placa_video", "avisar_telegram")},
                 "codificador": _NOME_CODIFICADOR.get(CODIFICADOR["escolhido"] or "", ""),
                 "catalogo": [dict(x, status=self.status.get(x.get("id"), {})) for x in c["catalogo"]],
                 "historico": self.hist[-100:], "sessoes": sessoes,
@@ -1675,6 +1691,8 @@ class Programa:
             c["permissoes"] = {k: bool(d["permissoes"].get(k, c["permissoes"][k])) for k in PERMISSOES_PADRAO}
         if "atualizar_sozinho" in d:
             c["atualizar_sozinho"] = bool(d["atualizar_sozinho"])
+        if "avisar_telegram" in d:
+            c["avisar_telegram"] = bool(d["avisar_telegram"])
         if "placa_video" in d:
             c["placa_video"] = CODIFICADOR["usar_placa"] = bool(d["placa_video"])
             CODIFICADOR["escolhido"] = None  # vale a partir do próximo acesso
@@ -1740,7 +1758,25 @@ class TratadorUI(BaseHTTPRequestHandler):
             return self._resposta(200, self.prog.estado_ui())
         self._resposta(404, {"erro": "não achei"})
 
+    def fim_externo(self):
+        """O site (botão Encerrar no Telegram) pede pra encerrar um acesso: só com a chave que mandamos pra ele."""
+        try:
+            n = min(int(self.headers.get("Content-Length", 0)), 4096)
+            d = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            return self._resposta(400, {"erro": "pedido estranho"})
+        p = self.prog
+        s = p.sessoes.get(str(d.get("sessao", "")))
+        chave = getattr(s, "chave_fim", "") if s else ""
+        if not s or not chave or not hmac.compare_digest(str(d.get("chave", "")), chave):
+            return self._resposta(404, {"erro": "Esse acesso já acabou."})
+        asyncio.run_coroutine_threadsafe(s.encerrar("o dono encerrou pelo Telegram"), p.loop)
+        p.historia(f"Acesso de {s.quem} encerrado pelo Telegram")
+        return self._resposta(200, {"ok": True})
+
     def do_POST(self):
+        if self._host_ok() and self.path.split("?")[0] == "/api/fim-externo":
+            return self.fim_externo()
         if not self._host_ok() or self.headers.get("X-Token") != self.prog.token_ui:
             return self._resposta(403, {"erro": "proibido"})
         try:

@@ -71,6 +71,17 @@ if sys.platform == "win32":
 DETACHED = 0x00000008 | 0x00000200  # processo solto (o novo continua quando este fecha)
 
 
+def ambiente_novo():
+    """Ambiente pra abrir outro .exe nosso: sem isto o novo pensa que é "filho" deste e usa a pasta
+    temporária deste (que some quando este fecha) - era por isso que a versão nova não abria depois de atualizar."""
+    env = dict(os.environ)
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    for chave in list(env):
+        if chave.startswith("_PYI_") or chave == "_MEIPASS2":
+            env.pop(chave, None)
+    return env
+
+
 # ---------------------------------------------------------------- vídeo: x264 rápido e com mais qualidade ----------
 _h264.MAX_BITRATE = 12_000_000
 _h264.DEFAULT_BITRATE = 3_000_000
@@ -1033,7 +1044,8 @@ def instalar_se_preciso(cfg):
     salvar_config(cfg)
     if cfg.get("iniciar_windows"):
         definir_iniciar_windows(True, destino)
-    subprocess.Popen([destino] + [a for a in sys.argv[1:] if a != "--segundo-plano"], creationflags=DETACHED, close_fds=True)
+    subprocess.Popen([destino] + [a for a in sys.argv[1:] if a != "--segundo-plano"], creationflags=DETACHED, close_fds=True,
+                     env=ambiente_novo())
     return True
 
 
@@ -1059,9 +1071,8 @@ class Atualizador:
         self.ocupado = False
 
     def rodar(self):
-        if self.prog.parar.wait(60):
-            return
-        while True:
+        self.agora.wait(60)  # espera 1 minuto depois de abrir, mas "Procurar agora" não precisa esperar
+        while not self.prog.parar.is_set():
             if self.prog.cfg.get("atualizar_sozinho", True) or self.agora.is_set():
                 self.conferir()
             self.agora.clear()
@@ -1137,7 +1148,7 @@ class Atualizador:
         if MODO_SISTEMA:
             os._exit(0)  # o serviço abre a versão nova em 2 segundos
         args = ["--atualizou"] + (["--segundo-plano"] if time.time() - self.prog.ultima_visita_ui > 10 else [])
-        subprocess.Popen([destino] + args, creationflags=DETACHED, close_fds=True)
+        subprocess.Popen([destino] + args, creationflags=DETACHED, close_fds=True, env=ambiente_novo())
         os._exit(0)
 
 

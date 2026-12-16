@@ -87,21 +87,83 @@ _h264.MAX_BITRATE = 12_000_000
 _h264.DEFAULT_BITRATE = 3_000_000
 
 
+# Placa de vídeo primeiro (NVIDIA, Intel, AMD): comprime a tela sem pesar no processador e com menos atraso.
+# Se a placa não tiver ou der erro, cai no x264 (processador), que funciona em qualquer computador.
+_ACELERADORES = ["h264_nvenc", "h264_qsv", "h264_amf"] if sys.platform == "win32" else []
+_NOME_CODIFICADOR = {"h264_nvenc": "placa de vídeo NVIDIA", "h264_qsv": "placa de vídeo Intel",
+                     "h264_amf": "placa de vídeo AMD", "libx264": "processador"}
+CODIFICADOR = {"usar_placa": True, "escolhido": None, "ruins": set(), "aviso": None}
+
+
+def _criar_codificador(nome, frame, bitrate):
+    c = av.CodecContext.create(nome, "w")
+    c.width, c.height = frame.width, frame.height
+    c.bit_rate = bitrate
+    c.framerate = fractions.Fraction(_h264.MAX_FRAME_RATE, 1)
+    c.time_base = fractions.Fraction(1, _h264.MAX_FRAME_RATE)
+    c.gop_size = _h264.MAX_FRAME_RATE * 10  # quadro completo só quando o outro lado pede
+    c.max_b_frames = 0
+    if nome == "h264_nvenc":
+        c.pix_fmt = "yuv420p"
+        c.options = {"preset": "p1", "tune": "ull", "zerolatency": "1", "rc": "cbr", "delay": "0",
+                     "forced-idr": "1", "profile": "baseline"}
+    elif nome == "h264_qsv":
+        c.pix_fmt = "nv12"
+        c.options = {"preset": "veryfast", "async_depth": "1", "look_ahead": "0", "profile": "baseline",
+                     "forced_idr": "1"}
+    elif nome == "h264_amf":
+        c.pix_fmt = "nv12"
+        c.options = {"usage": "ultralowlatency", "quality": "speed", "rc": "cbr",
+                     "profile": "constrained_baseline"}
+    else:
+        c.pix_fmt = "yuv420p"
+        c.options = {"preset": "ultrafast", "tune": "zerolatency", "profile": "baseline"}
+    c.open()
+    return c
+
+
+def _abrir_codificador(frame, bitrate):
+    """Tenta a placa de vídeo e fica com o primeiro que abrir; lembra os que falharam pra não tentar de novo."""
+    if CODIFICADOR["escolhido"] and CODIFICADOR["escolhido"] not in CODIFICADOR["ruins"]:
+        opcoes = [CODIFICADOR["escolhido"]]
+    else:
+        opcoes = [n for n in _ACELERADORES if n not in CODIFICADOR["ruins"]] if CODIFICADOR["usar_placa"] else []
+    for nome in opcoes + ["libx264"]:
+        try:
+            c = _criar_codificador(nome, frame, bitrate)
+        except Exception as e:
+            CODIFICADOR["ruins"].add(nome)
+            if nome != "libx264":
+                continue
+            raise
+        if CODIFICADOR["escolhido"] != nome:
+            CODIFICADOR["escolhido"] = nome
+            CODIFICADOR["aviso"] and CODIFICADOR["aviso"](f"Imagem comprimida pelo(a) {_NOME_CODIFICADOR.get(nome, nome)}.")
+        return c
+
+
 def _codificar_rapido(self, frame, force_keyframe):
-    """Igual ao do aiortc, mas com o x264 no modo mais rápido (pra tela não atrasar) e sem limite de 720p."""
+    """Igual ao do aiortc, mas usando a placa de vídeo quando dá, no modo mais rápido e sem limite de 720p."""
     if self.codec and (frame.width != self.codec.width or frame.height != self.codec.height
-                       or abs(self.target_bitrate - self.codec.bit_rate) / self.codec.bit_rate > 0.1):
+                       or abs(self.target_bitrate - self.codec.bit_rate) / self.codec.bit_rate > 0.2):
         self.reset()
-    frame.pict_type = av.video.frame.PictureType.I if force_keyframe else av.video.frame.PictureType.NONE
     if self.codec is None:
-        self.codec = av.CodecContext.create("libx264", "w")
-        self.codec.width, self.codec.height = frame.width, frame.height
-        self.codec.bit_rate = self.target_bitrate
-        self.codec.pix_fmt = "yuv420p"
-        self.codec.framerate = fractions.Fraction(_h264.MAX_FRAME_RATE, 1)
-        self.codec.time_base = fractions.Fraction(1, _h264.MAX_FRAME_RATE)
-        self.codec.options = {"preset": "ultrafast", "tune": "zerolatency", "profile": "baseline"}
-    dados = b"".join(bytes(p) for p in self.codec.encode(frame))
+        self.codec = _abrir_codificador(frame, self.target_bitrate)
+    if frame.format.name != self.codec.pix_fmt:
+        frame = frame.reformat(format=self.codec.pix_fmt)
+    frame.pict_type = av.video.frame.PictureType.I if force_keyframe else av.video.frame.PictureType.NONE
+    try:
+        pacotes = self.codec.encode(frame)
+    except Exception:
+        if self.codec.name == "libx264":
+            raise
+        CODIFICADOR["ruins"].add(self.codec.name)  # a placa falhou no meio: volta pro processador
+        CODIFICADOR["escolhido"] = None
+        self.reset()
+        self.codec = _abrir_codificador(frame, self.target_bitrate)
+        frame.pict_type = av.video.frame.PictureType.I
+        pacotes = self.codec.encode(frame.reformat(format=self.codec.pix_fmt))
+    dados = b"".join(bytes(p) for p in pacotes)
     if dados:
         yield from self._split_bitstream(dados)
 
@@ -140,6 +202,7 @@ def ler_config():
     if not isinstance(cfg.get("catalogo"), list):
         cfg["catalogo"] = []
     cfg.setdefault("atualizar_sozinho", True)
+    cfg.setdefault("placa_video", True)  # comprimir a imagem pela placa de vídeo quando tiver
     cfg.setdefault("ponte", "")  # servidor TURN (opcional), pra redes que bloqueiam conexão direta
     salvar_config(cfg)
     return cfg
@@ -1255,6 +1318,8 @@ class Programa:
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
         self.parar = threading.Event()
+        CODIFICADOR["usar_placa"] = bool(self.cfg.get("placa_video", True))
+        CODIFICADOR["aviso"] = self.registrar
         self.fichas = {}  # ficha -> {"quem", "perm", "expira"} (pra voltar sozinho se a conexão cair)
         self._macs = None
         self.placas = []
@@ -1578,7 +1643,8 @@ class Programa:
         c = self.cfg
         return {"id": c["id"], "nome": c["nome"], "versao": VERSAO, "sinal": self.estado, "sinal_detalhe": self.detalhe,
                 "sinal_url": SINAL_PADRAO, "tem_senha": bool(c.get("chave")), "pasta": ag.pasta_downloads(),
-                "cfg": {k: c[k] for k in ("iniciar_windows", "ao_fechar", "qualidade", "qps", "espera", "permissoes", "atualizar_sozinho")},
+                "cfg": {k: c[k] for k in ("iniciar_windows", "ao_fechar", "qualidade", "qps", "espera", "permissoes", "atualizar_sozinho", "placa_video")},
+                "codificador": _NOME_CODIFICADOR.get(CODIFICADOR["escolhido"] or "", ""),
                 "catalogo": [dict(x, status=self.status.get(x.get("id"), {})) for x in c["catalogo"]],
                 "historico": self.hist[-100:], "sessoes": sessoes,
                 "chat_novas": sum(s.chat_novas for s in self.sessoes.values()),
@@ -1609,6 +1675,10 @@ class Programa:
             c["permissoes"] = {k: bool(d["permissoes"].get(k, c["permissoes"][k])) for k in PERMISSOES_PADRAO}
         if "atualizar_sozinho" in d:
             c["atualizar_sozinho"] = bool(d["atualizar_sozinho"])
+        if "placa_video" in d:
+            c["placa_video"] = CODIFICADOR["usar_placa"] = bool(d["placa_video"])
+            CODIFICADOR["escolhido"] = None  # vale a partir do próximo acesso
+            CODIFICADOR["ruins"].clear()
         if isinstance(d.get("ponte"), dict):
             antiga = c.get("ponte") if isinstance(c.get("ponte"), dict) else {}
             url = str(d["ponte"].get("url", "")).strip()[:500]

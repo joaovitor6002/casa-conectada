@@ -209,6 +209,7 @@
         <div class="grupo" id="gTela">
           <div class="opcao"><div class="txt"><b>Qualidade inicial</b><small>Quem acessa pode trocar durante o acesso.</small></div><select id="cfgQualidade"><option value="fluida">Fluida (mais rápida)</option><option value="rapida">Rápida</option><option value="normal">Normal</option><option value="alta">Alta (mais nítida)</option></select></div>
           <div class="opcao"><div class="txt"><b>Quadros por segundo (máximo)</b><small>Mais quadros = mais suave, mas usa mais internet.</small></div><select id="cfgQps"><option value="15">15</option><option value="30">30</option><option value="60">60</option></select></div>
+          <div class="opcao"><div class="txt"><b>Usar a placa de vídeo</b><small id="txtPlaca">Comprime a imagem pela placa (NVIDIA, Intel ou AMD): menos atraso e o processador fica livre. Se der problema, desligue.</small></div><label class="chave"><input type="checkbox" id="cfgPlaca"><span></span></label></div>
         </div>
         <div class="grupo" id="gArquivos">
           <div class="opcao"><div class="txt"><b>Pasta dos arquivos recebidos</b><small id="txtPasta"></small></div><button class="sec pequeno" id="abrirPasta">Abrir pasta</button></div>
@@ -358,6 +359,8 @@ function desenhar() {
     be.onclick = () => api("/api/encerrar", { sessao: s.origem }).then(atualizar);
     a.appendChild(d);
   });
+  chave($("cfgPlaca"), e.cfg.placa_video, v => api("/api/config", { placa_video: v }));
+  $("txtPlaca").textContent = "Comprime a imagem pela placa (NVIDIA, Intel ou AMD): menos atraso e o processador fica livre." + (e.codificador ? " Último acesso usou: " + e.codificador + "." : "");
   chave($("cfgAtualizar"), e.cfg.atualizar_sozinho, v => api("/api/config", { atualizar_sozinho: v }));
   $("txtAtualizacao").textContent = "Versão " + e.versao + ". " + (e.atualizacao || (e.cfg.atualizar_sozinho ? "Procura versão nova sozinho a cada 6 horas." : "Atualizar sozinho está desligado."));
   if (document.activeElement.parentElement !== $("ponteUrl").parentElement) { $("ponteUrl").value = e.ponte.url; $("ponteUsuario").value = e.ponte.usuario; $("ponteSenha").placeholder = e.ponte.tem_senha ? "(senha salva)" : "Senha (só pra turn:)"; }

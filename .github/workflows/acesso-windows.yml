@@ -25,6 +25,8 @@ jobs:
       - name: Versão
         shell: bash
         run: echo "2.2.${{ github.run_number }}" > acesso-pc/ui/versao.txt
+      - name: Conferir se dá pra usar a placa de vídeo (NVIDIA/Intel/AMD)
+        run: python -c "import av; print([c for c in ('h264_nvenc','h264_qsv','h264_amf') if c in av.codecs_available])"
       - name: Testar (liga no ponto de encontro de verdade)
         run: python acesso-pc/acesso.py --teste
       - name: Montar o .exe

@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Instalar
-        run: pip install aiortc pystray pillow PyAudioWPatch pyinstaller
+        run: pip install aiortc pystray pillow PyAudioWPatch pyinstaller segno
       - name: Versão
         shell: bash
         run: echo "2.2.${{ github.run_number }}" > acesso-pc/ui/versao.txt
@@ -33,7 +33,7 @@ jobs:
         run: >
           pyinstaller --onefile --noconsole --name CasaConectadaAcesso --icon acesso-pc/icone.ico
           --paths servidor --paths acesso-pc --hidden-import agente --hidden-import rede --hidden-import pystray._win32
-          --hidden-import pyaudiowpatch --hidden-import servico
+          --hidden-import pyaudiowpatch --hidden-import servico --hidden-import segno
           --add-data "acesso-pc/ui;ui"
           --collect-all aiortc --collect-all av --collect-all aioice --collect-all pylibsrtp
           acesso-pc/acesso.py

@@ -85,6 +85,7 @@
   .chave span::after { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; border-radius: 50%; background: #fff; transition: .15s; }
   .chave input:checked + span { background: var(--destaque2); }
   .chave input:checked + span::after { transform: translateX(20px); }
+  .escondido { display: none !important; }
   .forca { height: 6px; border-radius: 3px; background: #2A3A66; margin-top: 6px; overflow: hidden; }
   .forca i { display: block; height: 100%; width: 0; background: var(--perigo); transition: .2s; }
   /* chat */
@@ -195,6 +196,13 @@
         <div class="grupo" id="gSeguranca">
           <div class="opcao"><div class="txt"><b>Senha para entrar sem aceitar aqui</b><small id="txtSenha">Sem senha: sempre pergunta na tela.</small><div class="forca"><i id="forcaSenha"></i></div></div>
             <div style="display:flex;gap:8px;max-width:340px"><input type="password" id="cfgSenha" placeholder="Nova senha (6+)"><button class="pequeno" id="salvarSenha">Salvar</button><button class="sec pequeno" id="apagarSenha">Apagar</button></div></div>
+          <div class="opcao" style="display:block"><div class="txt"><b>Código de 6 dígitos (mais segurança)</b><small id="txt2fa">Além da senha, pede o código que muda a cada 30 segundos num app autenticador do celular (Google Authenticator, Microsoft Authenticator, o app Senhas do iPhone...). Mesmo que alguém descubra a senha, não entra.</small></div>
+            <div class="linha" style="margin-top:10px"><button class="pequeno" id="ligar2fa">Ligar</button><button class="sec pequeno escondido" id="desligar2fa">Desligar</button></div>
+            <div id="caixa2fa" class="escondido" style="margin-top:12px;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+              <div id="qr2fa" style="background:#fff;border-radius:10px;padding:6px;line-height:0"></div>
+              <div style="flex:1;min-width:220px"><small>1. No app autenticador, toque em + e leia este QR code (ou digite a chave: <code id="seg2fa" style="user-select:all"></code>).<br>2. Digite aqui o código que apareceu:</small>
+                <div style="display:flex;gap:8px;margin-top:8px;max-width:260px"><input id="cod2fa" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code"><button class="pequeno" id="confirmar2fa">Confirmar</button></div></div>
+            </div></div>
           <div class="opcao"><div class="txt"><b>O que a pessoa pode fazer, por padrão</b><small>Dá pra mudar na hora de aceitar e durante o acesso.</small></div>
             <div class="perms" id="cfgPerms"></div></div>
           <div class="opcao"><div class="txt"><b>Tempo pra responder um pedido</b><small>Sem resposta nesse tempo, ninguém entra.</small></div><select id="cfgEspera"><option value="20">20 segundos</option><option value="30">30 segundos</option><option value="60">1 minuto</option></select></div>
@@ -312,6 +320,10 @@ function desenhar() {
   const pronto = e.sinal === "pronto";
   for (const c of [$("chipStatus"), $("chipSinal2")]) { c.textContent = pronto ? "Pronto pra acesso" : (e.sinal === "sem_internet" ? "Sem internet" : "Conectando..."); c.className = "chip" + (pronto ? "" : " ruim"); }
   $("dicaSenha").textContent = e.tem_senha ? "Com a senha, a pessoa entra direto. Sem ela, você aceita aqui." : "Sem senha: quem pedir acesso precisa que você aceite aqui.";
+  $("ligar2fa").classList.toggle("escondido", e.tem_2fa); $("desligar2fa").classList.toggle("escondido", !e.tem_2fa);
+  $("ligar2fa").disabled = !e.tem_senha;
+  if (e.tem_2fa) $("caixa2fa").classList.add("escondido");
+  $("txt2fa").textContent = e.tem_2fa ? "Ligado: quem entra com a senha também precisa do código do app autenticador." : (e.tem_senha ? "Além da senha, pede o código que muda a cada 30 segundos num app autenticador do celular (Google Authenticator, Microsoft Authenticator, o app Senhas do iPhone...). Mesmo que alguém descubra a senha, não entra." : "Crie uma senha primeiro: o código vem junto com ela.");
   $("txtSenha").textContent = e.tem_senha ? "Senha definida: com ela, entra direto." : "Sem senha: sempre pergunta na tela.";
   $("txtSinal").textContent = e.sinal_url + (e.sinal_detalhe ? " — " + e.sinal_detalhe : "");
   $("txtPasta").textContent = e.pasta;
@@ -393,6 +405,23 @@ function desenhar() {
 async function atualizar() { try { estado = await api("/api/estado"); desenhar(); } catch (e) { /* o programa fechou */ } }
 $("cfgNome").addEventListener("change", e => api("/api/config", { nome: e.target.value }).then(atualizar));
 $("cfgFechar").onchange = e => api("/api/config", { ao_fechar: e.target.value });
+$("ligar2fa").onclick = async () => {
+  try {
+    const r = await api("/api/2fa", { acao: "novo" });
+    $("qr2fa").innerHTML = r.qr || ""; $("qr2fa").classList.toggle("escondido", !r.qr);
+    $("seg2fa").textContent = r.segredo.replace(/(.{4})/g, "$1 ").trim();
+    $("caixa2fa").classList.remove("escondido"); $("cod2fa").value = ""; $("cod2fa").focus();
+  } catch (err) { toast(err.message); }
+};
+$("confirmar2fa").onclick = async () => {
+  try { await api("/api/2fa", { acao: "confirmar", codigo: $("cod2fa").value }); $("caixa2fa").classList.add("escondido"); toast("Código ligado!"); atualizar(); }
+  catch (err) { toast(err.message); }
+};
+$("cod2fa").onkeydown = ev => { if (ev.key === "Enter") $("confirmar2fa").click(); };
+$("desligar2fa").onclick = async () => {
+  if (!confirm("Desligar o código de 6 dígitos? Aí só a senha basta pra entrar.")) return;
+  try { await api("/api/2fa", { acao: "desligar" }); toast("Código desligado."); atualizar(); } catch (err) { toast(err.message); }
+};
 $("cfgQualidade").onchange = e => api("/api/config", { qualidade: e.target.value });
 $("cfgQps").onchange = e => api("/api/config", { qps: Number(e.target.value) });
 $("cfgEspera").onchange = e => api("/api/config", { espera: Number(e.target.value) });

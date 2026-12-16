@@ -10,6 +10,7 @@ Precisa: pip install aiortc pystray pillow   (+ PyAudioWPatch no Windows, pro so
 """
 import array
 import asyncio
+import base64
 import collections
 import concurrent.futures
 import fractions
@@ -21,6 +22,7 @@ import os
 import secrets
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -93,6 +95,26 @@ _ACELERADORES = ["h264_nvenc", "h264_qsv", "h264_amf"] if sys.platform == "win32
 _NOME_CODIFICADOR = {"h264_nvenc": "placa de vídeo NVIDIA", "h264_qsv": "placa de vídeo Intel",
                      "h264_amf": "placa de vídeo AMD", "libx264": "processador"}
 CODIFICADOR = {"usar_placa": True, "escolhido": None, "ruins": set(), "aviso": None}
+
+
+# ---------------------------------------------------------------- código de 6 dígitos (app autenticador) ----------
+def totp_codigo(segredo, contador):
+    k = base64.b32decode(segredo + "=" * (-len(segredo) % 8))
+    h = hmac.new(k, struct.pack(">Q", contador), hashlib.sha1).digest()
+    o = h[-1] & 15
+    return "%06d" % ((struct.unpack(">I", h[o:o + 4])[0] & 0x7FFFFFFF) % 1000000)
+
+
+def totp_confere(segredo, codigo, ultimo=0):
+    """Devolve o contador usado (pra não aceitar o mesmo código duas vezes) ou None."""
+    codigo = "".join(ch for ch in str(codigo) if ch.isdigit())
+    if len(codigo) != 6 or not segredo:
+        return None
+    agora = int(time.time() // 30)
+    for c in (agora - 1, agora, agora + 1):  # aceita 30 s de diferença no relógio
+        if c > ultimo and hmac.compare_digest(totp_codigo(segredo, c), codigo):
+            return c
+    return None
 
 
 def _criar_codificador(nome, frame, bitrate):
@@ -612,7 +634,8 @@ class SessaoRemota:
                 asyncio.ensure_future(self.mensagem(msg))
             self.mandar({"t": "oi", "nonce": self.nonce, "nome": self.app.cfg["nome"],
                          "so": "windows" if sys.platform == "win32" else sys.platform,
-                         "pede_senha": bool(self.app.cfg.get("chave")), "monitores": ag.listar_monitores(), "versao": VERSAO,
+                         "pede_senha": bool(self.app.cfg.get("chave")),
+                         "pede_codigo": bool(self.app.cfg.get("chave") and self.app.cfg.get("totp")), "monitores": ag.listar_monitores(), "versao": VERSAO,
                          "macs": self.app.macs(), "recursos": ["som", "pegar_arquivos", "energia", "ficha", "chat", "bloqueio"] + (["ctrl_alt_del"] if MODO_SISTEMA else [])})
 
         @pc.on("connectionstatechange")
@@ -818,19 +841,30 @@ class SessaoRemota:
         prova = str(m.get("prova", ""))
         if chave and prova:
             certa = hmac.new(bytes.fromhex(chave), self.nonce.encode(), hashlib.sha256).hexdigest()
-            if hmac.compare_digest(certa, prova):
+            segredo = self.app.cfg.get("totp")
+            usado = None
+            if hmac.compare_digest(certa, prova) and segredo:
+                if not str(m.get("codigo", "")).strip():
+                    self.mandar({"t": "pede_codigo", "nonce": self.nonce})  # senha certa: falta o código
+                    return
+                usado = totp_confere(segredo, m.get("codigo"), int(self.app.cfg.get("totp_ultimo", 0)))
+            if hmac.compare_digest(certa, prova) and (not segredo or usado):
+                if usado:
+                    self.app.cfg["totp_ultimo"] = usado
+                    salvar_config(self.app.cfg)
                 self.cancelar_pergunta.set()
-                self.liberar("com a senha")
+                self.liberar("com a senha e o código" if usado else "com a senha")
                 return
             self.erros_senha += 1
-            self.app.historia(f"Senha errada de {self.quem}")
+            errou_codigo = hmac.compare_digest(certa, prova)
+            self.app.historia(f"Código errado de {self.quem}" if errou_codigo else f"Senha errada de {self.quem}")
             if self.erros_senha >= 3:
-                self.mandar({"t": "recusado", "motivo": "Senha errada 3 vezes."})
+                self.mandar({"t": "recusado", "motivo": "Errou a senha ou o código 3 vezes."})
                 await self.encerrar("senha errada")
                 return
             await asyncio.sleep(1.5 * self.erros_senha)  # devagar pra ninguém ficar chutando
             self.nonce = secrets.token_hex(16)
-            self.mandar({"t": "senha_errada", "nonce": self.nonce})
+            self.mandar({"t": "codigo_errado" if errou_codigo else "senha_errada", "nonce": self.nonce})
             return
         self.mandar({"t": "esperando", "texto": "Esperando aceitarem no computador..."})
         if self.perguntando:
@@ -1658,7 +1692,7 @@ class Programa:
                             "minutos": int((time.time() - s.inicio) // 60), "permissoes": s.perm, "chat": s.chat[-100:]})
         c = self.cfg
         return {"id": c["id"], "nome": c["nome"], "versao": VERSAO, "sinal": self.estado, "sinal_detalhe": self.detalhe,
-                "sinal_url": SINAL_PADRAO, "tem_senha": bool(c.get("chave")), "pasta": ag.pasta_downloads(),
+                "sinal_url": SINAL_PADRAO, "tem_senha": bool(c.get("chave")), "tem_2fa": bool(c.get("chave") and c.get("totp")), "pasta": ag.pasta_downloads(),
                 "cfg": {k: c[k] for k in ("iniciar_windows", "ao_fechar", "qualidade", "qps", "espera", "permissoes", "atualizar_sozinho", "placa_video", "avisar_telegram")},
                 "codificador": _NOME_CODIFICADOR.get(CODIFICADOR["escolhido"] or "", ""),
                 "catalogo": [dict(x, status=self.status.get(x.get("id"), {})) for x in c["catalogo"]],
@@ -1788,6 +1822,7 @@ class TratadorUI(BaseHTTPRequestHandler):
         rota = self.path.split("?", 1)[0]
         try:
             sensivel = {"/api/senha": "mudar a senha de acesso", "/api/desinstalar": "desinstalar o programa",
+                        "/api/2fa": "mudar o código de 6 dígitos",
                         "/api/servico": "desligar o modo serviço"}.get(rota)
             if rota == "/api/config" and ("permissoes" in d or "ponte" in d):
                 sensivel = "mudar o que quem acessa pode fazer" if "permissoes" in d else "mudar a ponte"
@@ -1795,6 +1830,34 @@ class TratadorUI(BaseHTTPRequestHandler):
                 return self._resposta(403, {"erro": "Não foi confirmado na tela do computador."})
             if rota == "/api/config":
                 p.mudar_config(d)
+            elif rota == "/api/2fa":
+                acao = d.get("acao")
+                if acao == "novo":
+                    if not p.cfg.get("chave"):
+                        return self._resposta(400, {"erro": "Primeiro crie uma senha de acesso: o código vem junto com ela."})
+                    p.totp_pendente = base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+                    uri = (f"otpauth://totp/Casa%20Conectada:{urllib.parse.quote(p.cfg['nome'])}?secret={p.totp_pendente}"
+                           f"&issuer=Casa%20Conectada&digits=6&period=30")
+                    try:
+                        import segno
+                        qr = segno.make(uri, error="m").svg_inline(scale=5, dark="#111", light="#fff", border=2)
+                    except Exception:
+                        qr = ""
+                    return self._resposta(200, {"segredo": p.totp_pendente, "uri": uri, "qr": qr})
+                if acao == "confirmar":
+                    pendente = getattr(p, "totp_pendente", "")
+                    usado = totp_confere(pendente, d.get("codigo", ""))
+                    if not usado:
+                        return self._resposta(400, {"erro": "Código não bateu. Confira a hora do celular e digite o código que está aparecendo agora."})
+                    p.cfg.update(totp=pendente, totp_ultimo=usado)
+                    p.totp_pendente = ""
+                    salvar_config(p.cfg)
+                    p.historia("Código de 6 dígitos ligado: quem entrar com a senha também precisa do código.")
+                elif acao == "desligar":
+                    p.cfg.pop("totp", None)
+                    p.cfg.pop("totp_ultimo", None)
+                    salvar_config(p.cfg)
+                    p.historia("Código de 6 dígitos desligado.")
             elif rota == "/api/senha":
                 senha = str(d.get("senha", ""))
                 if senha and len(senha) < 6:

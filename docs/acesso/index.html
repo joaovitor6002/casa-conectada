@@ -758,6 +758,20 @@ function estadoSessao(o) {
     e.appendChild(f);
     if (!TOQUE) setTimeout(function () { c.focus(); }, 50);
   }
+  if (o.codigo) {
+    const f = el("form"), c = el("input"); c.inputMode = "numeric"; c.maxLength = 6; c.placeholder = "000000";
+    c.autocomplete = "one-time-code"; c.style.letterSpacing = "4px"; c.style.textAlign = "center";
+    const b = el("button", "", "Entrar"); f.appendChild(c); f.appendChild(b);
+    c.addEventListener("input", function () { c.value = c.value.replace(/\D/g, "").slice(0, 6); if (c.value.length === 6) f.requestSubmit(); });
+    f.addEventListener("submit", async function (ev) {
+      ev.preventDefault();
+      if (c.value.length !== 6 || !S.chave) return;
+      estadoSessao({ texto: "Conferindo o código...", girando: true });
+      mandar({ t: "entrar", prova: await provar(S.chave, S.nonce), codigo: c.value });
+    });
+    e.appendChild(f);
+    setTimeout(function () { c.focus(); }, 50);
+  }
   if (o.botoes) {
     const b = el("div", "botoes");
     if (o.ligar && macsDe(S.alvo).length) {
@@ -927,6 +941,10 @@ async function mensagemDoHost(dados) {
     estadoSessao({ texto: (S.reconectarAte ? "Voltou, mas precisa aceitarem de novo. " : "") + "Esperando aceitarem na tela do " + (S.nomeReal || S.nomeHost) + "...", girando: true,
                    senha: S.pedeSenha ? "Ou digite a senha dele" : "" });
     S.reconectarAte = 0;
+  } else if (m.t === "pede_codigo" || m.t === "codigo_errado") {
+    S.nonce = m.nonce; S.reconectarAte = 0;
+    mostrarStatus("falta o código", true);
+    estadoSessao({ texto: (m.t === "codigo_errado" ? "Código errado. " : "") + "Digite o código de 6 dígitos do app autenticador:", codigo: true, botoes: true });
   } else if (m.t === "senha_errada") {
     S.nonce = m.nonce; S.chave = ""; guardarChave(S.alvo, ""); S.reconectarAte = 0;
     estadoSessao({ texto: "Senha errada. Tente de novo:", senha: "Senha do " + (S.nomeReal || S.nomeHost), botoes: true });

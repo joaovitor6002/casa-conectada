@@ -4068,6 +4068,17 @@ def ler_temperaturas():
                 temps["placa"] = round(max(valores) / 10 - 273.15, 1)
         except (OSError, subprocess.TimeoutExpired, ValueError):
             pass
+    if "gpu" not in temps and sys.platform == "win32":  # placa NVIDIA: o próprio driver diz a temperatura
+        try:
+            r = subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,utilization.gpu", "--format=csv,noheader,nounits"],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, creationflags=SEM_JANELA)
+            partes = [x.strip() for x in r.stdout.splitlines()[0].split(",")] if r.returncode == 0 and r.stdout.strip() else []
+            if partes and partes[0].isdigit():
+                temps["gpu"] = float(partes[0])
+            if len(partes) > 1 and partes[1].isdigit():
+                _cache_temperatura["gpu_uso"] = int(partes[1])
+        except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+            pass
     _cache_temperatura.update(t=time.time(), valor=temps or None)
     return temps or None
 
@@ -4102,6 +4113,8 @@ def status_do_pc():
                 _cache_temperatura["lendo"] = False
         threading.Thread(target=atualizar, daemon=True).start()
     info["temperaturas"] = _cache_temperatura["valor"]
+    if _cache_temperatura.get("gpu_uso") is not None:
+        info["gpu_pct"] = _cache_temperatura["gpu_uso"]
     return info
 
 
@@ -4137,10 +4150,69 @@ def texto_popup(texto):
     return re.sub(r"[\x00-\x1f\"'`$\\%^&|<>]", "", str(texto)).strip()[:150]
 
 
+_FERRAMENTAS_STEAM = {"228980", "1070560", "1391110", "1628350", "1493710", "2180100", "250820", "1826330"}
+
+
+def pastas_steam():
+    """Pastas de biblioteca da Steam neste PC (a principal e as de outros discos)."""
+    principal = ""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
+            principal = winreg.QueryValueEx(k, "SteamPath")[0]
+    except (OSError, ImportError):
+        pass
+    for padrao in (principal, r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"):
+        if padrao and Path(padrao, "steamapps").is_dir():
+            principal = padrao
+            break
+    else:
+        return []
+    pastas = [Path(principal, "steamapps")]
+    try:
+        texto = Path(principal, "steamapps", "libraryfolders.vdf").read_text(encoding="utf-8", errors="replace")
+        for caminho in re.findall(r'"path"\s+"([^"]+)"', texto):
+            p = Path(caminho.replace("\\\\", "\\"), "steamapps")
+            if p.is_dir() and p not in pastas:
+                pastas.append(p)
+    except OSError:
+        pass
+    return pastas
+
+
+def listar_jogos_steam():
+    jogos = {}
+    for pasta in pastas_steam():
+        for arq in pasta.glob("appmanifest_*.acf"):
+            try:
+                texto = arq.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            campos = dict(re.findall(r'"(appid|name|StateFlags|SizeOnDisk|LastPlayed)"\s+"([^"]*)"', texto))
+            appid = campos.get("appid", "")
+            if not appid.isdigit() or appid in _FERRAMENTAS_STEAM or "redistributable" in campos.get("name", "").lower():
+                continue
+            if not int(campos.get("StateFlags", "0") or 0) & 4:  # 4 = instalado e pronto pra jogar
+                continue
+            jogos[appid] = {"appid": appid, "nome": campos.get("name", appid)[:80],
+                            "gb": round(int(campos.get("SizeOnDisk", "0") or 0) / 1024 ** 3, 1),
+                            "jogado": int(campos.get("LastPlayed", "0") or 0)}
+    return sorted(jogos.values(), key=lambda j: (-j["jogado"], j["nome"].lower()))
+
+
 def executar_no_pc(acao, texto=""):
     """Roda uma ação NESTE computador. Devolve (ok, resultado)."""
     if acao == "info":
         return True, info_deste_pc()
+    if acao == "jogos":
+        return True, listar_jogos_steam() if sys.platform == "win32" else []
+    if acao == "jogo":
+        appid = "".join(ch for ch in str(texto) if ch.isdigit())[:10]
+        jogo = next((j for j in listar_jogos_steam() if j["appid"] == appid), None) if sys.platform == "win32" else None
+        if not jogo:
+            return False, "Esse jogo não está instalado na Steam deste computador."
+        os.startfile(f"steam://rungameid/{appid}")
+        return True, jogo["nome"]
     if sys.platform.startswith("linux"):
         return executar_no_linux(acao)
     if sys.platform != "win32":
@@ -4183,7 +4255,7 @@ def executar_no_pc(acao, texto=""):
     return False, "ação desconhecida"
 
 
-ACOES_PC = {"info", "bloquear", "suspender", "desligar", "reiniciar", "cancelar", "mensagem", "atualizar",
+ACOES_PC = {"info", "bloquear", "suspender", "desligar", "reiniciar", "cancelar", "mensagem", "atualizar", "jogos", "jogo",
             "inicio_on", "inicio_off"}
 
 
@@ -4944,6 +5016,7 @@ def fazer_backup(motivo=""):
                     if f.is_file():
                         z.write(f, f"{pasta.name}/{f.name}")
     os.replace(temp, destino)
+    copiar_backup_pra_nuvem(destino)
     # guarda os 14 diários mais novos e os 5 mais novos de cada outro tipo
     grupos = {}
     for p in sorted(PASTA_BACKUPS.glob("casa-*.zip"), reverse=True):
@@ -4955,6 +5028,53 @@ def fazer_backup(motivo=""):
             except OSError:
                 pass
     return nome
+
+
+ARQ_BACKUP_NUVEM = PASTA_DADOS / "backup_nuvem.json"
+
+
+def pasta_onedrive():
+    for p in (os.environ.get("OneDrive"), os.environ.get("OneDriveConsumer"), str(Path.home() / "OneDrive")):
+        if p and Path(p).is_dir():
+            return Path(p)
+    return None
+
+
+def config_backup_nuvem():
+    cfg = ler_json(ARQ_BACKUP_NUVEM, {})
+    od = pasta_onedrive()
+    return {"ligado": bool(cfg.get("ligado", True)) and od is not None, "tem_onedrive": od is not None,
+            "pasta": str(od / "Casa Conectada - backups") if od else "", "ultimo": cfg.get("ultimo", ""),
+            "erro": cfg.get("erro", "")}
+
+
+def copiar_backup_pra_nuvem(arquivo):
+    """Guarda uma cópia no OneDrive (que sobe pra nuvem sozinho): se o PC der problema, os dados da casa não se perdem.
+    Chaves e tokens nunca entram no backup (e as senhas dos logins ficam só embaralhadas, nunca em texto)."""
+    cfg = config_backup_nuvem()
+    if not cfg["ligado"]:
+        return
+    salvo = ler_json(ARQ_BACKUP_NUVEM, {})
+    try:
+        pasta = Path(cfg["pasta"])
+        pasta.mkdir(exist_ok=True)
+        shutil.copy2(arquivo, pasta / Path(arquivo).name)
+        for velho in sorted(pasta.glob("casa-*.zip"), reverse=True)[7:]:  # 7 cópias na nuvem bastam
+            velho.unlink()
+        salvo.update(ultimo=Path(arquivo).name, erro="")
+    except OSError as erro:
+        salvo["erro"] = str(erro)[:200]
+    salvar_json(ARQ_BACKUP_NUVEM, salvo)
+
+
+@app.route("/api/backups/nuvem", methods=["GET", "POST"])
+@exige_admin
+def rota_backup_nuvem():
+    if request.method == "POST":
+        salvo = ler_json(ARQ_BACKUP_NUVEM, {})
+        salvo["ligado"] = bool((request.get_json(silent=True) or {}).get("ligado"))
+        salvar_json(ARQ_BACKUP_NUVEM, salvo)
+    return jsonify(config_backup_nuvem())
 
 
 def lista_backups():

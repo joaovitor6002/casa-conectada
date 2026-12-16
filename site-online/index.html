@@ -966,6 +966,12 @@
             </div>
             <p class="detalhe" style="margin-top:10px">Desligar e reiniciar esperam 1 minuto e avisam na tela, dá tempo de cancelar.</p>
           </div>
+          <div class="painel so-admin">
+            <h3>Jogos da Steam</h3>
+            <p class="detalhe" style="margin-bottom:10px">Abre o jogo de longe pra ele já ir carregando (a Steam precisa estar logada nesse computador).</p>
+            <button id="pcVerJogos" class="cinza">Ver jogos instalados</button>
+            <div id="pcJogos" style="margin-top:10px"></div>
+          </div>
           <div class="painel">
             <h3>Mostrar mensagem na tela</h3>
             <div class="linha-chat">
@@ -1245,6 +1251,10 @@
           </div>
           <p id="avisoBackup" class="detalhe" style="min-height:20px;margin-bottom:10px"></p>
           <div id="listaBackups"></div>
+          <div class="painel" id="painelBackupNuvem" style="margin-top:14px">
+            <label class="chave"><input type="checkbox" id="backupNuvem"> <strong>Guardar uma cópia no OneDrive</strong></label>
+            <p class="detalhe" id="txtBackupNuvem" style="margin-top:6px">As 7 últimas ficam numa pasta do OneDrive, que sobe pra nuvem sozinho. Se o PC quebrar, os dados da casa não se perdem.</p>
+          </div>
           <p class="detalhe" style="margin-top:12px">Restaurar volta tudo para como estava naquele dia (antes ele guarda uma cópia de agora, por segurança) e religa o servidor. Os outros servidores recebem a versão restaurada pela sincronização.</p>
         </section>
 
@@ -2374,6 +2384,7 @@
       pegar("painelTelaPc").classList.toggle("escondido", !a.agente);
       pegar("pcLigar").classList.toggle("escondido", !a.mac);
       pegar("avisoPc").textContent = "";
+      pegar("pcJogos").innerHTML = "";
       window.scrollTo(0, 0);
       carregarInfoPc();
     }
@@ -2435,6 +2446,32 @@
         armado = false;
         acaoPc(acao);
       });
+    });
+    pegar("pcVerJogos").addEventListener("click", async function () {
+      const caixa = pegar("pcJogos");
+      caixa.innerHTML = "";
+      caixa.appendChild(criar("p", "detalhe", "Procurando os jogos..."));
+      try {
+        const r = await postar("/api/dispositivos/" + encodeURIComponent(pcAtual.id) + "/pc", { acao: "jogos" });
+        caixa.innerHTML = "";
+        if (!r.resultado || !r.resultado.length) { caixa.appendChild(criar("p", "detalhe", "Nenhum jogo da Steam instalado nesse computador.")); return; }
+        r.resultado.forEach(function (j) {
+          const item = criar("div", "item");
+          item.appendChild(criar("span", "texto", j.nome + (j.gb ? " · " + j.gb + " GB" : "")));
+          const b = criar("button", "", "Abrir");
+          b.addEventListener("click", async function () {
+            b.disabled = true; b.textContent = "Abrindo...";
+            try { await postar("/api/dispositivos/" + encodeURIComponent(pcAtual.id) + "/pc", { acao: "jogo", texto: j.appid }); b.textContent = "Aberto ✓"; }
+            catch (erro) { b.textContent = "Abrir"; pegar("avisoPc").textContent = erro.message === "sem_agente" ? "Esse computador não respondeu." : erro.message; }
+            setTimeout(function () { b.disabled = false; b.textContent = "Abrir"; }, 5000);
+          });
+          item.appendChild(b);
+          caixa.appendChild(item);
+        });
+      } catch (erro) {
+        caixa.innerHTML = "";
+        caixa.appendChild(criar("p", "detalhe", erro.message === "sem_agente" ? "Esse computador não respondeu." : erro.message));
+      }
     });
     pegar("pcBtnMensagem").addEventListener("click", function () {
       const t = pegar("pcMensagem").value.trim();
@@ -3226,6 +3263,7 @@
       if (t.cpu !== undefined) cartaoInfo(caixa, Math.round(t.cpu) + "°C", "Processador 🌡️");
       if (t.gpu !== undefined) cartaoInfo(caixa, Math.round(t.gpu) + "°C", "Placa de vídeo 🌡️");
       if (t.placa !== undefined) cartaoInfo(caixa, Math.round(t.placa) + "°C", "Temperatura 🌡️");
+      if (i.gpu_pct !== undefined) cartaoInfo(caixa, i.gpu_pct + "%", "Uso da placa de vídeo");
     }
 
     // ---------- Quem está em casa (Início) ----------
@@ -5180,7 +5218,19 @@
     });
 
     // ---------- Backup ----------
+    async function carregarBackupNuvem(mudar) {
+      try {
+        const d = mudar === undefined ? await api("/api/backups/nuvem") : await postar("/api/backups/nuvem", { ligado: mudar });
+        pegar("backupNuvem").checked = d.ligado;
+        pegar("backupNuvem").disabled = !d.tem_onedrive;
+        pegar("txtBackupNuvem").textContent = !d.tem_onedrive ? "Não achei o OneDrive neste computador."
+          : "As 7 últimas ficam em " + d.pasta + " (o OneDrive sobe pra nuvem sozinho). Se o PC quebrar, os dados da casa não se perdem."
+            + (d.erro ? " Último erro: " + d.erro : d.ultimo ? " Última cópia: " + d.ultimo + "." : "");
+      } catch (erro) { pegar("txtBackupNuvem").textContent = erro.message; }
+    }
+    pegar("backupNuvem").addEventListener("change", function () { carregarBackupNuvem(pegar("backupNuvem").checked); });
     async function carregarBackups() {
+      carregarBackupNuvem();
       const caixa = pegar("listaBackups");
       try {
         const d = await api("/api/backups");

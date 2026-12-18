@@ -56,7 +56,7 @@ from datetime import datetime, timedelta
 from functools import wraps
 from pathlib import Path
 
-from flask import Flask, jsonify, request, send_file, send_from_directory
+from flask import Flask, Request, current_app, jsonify, request, send_file, send_from_directory
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
@@ -379,6 +379,30 @@ TIPOS_MIDIA = {".jpg": "foto", ".jpeg": "foto", ".png": "foto", ".gif": "foto", 
                ".mp4": "video", ".webm": "video", ".mov": "video", ".m4v": "video",
                ".mp3": "audio", ".m4a": "audio", ".ogg": "audio", ".wav": "audio", ".aac": "audio"}
 HASH_FALSO = generate_password_hash(secrets.token_hex(8))
+
+
+
+class PedidoComLimite(Request):
+    """Deixa cada rota ter seu limite de tamanho, igual no Flask novo, também no Flask antigo do Windows 7
+    (lá a propriedade é só leitura e dava 'can't set attribute')."""
+    _limite_rota = None
+
+    @property
+    def max_content_length(self):
+        if self._limite_rota is not None:
+            return self._limite_rota
+        return current_app.config.get("MAX_CONTENT_LENGTH")
+
+    @max_content_length.setter
+    def max_content_length(self, valor):
+        self._limite_rota = valor
+
+
+app.request_class = PedidoComLimite
+
+
+def limitar_corpo(limite):
+    request.max_content_length = limite
 
 
 # ---------- Segurança ----------
@@ -966,7 +990,7 @@ def apagar_foto(info):
 @app.route("/api/eu/foto", methods=["POST"])
 @exige_login
 def enviar_minha_foto():
-    request.max_content_length = LIMITE_FOTO
+    limitar_corpo(LIMITE_FOTO)
     arquivo = request.files.get("foto")
     if arquivo is None:
         return jsonify({"erro": "Escolha uma imagem."}), 400
@@ -1289,7 +1313,7 @@ def tipo_da_imagem(cabeca):
 @app.route("/api/dispositivos/<id_disp>/capa", methods=["POST"])
 @exige_admin
 def enviar_capa(id_disp):
-    request.max_content_length = LIMITE_CAPA
+    limitar_corpo(LIMITE_CAPA)
     arquivo = request.files.get("capa")
     if arquivo is None:
         return jsonify({"erro": "Escolha uma imagem."}), 400
@@ -2316,7 +2340,7 @@ def baixar(token):
 @app.route("/api/arquivos/enviar", methods=["POST"])
 @exige_login
 def enviar_arquivo():
-    request.max_content_length = LIMITE_UPLOAD  # só aqui o limite é maior
+    limitar_corpo(LIMITE_UPLOAD)  # só aqui o limite é maior
     pasta = caminho_seguro(request.form.get("caminho", ""))
     if pasta is None or not pasta.is_dir():
         return jsonify({"erro": "pasta não encontrada"}), 404
@@ -3638,7 +3662,7 @@ def ler_foto_local(nome):
 
 @app.route("/api/sync/usuarios", methods=["POST"])
 def rota_sync_usuarios():
-    request.max_content_length = 64 * 1024 * 1024
+    limitar_corpo(64 * 1024 * 1024)
     try:
         remoto = json.loads(decifrar(request.get_data()).decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as erro:

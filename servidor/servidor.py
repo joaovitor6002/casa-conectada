@@ -435,7 +435,8 @@ def so_rede_local():
         return jsonify({"erro": "acesso negado"}), 403
     if "Cf-Connecting-Ip" in request.headers:  # veio de fora pelo túnel do Cloudflare
         tunel = globals().get("estado_tunel") or {}
-        if request.remote_addr not in ("127.0.0.1", "::1") or not tunel.get("proc"):
+        # o túnel pode ter sido aberto por este servidor (proc) ou ter ficado de uma vez anterior (pid_externo)
+        if request.remote_addr not in ("127.0.0.1", "::1") or not (tunel.get("proc") or tunel.get("pid_externo")):
             return jsonify({"erro": "acesso negado"}), 403
         if request.path.startswith(("/api/sync/", "/api/pareamento/trocar", "/api/atualizacao/pacote", "/api/cadastro")):
             return jsonify({"erro": "Isso só funciona dentro de casa."}), 403

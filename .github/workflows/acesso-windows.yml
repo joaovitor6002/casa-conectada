@@ -119,6 +119,8 @@ jobs:
       - name: Versão
         shell: bash
         run: echo "2.2.${{ github.run_number }}" > acesso-pc/ui/versao.txt
+      - name: Testar o codificador trocando de tamanho
+        run: python .github/teste-codificador.py
       - name: Testar (liga no ponto de encontro de verdade)
         run: python acesso-pc/acesso.py --teste
       - name: Montar o .exe

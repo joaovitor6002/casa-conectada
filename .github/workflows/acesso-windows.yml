@@ -98,8 +98,6 @@ jobs:
         include:
           - arch: x64
             nome: CasaConectadaAcesso-Win7
-          - arch: x86
-            nome: CasaConectadaAcesso-Win7-32bits
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -107,7 +105,7 @@ jobs:
           python-version: "3.8"
           architecture: ${{ matrix.arch }}
       - name: Instalar (versões que ainda aceitam Python 3.8)
-        run: pip install "aiortc==1.9.0" "av>=10,<13" "pillow<11" pystray PyAudioWPatch "pyinstaller==5.13.2" segno
+        run: pip install "aiortc==1.9.0" "av>=10,<13" "cryptography==42.0.5" "pyopenssl==24.0.0" "pillow<11" pystray PyAudioWPatch "pyinstaller==5.13.2" segno
       - name: Controle virtual
         shell: powershell
         run: |

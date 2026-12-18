@@ -98,7 +98,10 @@ _h264.DEFAULT_BITRATE = 3_000_000
 
 # Placa de vídeo primeiro (NVIDIA, Intel, AMD): comprime a tela sem pesar no processador e com menos atraso.
 # Se a placa não tiver ou der erro, cai no x264 (processador), que funciona em qualquer computador.
-_ACELERADORES = ["h264_nvenc", "h264_qsv", "h264_amf"] if sys.platform == "win32" else []
+# No Windows 7 os drivers de vídeo antigos podem travar o codificador da placa (a imagem parava no primeiro quadro):
+# lá fica só o processador.
+_ACELERADORES = (["h264_nvenc", "h264_qsv", "h264_amf"]
+                 if sys.platform == "win32" and sys.getwindowsversion()[:2] >= (6, 2) else [])
 _NOME_CODIFICADOR = {"h264_nvenc": "placa de vídeo NVIDIA", "h264_qsv": "placa de vídeo Intel",
                      "h264_amf": "placa de vídeo AMD", "libx264": "processador"}
 CODIFICADOR = {"usar_placa": True, "escolhido": None, "ruins": set(), "aviso": None}

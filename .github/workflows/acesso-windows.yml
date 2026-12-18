@@ -86,3 +86,54 @@ jobs:
             dist/teste-servico-2-bloqueado.png
             dist/teste-servico-3-ctrl-alt-del.png
           make_latest: true
+
+  win7:
+    # Windows 7: Python 3.8 (o último que roda nele) e versões das bibliotecas que ainda funcionam lá
+    needs: exe
+    runs-on: windows-2022
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            nome: CasaConectadaAcesso-Win7
+          - arch: x86
+            nome: CasaConectadaAcesso-Win7-32bits
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.8"
+          architecture: ${{ matrix.arch }}
+      - name: Instalar (versões que ainda aceitam Python 3.8)
+        run: pip install "aiortc==1.9.0" "av>=10,<13" "pillow<11" pystray PyAudioWPatch "pyinstaller==5.13.2" segno
+      - name: Controle virtual
+        shell: powershell
+        run: |
+          Invoke-WebRequest "https://files.pythonhosted.org/packages/source/v/vgamepad/vgamepad-0.2.0.tar.gz" -OutFile vg.tar.gz
+          $h = (Get-FileHash vg.tar.gz -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne "6ac247e6441e194a0277b46f6f9abc02d7995de5ed8dc495b67eddd214364a88") { throw "sha256 diferente: $h" }
+          tar -xzf vg.tar.gz
+          New-Item -ItemType Directory -Force acesso-pc\vigem | Out-Null
+          $pasta = if ("${{ matrix.arch }}" -eq "x86") { "x86" } else { "x64" }
+          Copy-Item "vgamepad-0.2.0\vgamepad\win\vigem\client\$pasta\ViGEmClient.dll" acesso-pc\vigem\
+      - name: Versão
+        shell: bash
+        run: echo "2.2.${{ github.run_number }}" > acesso-pc/ui/versao.txt
+      - name: Testar (liga no ponto de encontro de verdade)
+        run: python acesso-pc/acesso.py --teste
+      - name: Montar o .exe
+        run: >
+          pyinstaller --onefile --noconsole --name ${{ matrix.nome }} --icon acesso-pc/icone.ico
+          --paths servidor --paths acesso-pc --hidden-import agente --hidden-import rede --hidden-import pystray._win32
+          --hidden-import pyaudiowpatch --hidden-import servico --hidden-import segno --hidden-import controle
+          --add-data "acesso-pc/ui;ui" --add-data "acesso-pc/vigem;vigem"
+          --collect-all aiortc --collect-all av --collect-all aioice --collect-all pylibsrtp
+          acesso-pc/acesso.py
+      - name: Publicar junto
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: acesso-v2.2.${{ github.run_number }}
+          files: dist/${{ matrix.nome }}.exe
+          make_latest: false

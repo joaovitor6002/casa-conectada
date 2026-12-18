@@ -58,6 +58,9 @@ except OSError:
 NOME_APP = "Casa Conectada Acesso"
 REPO_API = "https://api.github.com/repos/joaovitor6002/casa-conectada/releases?per_page=30"
 NOME_EXE = "CasaConectadaAcesso.exe"
+# No Windows 7 o programa é montado à parte (Python 3.8, o último que roda nele): atualiza pelo arquivo dele.
+ARQUIVO_ATUALIZACAO = (("CasaConectadaAcesso-Win7.exe" if sys.maxsize > 2 ** 32 else "CasaConectadaAcesso-Win7-32bits.exe")
+                       if sys.version_info < (3, 9) else NOME_EXE)
 SINAL_PADRAO = os.environ.get("CASA_SINAL", "https://0.peerjs.com")
 APP_CONTROLAR = "https://joaovitor6002.github.io/casa-conectada/acesso/"
 PREFIXO = "cc-"
@@ -1234,7 +1237,7 @@ class Atualizador:
             if not tag or rede.versao_tupla(tag) <= rede.versao_tupla(VERSAO):
                 self.estado = "Você está na versão mais nova."
                 return
-            arq = next((a for a in info.get("assets", []) if a.get("name") == NOME_EXE), None)
+            arq = next((a for a in info.get("assets", []) if a.get("name") == ARQUIVO_ATUALIZACAO), None)
             if not arq:
                 self.estado = "Versão nova sem o programa ainda; tento de novo mais tarde."
                 return

@@ -181,7 +181,7 @@ public class Principal extends Activity {
         }
 
         @JavascriptInterface public void abrirAcesso(String id) {
-            abrir(SITE + (id.matches("\\d{9}") ? "#id=" + id : ""));
+            startActivity(new Intent(Principal.this, Visualizador.class).putExtra("id", id));
         }
 
         @JavascriptInterface public void sair() { finish(); }

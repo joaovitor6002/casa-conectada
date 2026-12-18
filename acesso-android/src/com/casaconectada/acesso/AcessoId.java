@@ -106,6 +106,17 @@ public class AcessoId extends Service {
         return n.isEmpty() ? (Build.MANUFACTURER + " " + Build.MODEL).trim() : n;
     }
 
+    /** Guarda as últimas 50 coisas que aconteceram (aparece na aba Histórico do app). */
+    static synchronized void historia(Context c, String texto) {
+        try {
+            SharedPreferences p = config(c);
+            JSONArray velho = new JSONArray(p.getString("historico", "[]")), novo = new JSONArray();
+            novo.put(new JSONObject().put("t", System.currentTimeMillis()).put("texto", texto));
+            for (int i = 0; i < velho.length() && i < 49; i++) novo.put(velho.get(i));
+            p.edit().putString("historico", novo.toString()).apply();
+        } catch (Exception e) { /* histórico é só informação */ }
+    }
+
     static String idBonito(String id) { return id.length() == 9 ? id.substring(0, 3) + " " + id.substring(3, 6) + " " + id.substring(6) : id; }
 
     static void ligar(Context c) {
@@ -788,6 +799,7 @@ public class AcessoId extends Service {
         }
 
         void liberar(String como) {
+            historia(AcessoId.this, quem + " entrou (" + como + ")");
             liberado = true;
             comoEntrou = como;
             inicio = System.currentTimeMillis();
@@ -804,6 +816,7 @@ public class AcessoId extends Service {
         void encerrar(String motivo) {
             if (encerrada) return;
             encerrada = true;
+            if (liberado) historia(AcessoId.this, quem + " saiu (" + motivo + ")");
             mandar(new JSONObject2().p("t", "fim").p("motivo", motivo).o);
             if (pedindo == this) {
                 pedindo = null;

@@ -23,7 +23,7 @@ baixar "https://dl.google.com/android/maven2/com/android/tools/r8/$R8_V/r8-$R8_V
 rm -rf out && mkdir -p out/classes out/gen out/webrtc out/dex out/apk
 unzip -q -o libs/webrtc.aar classes.jar 'jni/arm64-v8a/*' 'jni/armeabi-v7a/*' -d out/webrtc
 aapt2 compile --dir res -o out/res.zip
-aapt2 link -I "$JAR" --manifest AndroidManifest.xml -o out/base.apk --java out/gen out/res.zip --auto-add-overlay
+aapt2 link -I "$JAR" --manifest AndroidManifest.xml -o out/base.apk --java out/gen out/res.zip --auto-add-overlay -A assets
 javac --release 8 -nowarn -Xlint:none -classpath "$JAR:out/webrtc/classes.jar" -d out/classes $(find src out/gen -name "*.java") 2>&1 \
   | grep -v "^Picked up\|^warning\|^Note:\|^[0-9]* warning" || true
 [ -f out/classes/com/casaconectada/acesso/AcessoId.class ] || { echo "ERRO: não compilou"; exit 1; }

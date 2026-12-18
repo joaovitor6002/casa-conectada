@@ -174,11 +174,21 @@ def _abrir_codificador(frame, bitrate):
         return c
 
 
+def _zerar(enc):
+    """Esquece o codificador atual (o aiortc novo tem reset(); o 1.9, usado no Windows 7, não tem)."""
+    if hasattr(enc, "reset"):
+        enc.reset()
+    else:
+        enc.codec = None
+        if hasattr(enc, "codec_buffering"):
+            enc.codec_buffering = False
+
+
 def _codificar_rapido(self, frame, force_keyframe):
     """Igual ao do aiortc, mas usando a placa de vídeo quando dá, no modo mais rápido e sem limite de 720p."""
     if self.codec and (frame.width != self.codec.width or frame.height != self.codec.height
                        or abs(self.target_bitrate - self.codec.bit_rate) / self.codec.bit_rate > 0.2):
-        self.reset()
+        _zerar(self)
     if self.codec is None:
         self.codec = _abrir_codificador(frame, self.target_bitrate)
     if frame.format.name != self.codec.pix_fmt:
@@ -191,7 +201,7 @@ def _codificar_rapido(self, frame, force_keyframe):
             raise
         CODIFICADOR["ruins"].add(self.codec.name)  # a placa falhou no meio: volta pro processador
         CODIFICADOR["escolhido"] = None
-        self.reset()
+        _zerar(self)
         self.codec = _abrir_codificador(frame, self.target_bitrate)
         frame.pict_type = av.video.frame.PictureType.I
         pacotes = self.codec.encode(frame.reformat(format=self.codec.pix_fmt))

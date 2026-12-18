@@ -209,6 +209,35 @@ public class Principal extends Activity {
             }).start();
         }
 
-        @JavascriptInterface public void baixarAtualizacao() { abrir(SITE + "CasaConectadaAcesso.apk"); }
+        /** Baixa a versão nova dentro do app e já abre o instalador (o Android pede um toque em "Instalar"). */
+        @JavascriptInterface public void baixarAtualizacao() {
+            try {
+                final android.app.DownloadManager dm = (android.app.DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                java.io.File destino = new java.io.File(getExternalFilesDir(null), "CasaConectadaAcesso.apk");
+                if (destino.exists()) destino.delete();
+                android.app.DownloadManager.Request r = new android.app.DownloadManager.Request(Uri.parse(SITE + "CasaConectadaAcesso.apk?t=" + System.currentTimeMillis()))
+                    .setTitle("Casa Conectada Acesso (versão nova)")
+                    .setMimeType("application/vnd.android.package-archive")
+                    .setDestinationUri(Uri.fromFile(destino))
+                    .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE);
+                final long id = dm.enqueue(r);
+                responder("progressoAtualizacao", "Baixando a versão nova...");
+                registerReceiver(new android.content.BroadcastReceiver() {
+                    @Override public void onReceive(android.content.Context c, Intent i) {
+                        if (i.getLongExtra(android.app.DownloadManager.EXTRA_DOWNLOAD_ID, -1) != id) return;
+                        try { unregisterReceiver(this); } catch (Exception e) { /* */ }
+                        Uri arq = dm.getUriForDownloadedFile(id);
+                        if (arq == null) { responder("progressoAtualizacao", "Não deu pra baixar. Tente de novo."); abrir(SITE + "CasaConectadaAcesso.apk"); return; }
+                        responder("progressoAtualizacao", "Baixado! Toque em Instalar.");
+                        Intent inst = new Intent(Build.VERSION.SDK_INT >= 24 ? Intent.ACTION_INSTALL_PACKAGE : Intent.ACTION_VIEW)
+                            .setDataAndType(arq, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                        try { startActivity(inst); } catch (Exception e) { abrir(SITE + "CasaConectadaAcesso.apk"); }
+                    }
+                }, new android.content.IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE));
+            } catch (Exception e) {
+                abrir(SITE + "CasaConectadaAcesso.apk");  // sem o gerenciador de downloads: pelo navegador
+            }
+        }
     }
 }

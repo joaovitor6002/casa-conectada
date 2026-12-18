@@ -302,6 +302,7 @@ function resultadoAtualizacao(r) {
     if (telaAtual !== "sobre") toast("Tem versão nova do app (" + d.nome + "): veja em Sobre");
   } else $("txtAtualizacao").textContent = "Você está na versão mais nova.";
 }
+function progressoAtualizacao(t) { $("txtAtualizacao").textContent = t; toast(t); }
 $("abrirSite").onclick = () => App.abrirAcesso("");
 
 atualizar();

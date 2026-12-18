@@ -80,7 +80,7 @@
 - 📁 Arquivos compartilhados da casa, com **galeria** de fotos, vídeos e músicas, e backup das fotos do celular sem repetir.
 - 🎬 Atalho para o Jellyfin (filmes e séries da casa), achado sozinho na rede.
 - Modo claro, cor de destaque, botão voltar (também o do celular), controle da TV pelo teclado e tour de boas-vindas.
-- 🤖 Assistente de IA (Claude, da Anthropic) que controla os aparelhos por conversa e voz. Já está pronto no código e só precisa de uma chave da API.
+- 🤖 Assistente de IA (Gemini, do Google, ou Claude, da Anthropic) que controla os aparelhos por conversa e voz. Só precisa de uma chave da API (veja o passo a passo da chave do Gemini abaixo).
 
 **Casa Conectada Acesso (o nosso "AnyDesk")**
 - Ver e controlar o computador ou o celular de **qualquer lugar**, só com o ID de 9 números. A imagem vai direto entre os aparelhos (WebRTC), criptografada.
@@ -149,7 +149,15 @@ Notebook antigo (Windows 7) ── mesmo servidor, recebe as versões novas sozi
 
 **Adicionar outro servidor à casa:** no servidor que já existe, vá em *Mais → Servidores → + Adicionar servidor* e anote o código de 6 números. No computador novo, abra o site dele em *Mais → Atualizações → Entrar numa casa* e digite o código. Ele recebe a chave da casa (cifrada com o próprio código), religa e começa a sincronizar.
 
-**IA (opcional):** crie uma chave em [console.anthropic.com](https://console.anthropic.com) (é paga à parte) e cole no arquivo `chave_anthropic.txt` da pasta de dados.
+**IA (assistente e bot do Telegram):** a IA usada é o **Gemini, do Google**, que tem uso gratuito com limite (veja os limites em [ai.google.dev/pricing](https://ai.google.dev/pricing)). Passo a passo pra pegar a chave:
+
+1. Entre em [aistudio.google.com/apikey](https://aistudio.google.com/apikey) com a sua conta Google e aceite os termos.
+2. Clique em **Create API key** (Criar chave de API). Na primeira vez, o próprio AI Studio já cria um projeto e uma chave pra você.
+3. Copie a chave (um texto comprido que começa com `AIza`).
+4. No computador do servidor, abra a pasta de dados `C:\Users\<você>\CasaConectada`, crie um arquivo chamado **`chave_gemini.txt`** e cole a chave sozinha nele, numa linha só. Salve.
+5. Pronto: o site já usa a chave na próxima conversa. Se aparecer "A chave do Gemini foi recusada", confira se colou inteira, sem espaços.
+
+A chave é **secreta**: não mande pra ninguém. Ela fica só nessa pasta, fora do projeto, então nunca vai pro GitHub e também fica fora dos backups. (Se um dia quiser usar o Claude, da Anthropic, no lugar, a chave vai no `chave_anthropic.txt`, mas essa é paga à parte.)
 
 ## Próximos passos
 

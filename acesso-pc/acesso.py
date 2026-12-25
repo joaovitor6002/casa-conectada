@@ -48,6 +48,7 @@ import av  # noqa: E402
 from aiortc import (MediaStreamTrack, RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCRtpSender,  # noqa: E402
                     RTCSessionDescription, VideoStreamTrack)
 from aiortc.codecs import h264 as _h264  # noqa: E402
+from aiortc.codecs import vpx as _vpx  # noqa: E402
 
 BASE_UI = os.path.join(getattr(sys, "_MEIPASS", AQUI), "ui")
 try:  # o GitHub escreve a versão certinha na hora de montar o .exe
@@ -94,6 +95,8 @@ def ambiente_novo():
 # ---------------------------------------------------------------- vídeo: x264 rápido e com mais qualidade ----------
 _h264.MAX_BITRATE = 12_000_000
 _h264.DEFAULT_BITRATE = 3_000_000
+_vpx.MAX_BITRATE = 6_000_000  # VP8: só pra quem não aceita H.264
+_vpx.DEFAULT_BITRATE = 2_500_000
 
 
 # Placa de vídeo primeiro (NVIDIA, Intel, AMD): comprime a tela sem pesar no processador e com menos atraso.
@@ -184,13 +187,15 @@ def _zerar(enc):
             enc.codec_buffering = False
 
 
-def _codificar_rapido(self, frame, force_keyframe):
-    """Igual ao do aiortc, mas usando a placa de vídeo quando dá, no modo mais rápido e sem limite de 720p."""
+def _codificar_rapido(self, frame, force_keyframe=False, target_bitrate=None):
+    """Igual ao do aiortc, mas usando a placa de vídeo quando dá, no modo mais rápido e sem limite de 720p.
+    Até o aiortc 1.17 a taxa fica em self.target_bitrate; do 1.18 em diante ela vem como argumento."""
+    taxa = target_bitrate or self.target_bitrate
     if self.codec and (frame.width != self.codec.width or frame.height != self.codec.height
-                       or abs(self.target_bitrate - self.codec.bit_rate) / self.codec.bit_rate > 0.2):
+                       or abs(taxa - self.codec.bit_rate) / self.codec.bit_rate > 0.2):
         _zerar(self)
     if self.codec is None:
-        self.codec = _abrir_codificador(frame, self.target_bitrate)
+        self.codec = _abrir_codificador(frame, taxa)
     if frame.format.name != self.codec.pix_fmt:
         frame = frame.reformat(format=self.codec.pix_fmt)
     frame.pict_type = av.video.frame.PictureType.I if force_keyframe else av.video.frame.PictureType.NONE
@@ -202,7 +207,7 @@ def _codificar_rapido(self, frame, force_keyframe):
         CODIFICADOR["ruins"].add(self.codec.name)  # a placa falhou no meio: volta pro processador
         CODIFICADOR["escolhido"] = None
         _zerar(self)
-        self.codec = _abrir_codificador(frame, self.target_bitrate)
+        self.codec = _abrir_codificador(frame, taxa)
         frame.pict_type = av.video.frame.PictureType.I
         pacotes = self.codec.encode(frame.reformat(format=self.codec.pix_fmt))
     dados = b"".join(bytes(p) for p in pacotes)
@@ -553,6 +558,7 @@ class SessaoRemota:
         self.nonce = secrets.token_hex(16)
         self.erros_senha = 0
         self.qps = int(app.cfg.get("qps", 30))
+        self.teto = max(QUALIDADES.values())
         self.maximo = QUALIDADES.get(app.cfg.get("qualidade"), QUALIDADES["normal"])
         self.perm = dict(app.cfg["permissoes"])
         self.monitor = 0
@@ -669,7 +675,14 @@ class SessaoRemota:
                 await self.encerrar("a conexão caiu")
 
         await pc.setRemoteDescription(RTCSessionDescription(sdp=self.oferta["sdp"], type="offer"))
-        h264 = [c for c in RTCRtpSender.getCapabilities("video").codecs if c.mimeType == "video/H264"]
+        # H.264 só se o outro lado aceitar (alguns navegadores só têm VP8)
+        aceita_h264 = " H264/" in self.oferta["sdp"].upper()
+        h264 = [c for c in RTCRtpSender.getCapabilities("video").codecs if c.mimeType == "video/H264"] if aceita_h264 else []
+        if not aceita_h264:
+            if (os.cpu_count() or 1) <= 2:  # VP8 é todo no processador: em PC fraco, tela um pouco menor pra não engasgar
+                self.teto = QUALIDADES["rapida"]
+                self.maximo = min(self.maximo, self.teto)
+            self.app.registrar(f"{self.quem} não aceita H.264: imagem em VP8.", so_arquivo=True)
         for t in pc.getTransceivers():
             if t.kind == "audio":
                 t.sender.replaceTrack(SomTrack(self))
@@ -755,7 +768,7 @@ class SessaoRemota:
         elif t == "monitor":
             self.trocar_monitor(m.get("n", 0))
         elif t == "qualidade":
-            self.maximo = QUALIDADES.get(m.get("q"), self.maximo)
+            self.maximo = min(QUALIDADES.get(m.get("q"), self.maximo), self.teto)
             self.qps = max(5, min(60, int(m.get("qps", self.qps))))
         elif t == "copiar":
             if self.perm.get("area"):
@@ -1004,6 +1017,29 @@ def achar_edge():
     return ""
 
 
+def calar_aviso_do_edge(perfil):
+    """No Windows 7 o Edge põe uma tarja "não é mais compatível com esta versão do Windows" em cima da janela.
+    Desliga só no perfil da nossa janela (o Edge da pessoa não muda)."""
+    if sys.platform != "win32" or sys.getwindowsversion()[:2] >= (10, 0):
+        return
+    arq = os.path.join(perfil, "Local State")
+    try:
+        d = {}
+        if os.path.exists(arq):
+            with open(arq, encoding="utf-8") as f:
+                d = json.load(f)
+        b = d.setdefault("browser", {})
+        if b.get("suppress_unsupported_os_warning") is True:
+            return
+        b["suppress_unsupported_os_warning"] = True
+        os.makedirs(perfil, exist_ok=True)
+        with open(arq + ".cc", "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        os.replace(arq + ".cc", arq)
+    except (OSError, ValueError, AttributeError):
+        pass  # é só a tarja
+
+
 def abrir_janela_app(url, largura=1120, altura=740):
     """Abre a página como um aplicativo (janela do Edge sem barra de endereço). Sem Edge, no navegador padrão."""
     if MODO_SISTEMA and servico:  # nunca abre navegador como sistema: abre como quem está logado
@@ -1013,6 +1049,7 @@ def abrir_janela_app(url, largura=1120, altura=740):
         return
     edge = achar_edge() if sys.platform == "win32" else ""
     if edge:
+        calar_aviso_do_edge(os.path.join(pasta_config(), "janela"))
         try:
             subprocess.Popen([edge, f"--app={url}", f"--window-size={largura},{altura}",
                               "--user-data-dir=" + os.path.join(pasta_config(), "janela"),
@@ -1843,6 +1880,8 @@ class TratadorUI(BaseHTTPRequestHandler):
             return self._arquivo("app.html", "text/html; charset=utf-8")
         if rota == "/icone.png":
             return self._arquivo("icone.png", "image/png")
+        if rota == "/favicon.ico":
+            return self._arquivo("icone.png", "image/png")
         if rota == "/versao":  # outra cópia do programa quer saber se esta é mais velha
             return self._resposta(200, {"versao": VERSAO, "app": "casa-conectada-acesso", "sistema": MODO_SISTEMA})
         if rota == "/abrir":  # outra cópia do programa pediu pra mostrar a janela
@@ -1853,7 +1892,12 @@ class TratadorUI(BaseHTTPRequestHandler):
         if rota == "/api/estado":
             if self.headers.get("X-Token") != self.prog.token_ui:
                 return self._resposta(403, {"erro": "proibido"})
-            return self._resposta(200, self.prog.estado_ui())
+            try:
+                estado = self.prog.estado_ui()
+            except Exception as e:  # sem isto a janela ficava em branco, sem dizer por quê
+                self.prog.registrar(f"Erro ao montar a janela: {e!r}", so_arquivo=True)
+                return self._resposta(500, {"erro": f"Erro no programa: {e!r}"[:200]})
+            return self._resposta(200, estado)
         self._resposta(404, {"erro": "não achei"})
 
     def fim_externo(self):
@@ -2021,14 +2065,25 @@ class TratadorUI(BaseHTTPRequestHandler):
         self._resposta(200, {"ok": True})
 
 
+class ServidorUI(ThreadingHTTPServer):
+    """No Windows, o "reuse" do Python deixa DOIS programas abrirem a mesma porta: abrindo duas vezes rápido (PC lento),
+    a janela de um falava com o outro e ficava sem ID. Aqui a porta é só de um."""
+    allow_reuse_address = sys.platform != "win32"
+    daemon_threads = True
+
+    def server_bind(self):
+        if sys.platform == "win32":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def ligar_servidor_ui(prog):
     """Devolve o servidor, ou None se já tem outra cópia do programa aberta (a porta está ocupada)."""
     TratadorUI.prog = prog
     try:
-        srv = ThreadingHTTPServer(("127.0.0.1", PORTA_UI), TratadorUI)
+        srv = ServidorUI(("127.0.0.1", PORTA_UI), TratadorUI)
     except OSError:
         return None
-    srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     prog.servidor_ui = srv
     try:  # pra uma versão nova conseguir pedir pra esta fechar (só quem tem acesso aos arquivos do usuário lê)
@@ -2434,6 +2489,19 @@ def principal():
         if instalar_se_preciso(ler_config()):
             return  # a cópia instalada (com atalho na Área de Trabalho) abriu no lugar desta
     prog = Programa()
+    srv = None
+    if not sem_janela:  # a porta primeiro: se outra cópia já está com ela, esta só manda a outra aparecer e fecha
+        for _ in range(12):
+            srv = ligar_servidor_ui(prog)
+            if srv or ("--atualizou" not in sys.argv and versao_da_copia_aberta() is not None):
+                break
+            time.sleep(0.5)
+        if srv is None:
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{PORTA_UI}/abrir", timeout=3).read()
+            except Exception:
+                pass
+            return
     print(f"{NOME_APP} {VERSAO} - ID deste computador: {id_bonito(prog.cfg['id'])}", flush=True)
     prog.iniciar()
     if teste:  # pro GitHub conferir que liga no ponto de encontro de verdade
@@ -2442,16 +2510,14 @@ def principal():
             time.sleep(0.5)
         print("RESULTADO:", prog.estado, prog.detalhe, flush=True)
         sys.exit(0 if prog.estado == "pronto" else 1)
-    srv = ligar_servidor_ui(prog)
     if sem_janela:
+        ligar_servidor_ui(prog)
         print(f"Janela: http://127.0.0.1:{PORTA_UI}/?t={prog.token_ui}", flush=True)
         try:
             while True:
                 time.sleep(3600)
         except KeyboardInterrupt:
             return
-    if srv is None:
-        return
     if hasattr(ag, "acertar_dpi"):
         ag.acertar_dpi()
     ligar_bandeja(prog)

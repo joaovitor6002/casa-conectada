@@ -340,7 +340,7 @@
     <button class="ferr sair" id="bSair"><svg class="i"><use href="#i-sair"/></svg>Encerrar</button>
   </div>
   <div id="palco">
-    <video id="video" autoplay playsinline muted></video>
+    <video id="video" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" autoplay playsinline muted></video>
     <svg id="cursor" class="escondido" viewBox="0 0 18 18"><path d="M2 2 L2 15 L6 11 L9 17 L11 16 L8 10 L14 10 Z" fill="#fff" stroke="#000" stroke-width="1.2"/></svg>
     <span class="chip ruim escondido" id="soVer">Só olhando: o dono não liberou controlar</span>
     <div id="bloqueado" class="escondido">O computador está na tela de bloqueio (ou numa janela de administrador). O Windows não deixa um programa comum ver nem mexer nela: quando desbloquearem lá, a imagem volta.</div>
@@ -983,6 +983,9 @@ async function mensagemDoHost(dados) {
     aplicarModo(); aplicarPermissoes();
     if (voltou) recado("Voltou!");
     if (S.somBloqueado && tem("som") && permite("som")) recado("Toque em Som pra ouvir o computador.");
+    S.relogios.push(setTimeout(function () {  // conectou, mas a imagem não veio: explica em vez de ficar cinza
+      if (S.liberado && !$("video").videoWidth) aviso("Conectou, mas a imagem não chegou. Atualize o programa no outro aparelho (Sobre > Procurar agora) e conecte de novo.", 12000);
+    }, 9000));
     S.relogios.push(setTimeout(function () { guardarFoto(S.alvo); desenharListas(); }, 3000));
     S.relogios.push(setInterval(function () { guardarFoto(S.alvo); }, 60000));
   } else if (m.t === "permissoes") {

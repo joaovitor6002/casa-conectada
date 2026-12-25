@@ -33,6 +33,9 @@ public class Visualizador extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);  // a tela do outro aparelho começa sozinha
         s.setUserAgentString(s.getUserAgentString() + " CasaConectadaApp");
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public android.graphics.Bitmap getDefaultVideoPoster() {  // sem o "play" cinza gigante enquanto a imagem não chega
+                return android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888);
+            }
             @Override public void onPermissionRequest(PermissionRequest r) {
                 // só a página do Acesso pede, e só pro som/microfone do chat de voz, se um dia tiver
                 if (r.getOrigin() != null && r.getOrigin().toString().startsWith("https://joaovitor6002.github.io")) r.grant(r.getResources());

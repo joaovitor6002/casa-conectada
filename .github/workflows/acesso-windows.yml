@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Instalar
-        run: pip install aiortc pystray pillow PyAudioWPatch pyinstaller segno
+        run: pip install "aiortc==1.17.2" "av==19.1.0" pystray pillow PyAudioWPatch pyinstaller segno  # aiortc/av travados: versão nova já quebrou a imagem
       - name: Controle virtual (ViGEmClient.dll do vgamepad 0.2.0, conferido pelo sha256 do PyPI)
         shell: powershell
         run: |
@@ -46,6 +46,8 @@ jobs:
         run: echo "2.2.${{ github.run_number }}" > acesso-pc/ui/versao.txt
       - name: Conferir se dá pra usar a placa de vídeo (NVIDIA/Intel/AMD)
         run: python -c "import av; print([c for c in ('h264_nvenc','h264_qsv','h264_amf') if c in av.codecs_available])"
+      - name: Testar se a imagem chega do outro lado (H.264 e VP8)
+        run: python -X utf8 .github/teste-codificador.py
       - name: Testar (liga no ponto de encontro de verdade)
         run: python acesso-pc/acesso.py --teste
       - name: Montar o .exe
@@ -120,7 +122,7 @@ jobs:
         shell: bash
         run: echo "2.2.${{ github.run_number }}" > acesso-pc/ui/versao.txt
       - name: Testar o codificador trocando de tamanho
-        run: python .github/teste-codificador.py
+        run: python -X utf8 .github/teste-codificador.py
       - name: Testar (liga no ponto de encontro de verdade)
         run: python acesso-pc/acesso.py --teste
       - name: Montar o .exe

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Casa Conectada Acesso</title>
+<link rel="icon" type="image/png" href="/icone.png">
 <style>
   :root {
     --fundo: #0F1830; --lateral: #0B1327; --cartao: #17244A; --cartao2: #1C2C57; --borda: #26386A;
@@ -315,7 +316,7 @@ let estado = null, chatCom = "";
 async function api(caminho, dados) {
   const r = await fetch(caminho, { method: dados ? "POST" : "GET", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: dados ? JSON.stringify(dados) : undefined });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.erro || "Erro " + r.status);
+  if (!r.ok) throw Object.assign(new Error(j.erro || "Erro " + r.status), { codigo: r.status });
   return j;
 }
 function toast(t) { const e = $("toast"); e.textContent = t; e.style.display = "block"; clearTimeout(toast.r); toast.r = setTimeout(() => e.style.display = "none", 3000); }
@@ -465,7 +466,24 @@ function desenhar() {
   const novas = e.chat_novas || 0;
   if (novas && !chatCom && ativos.length) abrirChat(ativos[0].origem, ativos[0].quem);
 }
-async function atualizar() { try { estado = await api("/api/estado"); desenhar(); } catch (e) { /* o programa fechou */ } }
+let falhas = 0;
+async function atualizar() {
+  try { estado = await api("/api/estado"); falhas = 0; } catch (e) { falhou(e); return; }
+  desenhar();
+}
+function falhou(e) {  // nunca fica em branco sem explicar
+  falhas++;
+  if (falhas < 4) return;
+  const texto = e.codigo === 403 ? "Janela antiga" : (e.codigo ? "Erro no programa" : "Programa fechado");
+  for (const c of [$("chipStatus"), $("chipStatus2")]) { c.textContent = texto; c.className = "chip ruim"; }
+  $("dicaSenha").textContent = e.codigo === 403 ? "O programa reiniciou depois que esta janela abriu. Feche esta janela e abra o programa de novo." :
+    (e.codigo ? e.message : "Abra o Casa Conectada Acesso de novo pela Área de Trabalho.");
+  if (e.codigo !== 403 || falhas !== 4) return;
+  let ultimo = 0; try { ultimo = Number(localStorage.getItem("cc_reabriu") || 0); } catch (x) { return; }
+  if (Date.now() - ultimo < 60000) return;  // no máximo uma vez por minuto
+  try { localStorage.setItem("cc_reabriu", String(Date.now())); } catch (x) { return; }
+  fetch("/abrir").then(() => setTimeout(() => window.close(), 1500)).catch(() => {});  // o programa abre uma janela certa
+}
 $("cfgNome").addEventListener("change", e => api("/api/config", { nome: e.target.value }).then(atualizar));
 $("cfgFechar").onchange = e => api("/api/config", { ao_fechar: e.target.value });
 $("ligar2fa").onclick = async () => {

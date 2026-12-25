@@ -440,6 +440,7 @@
     }
     .teclado-oculto { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; font-size: 16px; }
     .grade-remoto { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 16px; }
+    .cr-titulo { font-size: 16px; margin: 0 0 10px; }
     .cartao-remoto { background: #1D2D50; border: 1px solid #22325A; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
     .cartao-remoto.online { border-color: #2E7D5B; }
     .cartao-remoto .cr-topo { display: flex; align-items: center; gap: 12px; }
@@ -746,7 +747,17 @@
               <ol class="passos" id="parearPassos"></ol>
             </div>
           </div>
+          <h3 class="cr-titulo">Na rede de casa</h3>
           <div class="grade-remoto" id="listaRemoto"></div>
+
+          <h3 class="cr-titulo" style="margin-top:28px">Pelo aplicativo Acesso, de qualquer lugar</h3>
+          <p class="detalhe" style="margin-bottom:12px">Os aparelhos com o Casa Conectada Acesso, pelo ID de 9 números. O aplicativo também funciona sozinho, sem o site.</p>
+          <form class="linha-botoes" id="formAcessoId" style="margin-bottom:16px">
+            <input id="acessoId" inputmode="numeric" placeholder="ID (123 456 789)" maxlength="11" autocomplete="off" style="flex:1 1 150px;min-width:0;margin:0">
+            <input id="acessoNome" placeholder="Nome (ex: PC antigo)" maxlength="40" autocomplete="off" style="flex:1 1 150px;min-width:0;margin:0">
+            <button type="submit">Guardar</button>
+          </form>
+          <div class="grade-remoto" id="listaAcesso"></div>
         </section>
 
         <section id="secControle" class="escondido">
@@ -3854,7 +3865,88 @@
     const remoto = { lista: [], endereco: "", fora: "", temApk: false, relogio: null, esperandoId: null, qtdAntes: 0 };
     const NOMES_SO = { windows: "Windows", android: "Android", linux: "Linux", darwin: "Mac", ios: "iPhone" };
     function alvoDe(a) { return a && a.agente ? (a.so === "android" ? "android" : "pc") : "tv"; }
+    // ---------- aparelhos do aplicativo Acesso (pelo ID): o site mostra quem está online e abre a tela deles ----------
+    const PAGINA_ACESSO = "https://joaovitor6002.github.io/casa-conectada/acesso/";
+    const acessoApp = { lista: [], online: {}, ws: null, pings: {}, batida: null };
+    function idComEspaco(id) { return id.replace(/(\d{3})(?=\d)/g, "$1 "); }
+    function sorteio(n) { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, function (b) { return b.toString(16).padStart(2, "0"); }).join(""); }
+    async function carregarAcesso() {
+      try { acessoApp.lista = (await api("/api/acesso/aparelhos")).aparelhos; desenharAcesso(); perguntarOnline(); }
+      catch (e) { pegar("listaAcesso").textContent = e.message; }
+    }
+    function perguntarOnline() {  // pergunta pelo mesmo ponto de encontro que o aplicativo usa
+      const ws = acessoApp.ws;
+      if (ws && ws.readyState === 1) {
+        acessoApp.lista.forEach(function (a) {
+          const c = "ping_" + sorteio(6); acessoApp.pings[c] = a.id;
+          ws.send(JSON.stringify({ type: "OFFER", dst: "cc-" + a.id, payload: { sdp: { type: "offer", sdp: "v=0\r\n" }, type: "media", connectionId: c, metadata: { t: "ping" }, browser: "casaconectada" } }));
+        });
+        return;
+      }
+      if (!acessoApp.lista.length || (ws && ws.readyState === 0)) return;
+      let novo;
+      try { novo = new WebSocket("wss://0.peerjs.com/peerjs?key=peerjs&id=cc-v-" + sorteio(8) + "&token=" + sorteio(6) + "&version=1.5.4"); } catch (e) { return; }
+      acessoApp.ws = novo;
+      novo.onmessage = function (ev) {
+        let m; try { m = JSON.parse(ev.data); } catch (x) { return; }
+        if (m.type === "OPEN") { perguntarOnline(); return; }
+        const src = String(m.src || "");
+        if (!/^cc-\d{9}$/.test(src)) return;
+        const id = src.slice(3);
+        if (m.type === "ANSWER") {
+          const p = m.payload || {}, meta = p.metadata || {};
+          if (acessoApp.pings[p.connectionId] !== id) return;
+          delete acessoApp.pings[p.connectionId];
+          acessoApp.online[id] = { on: true, nome: String(meta.nome || "").slice(0, 40), so: String(meta.so || "") };
+        } else if (m.type === "EXPIRE") acessoApp.online[id] = Object.assign({}, acessoApp.online[id], { on: false });
+        else return;
+        desenharAcesso();
+      };
+      clearInterval(acessoApp.batida);
+      acessoApp.batida = setInterval(function () {  // fora da aba Remoto, solta a conexão
+        if (pegar("secRemoto").classList.contains("escondido")) { clearInterval(acessoApp.batida); novo.close(); return; }
+        if (novo.readyState === 1) novo.send('{"type":"HEARTBEAT"}');
+      }, 5000);
+    }
+    setInterval(function () { if (!document.hidden && !pegar("secRemoto").classList.contains("escondido")) perguntarOnline(); }, 30000);
+    function desenharAcesso() {
+      const caixa = pegar("listaAcesso");
+      caixa.innerHTML = "";
+      if (!acessoApp.lista.length) { caixa.appendChild(criar("p", "detalhe", "Nenhum aparelho ainda. Digite o ID que aparece no aplicativo e toque em Guardar.")); return; }
+      acessoApp.lista.forEach(function (a) {
+        const st = acessoApp.online[a.id], on = !!(st && st.on);
+        const c = criar("div", "cartao-remoto" + (on ? " online" : "")), topo = criar("div", "cr-topo");
+        const ico = criar("span", "cr-ico"); ico.innerHTML = icone(ICONE_TIPO[st && st.so === "android" ? "celular" : "notebook"] || "tomada");
+        const tx = criar("div", "cr-texto");
+        tx.appendChild(criar("strong", "", a.nome || (st && st.nome) || idComEspaco(a.id)));
+        tx.appendChild(criar("small", "", idComEspaco(a.id) + (a.origem === "este" ? " (onde o site roda)" : "")));
+        topo.appendChild(ico); topo.appendChild(tx);
+        topo.appendChild(criar("span", "cr-status", st ? (on ? "Online" : "Off-line") : "Conferindo..."));
+        c.appendChild(topo);
+        const linha = criar("div", "linha-botoes"), b = criar("button", "", "Conectar");
+        b.addEventListener("click", function () { window.open(PAGINA_ACESSO + "#id=" + a.id, "_blank", "noopener"); });
+        linha.appendChild(b);
+        if (a.origem === "site") {
+          const t = criar("button", "cinza botao-mini", "Tirar");
+          t.addEventListener("click", async function () {
+            try { acessoApp.lista = (await postar("/api/acesso/aparelhos", { acao: "tirar", id: a.id })).aparelhos; desenharAcesso(); } catch (e) { alert(e.message); }
+          });
+          linha.appendChild(t);
+        }
+        c.appendChild(linha);
+        caixa.appendChild(c);
+      });
+    }
+    pegar("acessoId").addEventListener("input", function (e) { e.target.value = idComEspaco(e.target.value.replace(/\D/g, "").slice(0, 9)); });
+    pegar("formAcessoId").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      try {
+        acessoApp.lista = (await postar("/api/acesso/aparelhos", { acao: "por", id: pegar("acessoId").value, nome: pegar("acessoNome").value })).aparelhos;
+        pegar("acessoId").value = ""; pegar("acessoNome").value = ""; desenharAcesso(); perguntarOnline();
+      } catch (x) { alert(x.message); }
+    });
     async function carregarRemoto() {
+      carregarAcesso();
       const caixa = pegar("listaRemoto");
       if (!remoto.lista.length) caixa.textContent = "Procurando os aparelhos...";
       try {

@@ -9273,6 +9273,59 @@ def telegram_controle(chat_id, texto):
 
 
 # ---------- Casa Conectada Acesso: avisa no Telegram quem entrou, com botão pra encerrar ----------
+ARQ_ACESSO_IDS = PASTA_DADOS / "acesso_ids.json"  # aparelhos do aplicativo Acesso guardados no site: [{"id", "nome"}]
+
+
+def config_do_acesso():
+    """O programa Casa Conectada Acesso instalado neste computador (só leitura). Sem ele, ou no modo serviço, devolve {}."""
+    base = os.environ.get("APPDATA")
+    try:
+        cfg = json.loads((Path(base) / "CasaConectadaAcesso" / "config.json").read_text(encoding="utf-8")) if base else {}
+        return cfg if isinstance(cfg, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def aparelhos_do_acesso():
+    """Os guardados no site, mais este computador e os favoritos/recentes do programa daqui. Nunca devolve senha nem chave."""
+    cfg, vistos, lista = config_do_acesso(), set(), []
+
+    def por(item, origem):
+        if not isinstance(item, dict):
+            return
+        id_ = str(item.get("id", ""))
+        if re.fullmatch(r"[0-9]{9}", id_) and id_ not in vistos:
+            vistos.add(id_)
+            lista.append({"id": id_, "nome": str(item.get("nome") or "")[:40], "origem": origem})
+    guardados = ler_json(ARQ_ACESSO_IDS, [])
+    for i in guardados if isinstance(guardados, list) else []:
+        por(i, "site")
+    por(cfg, "este")
+    for chave in ("catalogo", "recentes"):
+        for i in cfg.get(chave) if isinstance(cfg.get(chave), list) else []:
+            por(i, "programa")
+    return lista[:60]
+
+
+@app.route("/api/acesso/aparelhos", methods=["GET", "POST"])
+@exige_admin
+def rota_aparelhos_acesso():
+    """Aba Remoto: os aparelhos do aplicativo Acesso (pelo ID)."""
+    if request.method == "POST":
+        d = request.get_json(silent=True) or {}
+        id_ = re.sub(r"[^0-9]", "", str(d.get("id", "")))
+        if len(id_) != 9:
+            return jsonify({"erro": "O ID tem 9 números."}), 400
+        with trava_arquivos:
+            guardados = ler_json(ARQ_ACESSO_IDS, [])
+            guardados = [i for i in guardados if isinstance(i, dict) and i.get("id") != id_] if isinstance(guardados, list) else []
+            if d.get("acao") != "tirar":
+                nome = re.sub(r"[\x00-\x1f<>]", "", str(d.get("nome") or "")).strip()[:40]
+                guardados.insert(0, {"id": id_, "nome": nome})
+            salvar_json(ARQ_ACESSO_IDS, guardados[:40])
+    return jsonify({"aparelhos": aparelhos_do_acesso()})
+
+
 acessos_avisados = {}  # código curto -> {"sessao", "chave", "porta", "pc", "quem", "t"}
 _avisos_acesso = []
 
@@ -9882,6 +9935,71 @@ def responder_telegram(chat_id, texto, nome):
 ICONES_TEXTO = {"tv": "📺", "notebook": "💻", "celular": "📱", "servidor": "🖥️"}
 
 
+LANCADOR_WIN7 = """@echo off
+title Casa Conectada - servidor (deixe esta janela aberta)
+cd /d "%~dp0app\\servidor"
+set "ADB_PATH=%~dp0app\\platform-tools\\adb.exe"
+netstat -ano | findstr ":5000 " | findstr "LISTENING" >nul
+if not errorlevel 1 (
+  echo O servidor ja esta ligado.
+  timeout /t 4 >nul
+  exit /b
+)
+:ligar
+echo Ligando o servidor... deixe esta janela aberta.
+echo Para desligar, feche a janela.
+echo.
+"%~dp0python\\python.exe" -X utf8 servidor.py
+if errorlevel 3 if not errorlevel 4 (
+  echo.
+  echo Atualizacao instalada! Religando o servidor...
+  timeout /t 3 >nul
+  goto ligar
+)
+if errorlevel 1 (
+  echo.
+  echo O servidor caiu. Religando em 10 segundos... ^(feche esta janela pra desligar de vez^)
+  timeout /t 10 >nul
+  goto ligar
+)
+echo.
+echo O servidor parou. Se apareceu erro acima, tire um print e mande pro Claude.
+pause
+"""
+
+
+def arrumar_atalho_win7():
+    """Só no pacote do Windows 7: atalho CASA CONECTADA com a casinha, que religa o servidor se ele cair.
+    Não mexe no .bat antigo de CasaConectadaApp: ele pode estar rodando agora, e o cmd se perde se o arquivo muda no meio."""
+    base = PASTA_APP.parent
+    if sys.platform != "win32" or PASTA_APP.name != "app" or not (base / "python" / "python.exe").is_file():
+        return
+    marca = base / "atalho-novo.txt"
+    if marca.exists():
+        return
+    try:
+        lancador, icone = base / "Ligar Casa Conectada.bat", base / "icone.ico"
+        lancador.write_bytes(LANCADOR_WIN7.replace("\n", "\r\n").encode("ascii"))
+        shutil.copy2(PASTA_SITE / "icone.ico", icone)
+        ps = ("$w=New-Object -ComObject WScript.Shell;$d=$w.SpecialFolders.Item('Desktop');"
+              "$a=$w.CreateShortcut((Join-Path $d 'CASA CONECTADA.lnk'));$a.TargetPath=$env:CC_ALVO;"
+              "$a.WorkingDirectory=$env:CC_BASE;$a.IconLocation=$env:CC_ICONE;$a.Save();"
+              "[Console]::OutputEncoding=[Text.Encoding]::UTF8;Write-Output $d")
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, timeout=90, creationflags=SEM_JANELA,
+                           env=dict(os.environ, CC_ALVO=str(lancador), CC_BASE=str(base), CC_ICONE=str(icone)))
+        mesa = Path(r.stdout.decode("utf-8", "replace").strip().lstrip("\ufeff") or ".")
+        if r.returncode != 0 or not (mesa / "CASA CONECTADA.lnk").is_file():
+            print("Não consegui criar o atalho novo:", r.stderr.decode("utf-8", "replace")[-200:])
+            return
+        velho = mesa / "CASA CONECTADA.bat"  # o de engrenagem: guarda, não apaga (só se for o que o instalador fez)
+        if velho.is_file() and "CasaConectadaApp" in velho.read_text(encoding="cp1252", errors="replace"):
+            os.replace(velho, base / "atalho-antigo.bat.txt")
+        marca.write_text("ok", encoding="utf-8")
+        print("Atalho CASA CONECTADA da Área de Trabalho atualizado (com a casinha).")
+    except Exception as erro:  # é só o atalho: nunca derruba o servidor
+        print("Não consegui arrumar o atalho:", erro)
+
+
 def laco_codigo_novo():
     """Quando o servidor.py muda (atualização feita pelo Claude ou à mão), religa sozinho com o código novo.
     Só funciona quando foi ligado pelo atalho CASA CONECTADA (ele religa quando o servidor sai com código 3)."""
@@ -10161,6 +10279,7 @@ if __name__ == "__main__":
     threading.Thread(target=laco_lembretes, daemon=True).start()
     threading.Thread(target=atualizar_apps_das_tvs, daemon=True).start()
     threading.Thread(target=laco_codigo_novo, daemon=True).start()
+    threading.Thread(target=arrumar_atalho_win7, daemon=True).start()
     threading.Thread(target=laco_tunel, daemon=True).start()
     threading.Thread(target=laco_teste_tela, daemon=True).start()
     if sys.platform == "win32" or os.environ.get("CASA_AGENTE_TESTE"):

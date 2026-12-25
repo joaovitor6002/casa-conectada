@@ -1,0 +1,15 @@
+name: Atalho do Windows 7
+on:
+  push:
+    paths: ["servidor/servidor.py", ".github/teste-atalho.py", ".github/workflows/atalho-win7.yml"]
+permissions:
+  contents: read
+jobs:
+  teste:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.8"
+      - run: python -X utf8 .github/teste-atalho.py

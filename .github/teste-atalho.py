@@ -39,4 +39,28 @@ teste.write_text(re.sub(r"timeout /t \d+ >nul", "ver >nul", texto))
 r = subprocess.run(["cmd", "/c", str(teste)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
 print(r.stdout)
 assert all("vez %d" % i in r.stdout for i in range(3)) and "O servidor parou" in r.stdout
+
+
+# ---- PC principal: engrenagem + casinha viram uma casinha só (com pasta de nome acentuado)
+os.remove(lnk)
+principal = mesa / "python" / "meusite"
+principal.mkdir(parents=True)
+shutil.copy2(app / "site-online" / "icone.ico", principal / "icone.ico")
+velho.write_bytes(b'@echo off\r\nif exist "%~dp0..\\python\\meusite\\icone.ico" echo achei\r\nset "CASA_RELIGA=1"\r\necho lancador %CASA_LANCADOR%\r\n')
+g.update(PASTA_APP=principal, PASTA_SITE=principal / "site-online")
+g["arrumar_atalho_pc"]()
+novo = mesa / "atalhos" / "CASA CONECTADA.bat"
+assert velho.is_file() and novo.is_file() and lnk.is_file(), "a engrenagem só sai depois"
+r = subprocess.run(["cmd", "/c", str(lnk)], capture_output=True, text=True, timeout=60)
+print(r.stdout, r.stderr)
+r = subprocess.run(["cmd", "/c", str(novo)], capture_output=True, text=True, timeout=60)
+print(r.stdout)
+assert "achei" in r.stdout and "lancador atalhos" in r.stdout
+os.environ["CASA_LANCADOR"] = "atalhos"
+g["arrumar_atalho_pc"]()
+assert not velho.exists() and lnk.is_file() and (principal / "CASA CONECTADA.da-mesa.bat.txt").is_file()
+r = subprocess.run(["powershell", "-NoProfile", "-Command", "(New-Object -ComObject WScript.Shell).CreateShortcut($env:L).TargetPath"],
+                   capture_output=True, text=True, env=dict(os.environ, L=str(lnk)))
+print(r.stdout)
+assert r.stdout.strip().lower() == str(novo).lower()
 print("ATALHO OK")

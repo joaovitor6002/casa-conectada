@@ -9968,6 +9968,65 @@ pause
 """
 
 
+def area_de_trabalho():
+    """A pasta da Área de Trabalho, perguntando pro Windows (pode estar no OneDrive e ter nome em português)."""
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+                        "Write-Output (New-Object -ComObject WScript.Shell).SpecialFolders.Item('Desktop')"],
+                       capture_output=True, timeout=90, creationflags=SEM_JANELA)
+    texto = r.stdout.decode("utf-8", "replace").strip().lstrip("\ufeff")
+    return Path(texto) if texto and Path(texto).is_dir() else None
+
+
+def criar_atalho_na_mesa(alvo, pasta, icone):
+    """Cria (ou refaz) o atalho CASA CONECTADA com o ícone da casinha. Devolve a Área de Trabalho, ou None se não deu."""
+    mesa = area_de_trabalho()
+    if mesa is None:
+        return None
+    atalho = mesa / "CASA CONECTADA.lnk"
+    ps = ("$a=(New-Object -ComObject WScript.Shell).CreateShortcut($env:CC_ATALHO);$a.TargetPath=$env:CC_ALVO;"
+          "$a.WorkingDirectory=$env:CC_BASE;$a.IconLocation=$env:CC_ICONE;$a.Save()")
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, timeout=90, creationflags=SEM_JANELA,
+                       env=dict(os.environ, CC_ATALHO=str(atalho), CC_ALVO=str(alvo), CC_BASE=str(pasta), CC_ICONE=str(icone)))
+    if r.returncode != 0 or not atalho.is_file():
+        print("Não consegui criar o atalho novo:", r.stderr.decode("utf-8", "replace")[-200:])
+        return None
+    return mesa
+
+
+def arrumar_atalho_pc():
+    """No PC principal: deixa um atalho só na Área de Trabalho (a casinha). O .bat de engrenagem vai pra pasta "atalhos".
+    Ele só sai da mesa quando o servidor for aberto pela casinha: o cmd se perde se o .bat que está rodando some."""
+    if sys.platform != "win32" or PASTA_APP.name == "app":
+        return
+    try:
+        icone = next((i for i in (PASTA_APP / "icone.ico", PASTA_SITE / "icone.ico") if i.is_file()), None)
+        mesa = area_de_trabalho()
+        if mesa is None or icone is None:
+            return
+        velho, pasta = mesa / "CASA CONECTADA.bat", mesa / "atalhos"
+        if not velho.is_file():
+            return
+        texto = velho.read_bytes()
+        marca = b'set "CASA_LANCADOR=atalhos"'
+        if b"python\\meusite" not in texto or b'set "CASA_RELIGA=1"' not in texto:
+            return  # não é o nosso
+        novo = pasta / "CASA CONECTADA.bat"
+        if os.environ.get("CASA_LANCADOR") == "atalhos":
+            os.replace(velho, PASTA_APP / "CASA CONECTADA.da-mesa.bat.txt")  # guarda uma cópia, não apaga
+            print("Pronto: agora só tem a casinha na Área de Trabalho.")
+            return
+        if novo.is_file() and marca in novo.read_bytes():
+            return  # já está pronto, só falta abrirem por ela
+        pasta.mkdir(exist_ok=True)
+        if novo.is_file():
+            shutil.copy2(novo, pasta / "CASA CONECTADA.antigo.bat.txt")
+        novo.write_bytes(texto.replace(b'set "CASA_RELIGA=1"', b'set "CASA_RELIGA=1"\r\n' + marca))
+        if criar_atalho_na_mesa(novo, pasta, icone):
+            print("Atalho da casinha arrumado. Feche esta janela e abra por ele: a engrenagem some sozinha.")
+    except Exception as erro:  # é só o atalho: nunca derruba o servidor
+        print("Não consegui arrumar o atalho:", erro)
+
+
 def arrumar_atalho_win7():
     """Só no pacote do Windows 7: atalho CASA CONECTADA com a casinha, que religa o servidor se ele cair.
     Não mexe no .bat antigo de CasaConectadaApp: ele pode estar rodando agora, e o cmd se perde se o arquivo muda no meio."""
@@ -9981,15 +10040,8 @@ def arrumar_atalho_win7():
         lancador, icone = base / "Ligar Casa Conectada.bat", base / "icone.ico"
         lancador.write_bytes(LANCADOR_WIN7.replace("\n", "\r\n").encode("ascii"))
         shutil.copy2(PASTA_SITE / "icone.ico", icone)
-        ps = ("$w=New-Object -ComObject WScript.Shell;$d=$w.SpecialFolders.Item('Desktop');"
-              "$a=$w.CreateShortcut((Join-Path $d 'CASA CONECTADA.lnk'));$a.TargetPath=$env:CC_ALVO;"
-              "$a.WorkingDirectory=$env:CC_BASE;$a.IconLocation=$env:CC_ICONE;$a.Save();"
-              "[Console]::OutputEncoding=[Text.Encoding]::UTF8;Write-Output $d")
-        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, timeout=90, creationflags=SEM_JANELA,
-                           env=dict(os.environ, CC_ALVO=str(lancador), CC_BASE=str(base), CC_ICONE=str(icone)))
-        mesa = Path(r.stdout.decode("utf-8", "replace").strip().lstrip("\ufeff") or ".")
-        if r.returncode != 0 or not (mesa / "CASA CONECTADA.lnk").is_file():
-            print("Não consegui criar o atalho novo:", r.stderr.decode("utf-8", "replace")[-200:])
+        mesa = criar_atalho_na_mesa(lancador, base, icone)
+        if mesa is None:
             return
         velho = mesa / "CASA CONECTADA.bat"  # o de engrenagem: guarda, não apaga (só se for o que o instalador fez)
         if velho.is_file() and "CasaConectadaApp" in velho.read_text(encoding="cp1252", errors="replace"):
@@ -10280,6 +10332,7 @@ if __name__ == "__main__":
     threading.Thread(target=atualizar_apps_das_tvs, daemon=True).start()
     threading.Thread(target=laco_codigo_novo, daemon=True).start()
     threading.Thread(target=arrumar_atalho_win7, daemon=True).start()
+    threading.Thread(target=arrumar_atalho_pc, daemon=True).start()
     threading.Thread(target=laco_tunel, daemon=True).start()
     threading.Thread(target=laco_teste_tela, daemon=True).start()
     if sys.platform == "win32" or os.environ.get("CASA_AGENTE_TESTE"):

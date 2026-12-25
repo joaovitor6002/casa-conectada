@@ -596,6 +596,12 @@ function lembrarRecente(id, nome) {
   lista.unshift({ id: id, nome: nome, quando: Date.now() });
   gravar("cc_recentes", lista.slice(0, 12));
   desenharListas();
+  avisarApp(id);
+}
+// dentro do app de Android: o app guarda o aparelho (com a foto da tela) na lista da tela inicial dele
+function avisarApp(id) {
+  if (!window.CasaApp) return;
+  try { CasaApp.sessao(id, nomeDe(id) || (S.alvo === id ? S.nomeReal || "" : ""), fotos()[id] || ""); } catch (e) { /* */ }
 }
 function alternarFavorito(id, nome) {
   let lista = favoritos();
@@ -613,6 +619,7 @@ function guardarFoto(id) {
     const ids = recentes().map(function (r) { return r.id; }).concat(favoritos().map(function (r) { return r.id; }));
     Object.keys(f).forEach(function (k) { if (ids.indexOf(k) < 0 && k !== id) delete f[k]; });
     gravar("cc_fotos", f);
+    avisarApp(id);
   } catch (e) { /* */ }
 }
 
@@ -1065,6 +1072,7 @@ function encerrarSessao(silencioso, semAvisar) {
   const a = $("som"); if (a.srcObject) { a.srcObject = null; }
   fecharPops(); if (!semAvisar) $("chat").classList.add("escondido");
   if (!semAvisar) { tirarZoom(); esconderBarra(false); $("ajuda").classList.add("escondido"); }
+  if (!silencioso && window.CasaApp) { try { CasaApp.fechar(); } catch (e) { /* */ } }  // no app: volta pra tela dele
   if (!silencioso) { $("sessao").classList.add("escondido"); $("inicio").classList.remove("escondido"); desenharListas(); pingar(idsConhecidos()); }
 }
 function sair() {

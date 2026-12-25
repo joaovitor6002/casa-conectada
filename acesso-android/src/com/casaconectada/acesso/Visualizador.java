@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.DownloadListener;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -52,9 +53,16 @@ public class Visualizador extends Activity {
                 }
             }
         });
+        web.addJavascriptInterface(new Ponte(), "CasaApp");  // só a página do Acesso é carregada aqui (veja acima)
         setContentView(web);
         String id = getIntent().getStringExtra("id");
         web.loadUrl(Principal.SITE + (id != null && id.matches("\\d{9}") ? "#id=" + id : ""));
+    }
+
+    /** A página do Acesso avisa o app: guardar o aparelho na lista da tela inicial, e fechar quando a sessão acaba. */
+    class Ponte {
+        @JavascriptInterface public void sessao(String id, String nome, String foto) { Aparelhos.sessao(Visualizador.this, id, nome, foto); }
+        @JavascriptInterface public void fechar() { runOnUiThread(new Runnable() { public void run() { finish(); } }); }
     }
 
     @Override public void onWindowFocusChanged(boolean foco) {

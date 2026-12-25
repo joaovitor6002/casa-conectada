@@ -243,6 +243,8 @@ def ler_config():
     cfg["permissoes"] = {k: bool(perms.get(k, padrao)) for k, padrao in PERMISSOES_PADRAO.items()}
     if not isinstance(cfg.get("catalogo"), list):
         cfg["catalogo"] = []
+    if not isinstance(cfg.get("recentes"), list):
+        cfg["recentes"] = []  # os aparelhos que este computador acessou por último
     cfg.setdefault("atualizar_sozinho", True)
     cfg.setdefault("placa_video", True)
     cfg.setdefault("avisar_telegram", True)  # se o site Casa Conectada roda neste PC, ele avisa no Telegram quem entrou  # comprimir a imagem pela placa de vídeo quando tiver
@@ -1686,7 +1688,7 @@ class Programa:
             id_ = self.pings.pop(p.get("connectionId"), None)
             if id_ and origem == PREFIXO + id_:
                 self.status[id_] = {"online": True, "quando": time.time(), "nome": str(meta.get("nome", ""))[:40],
-                                    "versao": str(meta.get("versao", ""))[:20]}
+                                    "versao": str(meta.get("versao", ""))[:20], "so": str(meta.get("so", ""))[:20]}
                 macs = [m for m in (meta.get("macs") or [])[:4] if rede.mac_normal(m)]
                 for c in self.cfg["catalogo"]:
                     if c.get("id") == id_ and macs and c.get("macs") != macs:
@@ -1738,6 +1740,11 @@ class Programa:
     def conectar_em(self, id_):
         """A tela do outro aparelho abre no app de controlar (o mesmo do celular), já com o ID."""
         nome = urllib.parse.quote(self.cfg["nome"])
+        conhecido = next((c for c in self.cfg["catalogo"] if c.get("id") == id_), {})
+        nome_dele = conhecido.get("nome") or self.status.get(id_, {}).get("nome", "")
+        self.cfg["recentes"] = ([{"id": id_, "nome": str(nome_dele)[:40], "quando": int(time.time())}]
+                                + [r for r in self.cfg["recentes"] if r.get("id") != id_])[:12]
+        salvar_config(self.cfg)
         abrir_janela_app(f"{APP_CONTROLAR}?nome={nome}&auto=1#id={id_}", 1280, 800)
 
     def estado_ui(self):
@@ -1752,6 +1759,7 @@ class Programa:
                 "cfg": {k: c[k] for k in ("iniciar_windows", "ao_fechar", "qualidade", "qps", "espera", "permissoes", "atualizar_sozinho", "placa_video", "avisar_telegram")},
                 "codificador": _NOME_CODIFICADOR.get(CODIFICADOR["escolhido"] or "", ""),
                 "catalogo": [dict(x, status=self.status.get(x.get("id"), {})) for x in c["catalogo"]],
+                "recentes": [dict(x, status=self.status.get(x.get("id"), {})) for x in c["recentes"]],
                 "historico": self.hist[-100:], "sessoes": sessoes,
                 "chat_novas": sum(s.chat_novas for s in self.sessoes.values()),
                 "atualizacao": self.atualizador.estado, "congelado": CONGELADO, "instalado": os.path.normcase(os.path.abspath(sys.executable)) == os.path.normcase(exe_instalado()),
@@ -1930,6 +1938,10 @@ class TratadorUI(BaseHTTPRequestHandler):
                 if id_ == p.cfg["id"]:
                     return self._resposta(400, {"erro": "Esse é o ID deste computador."})
                 p.conectar_em(id_)
+            elif rota == "/api/recentes":
+                id_ = "".join(ch for ch in str(d.get("id", "")) if ch.isdigit())
+                p.cfg["recentes"] = [r for r in p.cfg["recentes"] if r.get("id") != id_] if id_ else []
+                salvar_config(p.cfg)
             elif rota == "/api/catalogo":
                 id_ = "".join(ch for ch in str(d.get("id", "")) if ch.isdigit())
                 cat = [c for c in p.cfg["catalogo"] if c.get("id") != id_]
@@ -1958,7 +1970,11 @@ class TratadorUI(BaseHTTPRequestHandler):
                 if not CONGELADO:
                     p.atualizador.estado = "Rodando pelo código: a atualização é pelo git."
             elif rota == "/api/pingar":
-                p.pingar([c["id"] for c in p.cfg["catalogo"] if c.get("id")][:50])
+                ids = []
+                for c in p.cfg["catalogo"] + p.cfg["recentes"]:
+                    if c.get("id") and c["id"] not in ids:
+                        ids.append(c["id"])
+                p.pingar(ids[:50])
             elif rota == "/api/ligar":
                 return self._resposta(200, p.ligar_aparelho("".join(ch for ch in str(d.get("id", "")) if ch.isdigit())))
             elif rota == "/api/estado-ligar":

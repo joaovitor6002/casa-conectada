@@ -5,201 +5,245 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <style>
   :root {
-    --fundo: #0F1830; --lateral: #0B1327; --cartao: #17244A; --cartao2: #1C2C57; --borda: #26386A;
-    --texto: #EAF0FB; --fraco: #9FB0D6; --destaque: #3DDC97; --destaque2: #23B27A; --azul: #5B8CFF;
-    --perigo: #E5534B; --aviso: #F5B94A; --raio: 16px;
+    --fundo: #0E1730; --fundo2: #0A1226; --cartao: #16234A; --cartao2: #1D2D5A; --linha: #24366A;
+    --texto: #EDF2FC; --fraco: #9AABD3; --verde: #3DDC97; --verde2: #1FAE74; --azul: #5B8CFF;
+    --perigo: #FF7F78; --aviso: #F5B94A;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; background: var(--fundo); color: var(--texto); font: 15px/1.45 Roboto, -apple-system, sans-serif; }
-  body { padding-bottom: 74px; user-select: none; }
-  button { font: inherit; border: 0; border-radius: 12px; padding: 12px 16px; background: var(--destaque2); color: #fff; font-weight: 600; }
-  button:active { filter: brightness(.9); transform: scale(.98); }
+  html, body { margin: 0; background: var(--fundo); color: var(--texto); font: 15px/1.45 Roboto, "Segoe UI", sans-serif; }
+  body { padding-bottom: 76px; user-select: none; }
+  button { font: inherit; border: 0; border-radius: 12px; padding: 11px 16px; background: var(--verde2); color: #fff; font-weight: 600; }
+  button:active { filter: brightness(.88); }
   button.sec { background: var(--cartao2); color: var(--texto); font-weight: 500; }
-  button.perigo { background: transparent; color: #FF8A84; border: 1px solid #5A2B36; }
+  button.perigo { background: transparent; color: var(--perigo); border: 1px solid #5A2B36; }
   button:disabled { opacity: .5; }
-  input { font: inherit; color: var(--texto); background: #0D1730; border: 1px solid var(--borda); border-radius: 12px; padding: 12px 14px; width: 100%; user-select: text; }
+  input { font: inherit; color: var(--texto); background: var(--fundo2); border: 1px solid var(--linha); border-radius: 12px; padding: 12px 14px; width: 100%; user-select: text; }
   input:focus { outline: 2px solid var(--azul); border-color: transparent; }
-  header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 16px 18px 12px; background: linear-gradient(var(--fundo) 80%, transparent); }
-  header img { width: 38px; height: 38px; border-radius: 10px; }
-  header b { display: block; font-size: 17px; }
-  header small { color: var(--fraco); font-size: 12px; }
-  main { padding: 4px 16px 20px; }
-  h1 { font-size: 22px; margin: 6px 0 2px; }
-  .sub { color: var(--fraco); margin: 0 0 16px; font-size: 14px; }
-  .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 16px; margin-bottom: 14px; }
-  .rotulo { color: var(--fraco); font-size: 11px; letter-spacing: 1px; text-transform: uppercase; font-weight: 600; }
-  .id { font: 700 38px/1.1 "Roboto Mono", monospace; letter-spacing: 2px; margin: 8px 0 12px; }
-  .linha { display: flex; gap: 10px; align-items: center; }
-  .linha > * { flex: 1; }
-  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 11px; border-radius: 999px; font-size: 13px; background: #16314A; color: #BFEFD9; }
-  .chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--destaque); box-shadow: 0 0 0 3px rgba(61,220,151,.2); flex: none; }
-  .chip.ruim { background: #3A2E17; color: #F8DDA6; }
-  .chip.ruim::before { background: var(--aviso); box-shadow: 0 0 0 3px rgba(245,185,74,.2); }
-  .chip.off { background: #2A2F45; color: var(--fraco); }
-  .chip.off::before { background: #6B7699; box-shadow: none; }
-  .opcao { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid #22335F; }
-  .opcao:first-of-type { border-top: 0; padding-top: 4px; }
-  .opcao .txt { flex: 1; }
+  svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .escondido { display: none !important; }
+
+  /* topo */
+  header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 11px; padding: 14px 18px 10px; background: var(--fundo); }
+  header img { width: 34px; height: 34px; border-radius: 9px; }
+  header b { font-size: 17px; flex: 1; }
+  .estado { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--fraco); }
+  .estado i { width: 9px; height: 9px; border-radius: 50%; background: #6B7699; }
+  .estado.on i { background: var(--verde); box-shadow: 0 0 0 4px rgba(61,220,151,.18); }
+  main { padding: 2px 16px 20px; }
+  .tela { display: none; }
+  .tela.ativa { display: block; }
+  h1 { font-size: 22px; margin: 8px 2px 14px; }
+  h2 { font-size: 16px; margin: 0; }
+
+  /* este celular: o ID é a peça principal da tela */
+  .meu { background: linear-gradient(160deg, #1B2C5E, #142250); border: 1px solid #2B4080; border-radius: 22px; padding: 16px 16px 12px; }
+  .meu .topo { display: flex; align-items: center; gap: 8px; color: var(--fraco); font-size: 13px; }
+  .meu .topo span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meu .topo small { font-size: 12px; }
+  .idlinha { display: flex; align-items: center; gap: 6px; margin: 4px 0 2px; }
+  .id { flex: 1; min-width: 0; white-space: nowrap; font: 700 clamp(26px, 9.2vw, 38px)/1.15 Roboto, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+  .redondo { width: 42px; height: 42px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.08); color: var(--texto); }
+  .redondo svg.i { width: 20px; height: 20px; }
+  .modo { color: var(--fraco); font-size: 13px; margin: 2px 0 8px; }
+  .pend { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: rgba(245,185,74,.1); color: #F8DDA6; border: 1px solid rgba(245,185,74,.25); border-radius: 12px; padding: 9px 12px; margin-top: 8px; font-weight: 500; font-size: 14px; }
+  .pend span { flex: 1; }
+  .pend small { display: block; color: #CDB27A; font-weight: 400; font-size: 12px; }
+
+  /* acessar outro */
+  .acessar { display: flex; gap: 8px; margin: 14px 0 18px; }
+  .acessar input::placeholder { letter-spacing: 0; font-size: 16px; }
+  .acessar input { flex: 1; font-size: 19px; letter-spacing: .08em; text-align: center; font-variant-numeric: tabular-nums; border-radius: 16px; background: var(--cartao); }
+  .acessar button { width: 56px; padding: 0; border-radius: 16px; display: grid; place-items: center; }
+
+  /* aparelhos */
+  .cab { display: flex; align-items: center; gap: 10px; margin: 0 2px 10px; }
+  .cab h2 { flex: 1; }
+  .filtro { display: flex; background: var(--cartao); border-radius: 999px; padding: 3px; }
+  .filtro button { background: none; color: var(--fraco); padding: 6px 13px; border-radius: 999px; font-size: 13px; font-weight: 500; }
+  .filtro button.ativo { background: var(--cartao2); color: var(--texto); }
+  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .apar { position: relative; background: var(--cartao); border: 1px solid var(--linha); border-radius: 16px; overflow: hidden; }
+  .apar:active { border-color: var(--azul); }
+  .foto { aspect-ratio: 16 / 10; background: #0B1430 center / cover no-repeat; display: grid; place-items: center; color: #3E5290; position: relative; }
+  .foto svg.i { width: 40px; height: 40px; stroke-width: 1.5; }
+  .situ { position: absolute; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 5px; background: rgba(8,14,32,.78); color: #C9D4EE; font-size: 11px; padding: 3px 8px; border-radius: 999px; }
+  .situ i { width: 7px; height: 7px; border-radius: 50%; background: #6B7699; }
+  .situ.on { color: #C8F7E2; } .situ.on i { background: var(--verde); }
+  .apar .txt { padding: 9px 40px 10px 11px; }
+  .apar b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .apar small { display: block; color: var(--fraco); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .apar .mais { position: absolute; right: 4px; bottom: 6px; background: none; color: var(--fraco); padding: 6px; }
+  .apar .estrela { position: absolute; right: 8px; top: 8px; color: var(--aviso); background: rgba(8,14,32,.78); border-radius: 50%; width: 24px; height: 24px; display: grid; place-items: center; }
+  .apar .estrela svg.i { width: 14px; height: 14px; fill: currentColor; }
+  .vazio { color: var(--fraco); text-align: center; padding: 26px 14px; border: 1px dashed var(--linha); border-radius: 16px; font-size: 14px; }
+
+  /* listas e ajustes */
+  .cartao { background: var(--cartao); border: 1px solid var(--linha); border-radius: 18px; padding: 4px 16px; margin-bottom: 14px; }
+  .grupo { color: var(--fraco); font-size: 13px; font-weight: 600; margin: 20px 4px 8px; }
+  .opcao { display: flex; align-items: center; gap: 14px; padding: 13px 0; border-top: 1px solid #22335F; }
+  .opcao:first-child { border-top: 0; }
+  .opcao.bloco { display: block; }
+  .opcao .txt { flex: 1; min-width: 0; }
   .opcao .txt b { display: block; font-weight: 600; }
   .opcao .txt small { color: var(--fraco); font-size: 13px; }
+  .opcao button { flex: none; padding: 9px 14px; font-size: 14px; }
+  .linha { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+  .linha > input { flex: 1; }
   .chave { position: relative; width: 50px; height: 30px; flex: none; }
   .chave input { opacity: 0; width: 0; height: 0; position: absolute; }
   .chave span { position: absolute; inset: 0; background: #33416B; border-radius: 999px; transition: .2s; }
   .chave span::after { content: ""; position: absolute; width: 24px; height: 24px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
-  .chave input:checked + span { background: var(--destaque2); }
+  .chave input:checked + span { background: var(--verde2); }
   .chave input:checked + span::after { transform: translateX(20px); }
-  .alerta { display: flex; gap: 12px; align-items: center; background: #2C2615; border: 1px solid #5A4A1F; border-radius: var(--raio); padding: 12px 14px; margin-bottom: 14px; }
-  .alerta .txt { flex: 1; font-size: 14px; }
-  .alerta .txt b { display: block; color: #F8DDA6; }
-  .alerta button { padding: 9px 12px; font-size: 13px; }
-  .grupo-titulo { color: var(--fraco); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; font-weight: 600; margin: 20px 4px 8px; }
-  .hist { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid #22335F; }
+  .ok { color: var(--verde); font-size: 13px; font-weight: 500; flex: none; }
+  .hist { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid #22335F; font-size: 14px; }
   .hist:first-child { border-top: 0; }
-  .hist .quando { color: var(--fraco); font-size: 12px; min-width: 88px; }
-  .vazio { color: var(--fraco); text-align: center; padding: 30px 10px; }
-  nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--lateral); border-top: 1px solid #16224A; padding: 6px 6px 10px; z-index: 10; }
-  nav button { flex: 1; background: none; color: var(--fraco); padding: 8px 4px; font-size: 12px; font-weight: 500; display: flex; flex-direction: column; align-items: center; gap: 3px; border-radius: 12px; }
-  nav button svg { width: 22px; height: 22px; }
-  nav button.ativa { color: var(--texto); background: #1A2B5C; }
-  .tela { display: none; }
-  .tela.ativa { display: block; animation: entra .18s ease-out; }
-  @keyframes entra { from { opacity: 0; transform: translateY(6px); } }
-  .toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: #24345F; color: var(--texto); padding: 10px 16px; border-radius: 12px; font-size: 14px; opacity: 0; transition: .25s; pointer-events: none; z-index: 20; max-width: 90%; text-align: center; }
-  .toast.ver { opacity: 1; }
-  .dica { color: var(--fraco); font-size: 13px; margin: 8px 0 0; }
-  .campo { margin: 10px 0; }
-  .campo label { display: block; color: var(--fraco); font-size: 13px; margin-bottom: 6px; }
+  .hist .quando { color: var(--fraco); font-size: 12px; min-width: 84px; padding-top: 1px; }
+  .dica { color: var(--fraco); font-size: 13px; margin: 6px 0 12px; }
   .forca { height: 5px; border-radius: 3px; background: #22335F; margin-top: 8px; overflow: hidden; }
-  .forca i { display: block; height: 100%; width: 0; background: var(--perigo); transition: .2s; }
+  .forca i { display: block; height: 100%; width: 0; transition: .2s; }
+  .assinatura { color: var(--fraco); font-size: 12px; text-align: center; margin: 18px 0 6px; }
+
+  /* barra de baixo */
+  nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--fundo2); border-top: 1px solid #16224A; padding: 6px 8px 10px; z-index: 10; }
+  nav button { flex: 1; background: none; color: var(--fraco); padding: 7px 4px; font-size: 12px; font-weight: 500; display: flex; flex-direction: column; align-items: center; gap: 3px; border-radius: 12px; }
+  nav button.ativa { color: var(--texto); }
+  nav button.ativa svg.i { color: var(--verde); }
+
+  /* folha de opções (aparece de baixo) */
+  .veu { position: fixed; inset: 0; background: rgba(3,7,18,.6); z-index: 30; display: flex; align-items: flex-end; }
+  .folha { width: 100%; background: var(--cartao); border-radius: 22px 22px 0 0; padding: 10px 16px 22px; animation: sobe .18s ease-out; }
+  @keyframes sobe { from { transform: translateY(40px); opacity: .4; } }
+  .folha .puxador { width: 40px; height: 4px; border-radius: 2px; background: #3A4C80; margin: 2px auto 12px; }
+  .folha h3 { margin: 0 4px 2px; font-size: 17px; }
+  .folha p { margin: 0 4px 12px; color: var(--fraco); font-size: 13px; }
+  .folha button.item { display: flex; align-items: center; gap: 14px; width: 100%; background: none; color: var(--texto); font-weight: 500; text-align: left; padding: 13px 6px; border-radius: 10px; }
+  .folha button.item.perigoso { color: var(--perigo); }
+  .toast { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); background: #2A3B6B; color: var(--texto); padding: 10px 16px; border-radius: 12px; font-size: 14px; opacity: 0; transition: .25s; pointer-events: none; z-index: 40; max-width: 90%; text-align: center; }
+  .toast.ver { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-copiar" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
+  <symbol id="i-mandar" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></symbol>
+  <symbol id="i-seta" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-pc" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-cel" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-mais" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></symbol>
+  <symbol id="i-estrela" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></symbol>
+  <symbol id="i-lapis" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+  <symbol id="i-lixo" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></symbol>
+  <symbol id="i-aviso" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></symbol>
+  <symbol id="i-inicio" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></symbol>
+  <symbol id="i-relogio" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-ajustes" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+</svg>
+
 <header>
   <img src="icone.png" alt="">
-  <div><b>Casa Conectada</b><small>Acesso remoto</small></div>
+  <b>Casa Conectada</b>
+  <span class="estado" id="estado"><i></i><span>...</span></span>
 </header>
 
 <main>
-  <!-- ======================= INÍCIO ======================= -->
+  <!-- INÍCIO -->
   <section class="tela ativa" id="t-inicio">
-    <h1>Início</h1>
-    <p class="sub">Passe o ID pra quem vai acessar este celular.</p>
-    <div id="alertas"></div>
-    <div class="cartao">
-      <div class="rotulo">ID deste celular</div>
-      <div class="id" id="id">--- --- ---</div>
-      <div class="linha">
-        <button class="sec" id="copiar">Copiar</button>
-        <button class="sec" id="mandar">Mandar</button>
+    <div class="meu">
+      <div class="topo"><span id="meuNome">Este celular</span><small id="txtLigado">Aceitar acessos</small>
+        <label class="chave" title="Deixar acessar pelo ID"><input type="checkbox" id="ligado"><span></span></label></div>
+      <div class="idlinha">
+        <div class="id" id="id">--- --- ---</div>
+        <button class="redondo" id="copiar" aria-label="Copiar o ID"><svg class="i"><use href="#i-copiar"/></svg></button>
+        <button class="redondo" id="mandar" aria-label="Mandar o ID"><svg class="i"><use href="#i-mandar"/></svg></button>
       </div>
-      <p class="dica" id="txtSenha"></p>
+      <div class="modo" id="modo"></div>
+      <div id="pendencias"></div>
     </div>
-    <div class="cartao">
-      <div class="opcao">
-        <div class="txt"><b>Deixar acessar pelo ID</b><small id="estadoId">...</small></div>
-        <label class="chave"><input type="checkbox" id="ligado"><span></span></label>
-      </div>
+
+    <div class="acessar">
+      <input id="outroId" inputmode="numeric" placeholder="ID de outro aparelho" maxlength="11" autocomplete="off">
+      <button id="conectar" aria-label="Conectar"><svg class="i"><use href="#i-seta"/></svg></button>
     </div>
-    <div class="cartao">
-      <div class="rotulo">Acessar outro aparelho</div>
-      <div class="linha" style="margin-top:10px">
-        <input id="outroId" inputmode="numeric" placeholder="123 456 789" maxlength="11" style="flex:2;text-align:center;letter-spacing:2px">
-        <button id="conectar">Conectar</button>
-      </div>
-      <p class="dica">Abre a tela do outro aparelho no navegador.</p>
+
+    <div class="cab">
+      <h2>Aparelhos</h2>
+      <div class="filtro"><button class="ativo" data-f="rec">Recentes</button><button data-f="fav">Favoritos</button></div>
     </div>
+    <div class="grade" id="aparelhos"></div>
   </section>
 
-  <!-- ======================= HISTÓRICO ======================= -->
+  <!-- HISTÓRICO -->
   <section class="tela" id="t-historico">
     <h1>Histórico</h1>
-    <p class="sub">Quem acessou este celular e quando.</p>
     <div class="cartao" id="listaHist"></div>
   </section>
 
-  <!-- ======================= AJUSTES ======================= -->
+  <!-- AJUSTES -->
   <section class="tela" id="t-ajustes">
-    <h1>Configurações</h1>
-    <p class="sub">Tudo fica salvo neste celular.</p>
+    <h1>Ajustes</h1>
 
-    <div class="grupo-titulo">Geral</div>
+    <div class="grupo">Este celular</div>
     <div class="cartao">
-      <div class="campo"><label>Nome deste celular (aparece pra quem acessa)</label>
-        <div class="linha"><input id="nome" style="flex:2"><button class="sec" id="salvarNome">Salvar</button></div></div>
+      <div class="opcao bloco"><div class="txt"><b>Nome</b><small>É o que aparece pra quem acessa.</small></div>
+        <div class="linha"><input id="nome"><button class="sec" id="salvarNome">Salvar</button></div><div style="height:6px"></div></div>
+      <div class="opcao"><div class="txt"><b>Controle (tocar e digitar)</b><small id="txtControle"></small></div><span class="ok escondido" id="okControle">Ligado</span><button class="sec" id="btnControle">Ligar</button></div>
+      <div class="opcao"><div class="txt"><b>Ficar sempre aberto</b><small id="txtBateria"></small></div><span class="ok escondido" id="okBateria">Liberado</span><button class="sec" id="btnBateria">Liberar</button></div>
     </div>
 
-    <div class="grupo-titulo">Segurança</div>
+    <div class="grupo">Segurança</div>
     <div class="cartao">
-      <div class="opcao" style="display:block">
-        <div class="txt"><b>Senha pra entrar sem você aceitar</b><small id="txtSenha2"></small></div>
-        <div class="campo"><input id="senha" type="password" placeholder="Nova senha (6 ou mais)" autocomplete="new-password">
-          <div class="forca"><i id="forca"></i></div></div>
-        <div class="linha"><button id="salvarSenha">Salvar senha</button><button class="perigo" id="apagarSenha">Apagar</button></div>
-      </div>
+      <div class="opcao bloco"><div class="txt"><b>Senha pra entrar sem você aceitar</b><small id="txtSenha"></small></div>
+        <input id="senha" type="password" placeholder="Nova senha (6 ou mais)" autocomplete="new-password" style="margin-top:10px">
+        <div class="forca"><i id="forca"></i></div>
+        <div class="linha" style="margin-bottom:8px"><button id="salvarSenha" style="flex:1">Salvar senha</button><button class="perigo" id="apagarSenha">Apagar</button></div></div>
     </div>
 
-    <div class="grupo-titulo">Este celular</div>
+    <div class="grupo">Site da casa</div>
     <div class="cartao">
-      <div class="opcao">
-        <div class="txt"><b>Controle (tocar e digitar)</b><small id="txtControle"></small></div>
-        <button class="sec" id="btnControle" style="flex:none">Abrir</button>
-      </div>
-      <div class="opcao">
-        <div class="txt"><b>Não deixar o celular fechar o app</b><small id="txtBateria"></small></div>
-        <button class="sec" id="btnBateria" style="flex:none">Liberar</button>
-      </div>
-      <p class="dica">Arquivos recebidos vão pra pasta Download/Casa Conectada.</p>
+      <div class="opcao bloco"><div class="txt"><b id="txtSite">...</b><small>Pra aparecer na aba Remoto do site, na rede de casa.</small></div>
+        <input id="servidor" placeholder="Endereço, ex: 192.168.0.8:5000" inputmode="url" style="margin-top:10px">
+        <input id="codigo" placeholder="Código de 6 números (só na primeira vez)" inputmode="numeric" maxlength="6" style="margin-top:8px">
+        <div class="linha" style="margin-bottom:8px"><button id="conectarSite" style="flex:1">Conectar</button><button class="perigo" id="desconectarSite">Desconectar</button></div></div>
     </div>
 
-    <div class="grupo-titulo">Site da casa (rede de casa)</div>
+    <div class="grupo">Sobre</div>
     <div class="cartao">
-      <span class="chip off" id="chipSite">...</span>
-      <div class="campo" style="margin-top:12px"><label>Endereço do servidor (aparece no site, em Remoto &gt; Adicionar aparelho)</label>
-        <input id="servidor" placeholder="192.168.0.8:5000" inputmode="url"></div>
-      <div class="campo"><label>Código de 6 números (só na primeira vez)</label>
-        <input id="codigo" placeholder="123456" inputmode="numeric" maxlength="6"></div>
-      <div class="linha"><button id="conectarSite">Conectar</button><button class="perigo" id="desconectarSite">Desconectar</button></div>
+      <div class="opcao"><div class="txt"><b>Versão <span id="versao"></span></b><small id="txtAtualizacao">Confere sozinho quando você abre o app.</small></div><button class="sec" id="procurar">Procurar</button></div>
+      <div class="opcao"><div class="txt"><b>Programa pro Windows</b><small>Pra acessar e ser acessado pelo computador.</small></div><button class="sec" id="abrirSite">Abrir</button></div>
     </div>
-  </section>
-
-  <!-- ======================= SOBRE ======================= -->
-  <section class="tela" id="t-sobre">
-    <h1>Sobre</h1>
-    <p class="sub">Casa Conectada Acesso para Android.</p>
-    <div class="cartao">
-      <div class="opcao">
-        <div class="txt"><b>Versão <span id="versao"></span></b><small id="txtAtualizacao">Toque pra ver se tem versão nova.</small></div>
-        <button class="sec" id="procurar" style="flex:none">Procurar</button>
-      </div>
-      <div class="opcao">
-        <div class="txt"><b>Página do Acesso</b><small>Acessar outros aparelhos e baixar o programa do Windows.</small></div>
-        <button class="sec" id="abrirSite" style="flex:none">Abrir</button>
-      </div>
-    </div>
-    <p class="dica" style="text-align:center">Feito por João Vitor (@joaovitor6002), com a ajuda do Claude (Anthropic).</p>
+    <p class="dica" style="text-align:center">Arquivos recebidos vão pra pasta Download/Casa Conectada.</p>
+    <p class="assinatura">Feito por João Vitor (@joaovitor6002), com a ajuda do Claude (Anthropic).</p>
   </section>
 </main>
 
 <nav>
-  <button class="ativa" data-tela="inicio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Início</button>
-  <button data-tela="historico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Histórico</button>
-  <button data-tela="ajustes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ajustes</button>
-  <button data-tela="sobre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>Sobre</button>
+  <button class="ativa" data-tela="inicio"><svg class="i"><use href="#i-inicio"/></svg>Início</button>
+  <button data-tela="historico"><svg class="i"><use href="#i-relogio"/></svg>Histórico</button>
+  <button data-tela="ajustes"><svg class="i"><use href="#i-ajustes"/></svg>Ajustes</button>
 </nav>
 <div class="toast" id="toast"></div>
 
 <script>
+"use strict";
 const $ = id => document.getElementById(id);
 const App = window.App || {  // fora do celular (teste no navegador): dados de exemplo
-  estado: () => JSON.stringify({ id: "123456789", idBonito: "123 456 789", nome: "", nomePadrao: "Xiaomi Redmi", ligado: true, estadoId: "Pronto: dá pra acessar pelo ID",
-    temSenha: false, servidor: "", estadoSite: "Ainda não conectado.", controle: false, bateria: false, versao: "2.1", versaoCode: 3,
+  estado: () => JSON.stringify({ id: "615706285", idBonito: "615 706 285", nome: "", nomePadrao: "Xiaomi Redmi Note 13", ligado: true, estadoId: "Pronto: dá pra acessar pelo ID",
+    temSenha: false, servidor: "", estadoSite: "Ainda não conectado.", controle: false, bateria: false, versao: "2.4", versaoCode: 6,
     historico: [{ t: Date.now() - 3600e3, texto: "João entrou (com a senha)" }, { t: Date.now() - 3000e3, texto: "João saiu (encerrou)" }] }),
+  aparelhos: () => JSON.stringify(window._exemplo || []),
   ligarId() {}, salvarNome() {}, salvarSenha() { setTimeout(() => senhaSalva("ok"), 300); }, apagarSenha() {}, conectarSite() {}, desconectarSite() {},
-  abrirAcessibilidade() {}, liberarBateria() {}, copiar() {}, compartilhar() {}, abrirAcesso() {}, sair() {},
+  abrirAcessibilidade() {}, liberarBateria() {}, copiar() {}, compartilhar() {}, abrirAcesso() {}, sair() {}, abrirNavegador() {},
+  favoritar() {}, tirarAparelho() {}, renomearAparelho() {},
   procurarAtualizacao() { setTimeout(() => resultadoAtualizacao('{"nova":false}'), 400); }, baixarAtualizacao() {}
 };
-let E = {}, telaAtual = "inicio", digitando = false;
+let E = {}, telaAtual = "inicio", filtro = "rec", APS = [], versaoAps = "";
+const PRES = {};  // id -> { on, so, nome }
 
+function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
+function ic(nome) { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("class", "i"); const u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + nome); s.appendChild(u); return s; }
+function idBonito(id) { return id.slice(0, 3) + " " + id.slice(3, 6) + " " + id.slice(6); }
 function toast(t) { const e = $("toast"); e.textContent = t; e.classList.add("ver"); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove("ver"), 2400); }
 function mostrarTela(nome) {
   telaAtual = nome;
@@ -207,64 +251,182 @@ function mostrarTela(nome) {
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("ativa", b.dataset.tela === nome));
   window.scrollTo(0, 0);
 }
-function voltar() { if (telaAtual !== "inicio") mostrarTela("inicio"); else App.sair(); }
+function voltar() { if ($("veu")) return fecharFolha(); if (telaAtual !== "inicio") mostrarTela("inicio"); else App.sair(); }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => mostrarTela(b.dataset.tela));
-
 function quando(t) {
   const d = new Date(t), hoje = new Date();
   const hora = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   return d.toDateString() === hoje.toDateString() ? "Hoje " + hora : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " " + hora;
 }
+function haQuanto(t) {
+  const s = (Date.now() - t) / 1000;
+  if (s < 90) return "agora"; if (s < 3600) return "há " + Math.round(s / 60) + " min";
+  if (s < 86400) return "há " + Math.round(s / 3600) + " h"; if (s < 172800) return "ontem";
+  return "há " + Math.round(s / 86400) + " dias";
+}
 
+// ---------- folha de opções ----------
+function fecharFolha() { const v = $("veu"); if (v) v.remove(); }
+function folha(titulo, sub, itens) {
+  fecharFolha();
+  const v = el("div", "veu"); v.id = "veu";
+  const f = el("div", "folha"); f.appendChild(el("div", "puxador"));
+  f.appendChild(el("h3", "", titulo)); if (sub) f.appendChild(el("p", "", sub));
+  itens.forEach(([icone, texto, acao, perigoso]) => {
+    const b = el("button", "item" + (perigoso ? " perigoso" : "")); b.appendChild(ic(icone)); b.appendChild(el("span", "", texto));
+    b.onclick = () => { fecharFolha(); acao(); }; f.appendChild(b);
+  });
+  v.appendChild(f); v.onclick = e => { if (e.target === v) fecharFolha(); };
+  document.body.appendChild(v);
+}
+
+// ---------- este celular ----------
 function atualizar() {
   try { E = JSON.parse(App.estado()); } catch (e) { return; }
   $("id").textContent = E.idBonito;
   $("ligado").checked = E.ligado;
-  $("estadoId").textContent = E.estadoId;
-  $("txtSenha").textContent = E.temSenha ? "Com a senha, a pessoa entra direto. Sem ela, você aceita aqui." : "Sem senha: quem pedir acesso precisa que você aceite aqui.";
-  $("txtSenha2").textContent = E.temSenha ? "Senha definida. Digite outra pra trocar." : "Sem senha: sempre pergunta antes.";
-  $("txtControle").textContent = E.controle ? "Ligado: quem você autorizar pode tocar e digitar." : "Desligado: só dá pra ver a tela. Ligue em Acessibilidade.";
-  $("btnControle").textContent = E.controle ? "Ver" : "Ligar";
-  $("txtBateria").textContent = E.bateria ? "Liberado: o celular não fecha o app." : "O celular pode fechar o app pra economizar bateria.";
-  $("btnBateria").style.display = E.bateria ? "none" : "";
-  const conectado = /conectad|pronto/i.test(E.estadoSite) && !/não|ainda/i.test(E.estadoSite);
-  $("chipSite").textContent = E.estadoSite;
-  $("chipSite").className = "chip" + (conectado ? "" : (E.servidor ? " ruim" : " off"));
-  if (!digitando) {
-    if (document.activeElement !== $("nome")) $("nome").value = E.nome, $("nome").placeholder = E.nomePadrao;
-    if (document.activeElement !== $("servidor") && !$("servidor").value) $("servidor").value = E.servidor;
+  $("txtLigado").textContent = E.ligado ? "Aceitando acessos" : "Acessos desligados";
+  const pronto = E.ligado && /pronto/i.test(E.estadoId);
+  $("estado").className = "estado" + (pronto ? " on" : "");
+  $("estado").lastChild.textContent = !E.ligado ? "Desligado" : (pronto ? "Pronto" : "Conectando...");
+  $("meuNome").textContent = E.nome || E.nomePadrao || "Este celular";
+  $("modo").textContent = !E.ligado ? "Ninguém acessa pelo ID. Ligue a chave pra deixar." :
+    (E.temSenha ? "Com a senha, entra direto. Sem ela, você aceita aqui." : "Quem pedir acesso precisa que você aceite aqui.");
+  // pendências: uma linha só, compacta
+  const falta = [];
+  if (!E.controle) falta.push("controle");
+  if (!E.bateria) falta.push("bateria");
+  const p = $("pendencias"); p.innerHTML = "";
+  if (falta.length) {
+    const b = el("button", "pend"); b.appendChild(ic("aviso"));
+    const s = el("span", "", falta.length === 2 ? "Faltam 2 ajustes" : (falta[0] === "controle" ? "O controle está desligado" : "O celular pode fechar o app"));
+    s.appendChild(el("small", "", falta.length === 2 ? "Controle desligado e o celular pode fechar o app" : (falta[0] === "controle" ? "Quem acessar só vai ver a tela" : "Libere pra ficar sempre pronto")));
+    b.appendChild(s); b.appendChild(el("span", "", "Resolver")).style.flex = "none";
+    b.onclick = () => {
+      const itens = [];
+      if (!E.controle) itens.push(["cel", "Ligar o controle (Acessibilidade)", () => App.abrirAcessibilidade()]);
+      if (!E.bateria) itens.push(["aviso", "Não deixar o celular fechar o app", () => App.liberarBateria()]);
+      folha("Deixar tudo pronto", "No Xiaomi, ative também o início automático do app nas configurações de bateria.", itens);
+    };
+    p.appendChild(b);
   }
+  // ajustes
+  $("txtControle").textContent = E.controle ? "Quem você autorizar pode tocar e digitar." : "Desligado: só dá pra ver a tela.";
+  $("okControle").classList.toggle("escondido", !E.controle); $("btnControle").classList.toggle("escondido", !!E.controle);
+  $("txtBateria").textContent = E.bateria ? "O celular não fecha o app." : "O celular pode fechar o app pra economizar bateria.";
+  $("okBateria").classList.toggle("escondido", !E.bateria); $("btnBateria").classList.toggle("escondido", !!E.bateria);
+  $("txtSenha").textContent = E.temSenha ? "Senha definida. Digite outra pra trocar." : "Sem senha: sempre pergunta antes.";
+  $("txtSite").textContent = E.estadoSite;
+  if (document.activeElement !== $("nome")) { $("nome").value = E.nome; $("nome").placeholder = E.nomePadrao; }
+  if (document.activeElement !== $("servidor") && !$("servidor").value) $("servidor").value = E.servidor;
   $("versao").textContent = E.versao;
-  // avisos no Início
-  const al = [];
-  if (!E.controle) al.push(['Controle desligado', 'Quem acessar só vai ver a tela.', 'Ligar', () => App.abrirAcessibilidade()]);
-  if (!E.bateria) al.push(['O celular pode fechar o app', 'Libere pra ficar sempre pronto.', 'Liberar', () => App.liberarBateria()]);
-  const caixa = $("alertas");
-  caixa.innerHTML = "";
-  al.forEach(([t, s, b, f]) => {
-    const d = document.createElement("div"); d.className = "alerta";
-    d.innerHTML = '<div class="txt"><b></b><span></span></div><button class="sec"></button>';
-    d.querySelector("b").textContent = t; d.querySelector("span").textContent = s;
-    const bt = d.querySelector("button"); bt.textContent = b; bt.onclick = f;
-    caixa.appendChild(d);
-  });
-  // histórico
-  const h = $("listaHist");
-  h.innerHTML = "";
-  if (!E.historico || !E.historico.length) h.innerHTML = '<div class="vazio">Ninguém acessou ainda.</div>';
-  else E.historico.forEach(x => {
-    const d = document.createElement("div"); d.className = "hist";
-    d.innerHTML = '<div class="quando"></div><div></div>';
-    d.firstChild.textContent = quando(x.t); d.lastChild.textContent = x.texto;
-    h.appendChild(d);
-  });
+  const h = $("listaHist"); h.innerHTML = "";
+  if (!E.historico || !E.historico.length) h.appendChild(el("div", "dica", "Ninguém acessou este celular ainda.")).style.padding = "14px 0";
+  else E.historico.forEach(x => { const d = el("div", "hist"); d.appendChild(el("div", "quando", quando(x.t))); d.appendChild(el("div", "", x.texto)); h.appendChild(d); });
+  lerAparelhos();
 }
 
+// ---------- aparelhos (os que este celular já acessou) ----------
+function lerAparelhos() {
+  let txt = "[]"; try { txt = App.aparelhos(); } catch (e) { /* */ }
+  if (txt === versaoAps) return;
+  versaoAps = txt;
+  try { APS = JSON.parse(txt); } catch (e) { APS = []; }
+  desenharAparelhos();
+  pingar();
+}
+function desenharAparelhos() {
+  const g = $("aparelhos"); g.innerHTML = "";
+  const lista = filtro === "fav" ? APS.filter(a => a.fav) : APS;
+  if (!lista.length) {
+    g.appendChild(el("div", "vazio", filtro === "fav" ? "Toque em ⋮ num aparelho e escolha Favoritar." :
+      "Os aparelhos que você acessar aparecem aqui, com a foto da tela."));
+    g.firstChild.style.gridColumn = "1 / -1";
+    return;
+  }
+  lista.forEach(a => {
+    const c = el("div", "apar"), pr = PRES[a.id];
+    const f = el("div", "foto");
+    if (a.foto) f.style.backgroundImage = "url(" + a.foto + ")"; else f.appendChild(ic(pr && pr.so === "android" ? "cel" : "pc"));
+    if (pr) { const s = el("span", "situ" + (pr.on ? " on" : "")); s.appendChild(el("i")); s.appendChild(document.createTextNode(pr.on ? "Online" : "Offline")); f.appendChild(s); }
+    if (a.fav) { const e = el("span", "estrela"); e.appendChild(ic("estrela")); f.appendChild(e); }
+    c.appendChild(f);
+    const t = el("div", "txt");
+    t.appendChild(el("b", "", a.nome || (pr && pr.nome) || idBonito(a.id)));
+    t.appendChild(el("small", "", idBonito(a.id)));
+    if (a.quando) t.appendChild(el("small", "", "Acessado " + haQuanto(a.quando)));
+    c.appendChild(t);
+    const m = el("button", "mais"); m.setAttribute("aria-label", "Opções"); m.appendChild(ic("mais"));
+    m.onclick = e => { e.stopPropagation(); opcoes(a); };
+    c.appendChild(m);
+    c.onclick = () => App.abrirAcesso(a.id);
+    c.oncontextmenu = e => { e.preventDefault(); opcoes(a); };
+    g.appendChild(c);
+  });
+}
+function opcoes(a) {
+  folha(a.nome || idBonito(a.id), idBonito(a.id), [
+    ["seta", "Conectar", () => App.abrirAcesso(a.id)],
+    ["estrela", a.fav ? "Tirar dos favoritos" : "Favoritar", () => { App.favoritar(a.id, !a.fav); versaoAps = ""; lerAparelhos(); }],
+    ["lapis", "Mudar o nome", () => {
+      const n = prompt("Nome do aparelho", a.nome || ""); if (n === null) return;
+      App.renomearAparelho(a.id, n.trim().slice(0, 40)); versaoAps = ""; lerAparelhos();
+    }],
+    ["lixo", "Tirar da lista", () => { App.tirarAparelho(a.id); versaoAps = ""; lerAparelhos(); }, true],
+  ]);
+}
+document.querySelectorAll(".filtro button").forEach(b => b.onclick = () => {
+  filtro = b.dataset.f;
+  document.querySelectorAll(".filtro button").forEach(x => x.classList.toggle("ativo", x === b));
+  desenharAparelhos();
+});
+
+// ---------- quem está ligado: pergunta pelo ponto de encontro (o mesmo que o app usa pra conectar) ----------
+const SINAL = { ws: null, pronto: false, pings: {} };
+function aleatorio(n) { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, "0")).join(""); }
+function ligarSinal() {
+  let ws;
+  try { ws = new WebSocket("wss://0.peerjs.com/peerjs?key=peerjs&id=cc-v-" + aleatorio(8) + "&token=" + aleatorio(6) + "&version=1.5.4"); }
+  catch (e) { setTimeout(ligarSinal, 5000); return; }
+  SINAL.ws = ws;
+  ws.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (m.type === "OPEN") { SINAL.pronto = true; pingar(); }
+    else if (m.type === "ANSWER") {
+      const p = m.payload || {}, id = SINAL.pings[p.connectionId];
+      if (!id || m.src !== "cc-" + id) return;
+      delete SINAL.pings[p.connectionId];
+      const meta = p.metadata || {}, antes = PRES[id];
+      PRES[id] = { on: true, so: String(meta.so || ""), nome: String(meta.nome || "").slice(0, 40) };
+      if (!antes || !antes.on) desenharAparelhos();
+    } else if (m.type === "EXPIRE" && typeof m.src === "string" && /^cc-\d{9}$/.test(m.src)) {
+      const id = m.src.slice(3), antes = PRES[id];
+      PRES[id] = Object.assign({}, antes, { on: false });
+      if (!antes || antes.on) desenharAparelhos();
+    }
+  };
+  ws.onclose = () => { SINAL.pronto = false; setTimeout(ligarSinal, 4000); };
+}
+function pingar() {
+  if (!SINAL.pronto || SINAL.ws.readyState !== 1) return;
+  APS.slice(0, 20).forEach(a => {
+    if (a.id === E.id) return;
+    const cid = "ping_" + aleatorio(6); SINAL.pings[cid] = a.id;
+    SINAL.ws.send(JSON.stringify({ type: "OFFER", dst: "cc-" + a.id, payload: { sdp: { type: "offer", sdp: "v=0\r\n" }, type: "media", connectionId: cid, metadata: { t: "ping" }, browser: "casaconectada" } }));
+  });
+}
+setInterval(() => { if (SINAL.ws && SINAL.ws.readyState === 1) SINAL.ws.send('{"type":"HEARTBEAT"}'); }, 5000);
+setInterval(() => { if (!document.hidden && telaAtual === "inicio") pingar(); }, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { versaoAps = ""; lerAparelhos(); } });
+
+// ---------- ações ----------
 $("copiar").onclick = () => { App.copiar(E.id); toast("ID copiado"); };
 $("mandar").onclick = () => App.compartilhar("Meu ID no Casa Conectada Acesso: " + E.idBonito + "\nPra acessar: https://joaovitor6002.github.io/casa-conectada/acesso/#id=" + E.id);
 $("ligado").onchange = e => { App.ligarId(e.target.checked); toast(e.target.checked ? "Acesso pelo ID ligado" : "Acesso pelo ID desligado"); setTimeout(atualizar, 400); };
 $("outroId").oninput = e => { const n = e.target.value.replace(/\D/g, "").slice(0, 9); e.target.value = n.replace(/(\d{3})(?=\d)/g, "$1 "); };
-$("conectar").onclick = () => { const n = $("outroId").value.replace(/\D/g, ""); if (n.length !== 9) return toast("Digite os 9 números do ID"); App.abrirAcesso(n); };
+function conectarDigitado() { const n = $("outroId").value.replace(/\D/g, ""); if (n.length !== 9) return toast("Digite os 9 números do ID"); if (n === E.id) return toast("Esse é o ID deste celular"); $("outroId").blur(); App.abrirAcesso(n); }
+$("conectar").onclick = conectarDigitado;
+$("outroId").onkeydown = e => { if (e.key === "Enter") conectarDigitado(); };
 $("salvarNome").onclick = () => { App.salvarNome($("nome").value); $("nome").blur(); toast("Nome salvo"); };
 $("senha").oninput = e => {
   const s = e.target.value; let f = 0;
@@ -285,7 +447,6 @@ function senhaSalva(r) {
 $("apagarSenha").onclick = () => { if (confirm("Apagar a senha? Aí sempre vai perguntar antes.")) { App.apagarSenha(); toast("Senha apagada"); atualizar(); } };
 $("btnControle").onclick = () => App.abrirAcessibilidade();
 $("btnBateria").onclick = () => App.liberarBateria();
-["nome", "servidor", "codigo", "senha", "outroId"].forEach(i => { $(i).onfocus = () => digitando = true; $(i).onblur = () => digitando = false; });
 $("conectarSite").onclick = () => {
   const s = $("servidor").value.trim();
   if (!s) return toast("Digite o endereço do servidor");
@@ -297,17 +458,18 @@ function resultadoAtualizacao(r) {
   const d = JSON.parse(r);
   if (d.erro) { $("txtAtualizacao").textContent = "Sem internet agora. Tente de novo."; return; }
   if (d.nova) {
-    $("txtAtualizacao").textContent = "Versão " + d.nome + " disponível!";
-    $("procurar").textContent = "Baixar"; $("procurar").onclick = () => App.baixarAtualizacao();
-    if (telaAtual !== "sobre") toast("Tem versão nova do app (" + d.nome + "): veja em Sobre");
+    $("txtAtualizacao").textContent = "Versão " + d.nome + " disponível.";
+    $("procurar").textContent = "Atualizar"; $("procurar").classList.remove("sec"); $("procurar").onclick = () => App.baixarAtualizacao();
+    if (telaAtual !== "ajustes") toast("Tem versão nova do app (" + d.nome + "). Veja em Ajustes.");
   } else $("txtAtualizacao").textContent = "Você está na versão mais nova.";
 }
 function progressoAtualizacao(t) { $("txtAtualizacao").textContent = t; toast(t); }
-$("abrirSite").onclick = () => App.abrirAcesso("");
+$("abrirSite").onclick = () => App.abrirNavegador();
 
 atualizar();
 setInterval(atualizar, 1500);
-setTimeout(() => App.procurarAtualizacao(), 3000);  // confere sozinho ao abrir
+ligarSinal();
+setTimeout(() => App.procurarAtualizacao(), 3000);
 </script>
 </body>
 </html>

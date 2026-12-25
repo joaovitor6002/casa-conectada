@@ -30,7 +30,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 
 /**
- * Tela do app, com o mesmo visual do programa do Windows (abas Início, Histórico, Configurações e Sobre).
+ * Tela do app, com o mesmo visual do programa do Windows (abas Início, Histórico e Ajustes).
  * A tela é uma página (assets/app.html); as ações passam pela ponte "App" abaixo.
  */
 public class Principal extends Activity {
@@ -185,6 +185,12 @@ public class Principal extends Activity {
         }
 
         @JavascriptInterface public void sair() { finish(); }
+
+        @JavascriptInterface public String aparelhos() { return Aparelhos.paraTela(Principal.this); }
+        @JavascriptInterface public void favoritar(String id, boolean sim) { Aparelhos.favoritar(Principal.this, id, sim); }
+        @JavascriptInterface public void renomearAparelho(String id, String nome) { Aparelhos.renomear(Principal.this, id, nome); }
+        @JavascriptInterface public void tirarAparelho(String id) { Aparelhos.tirar(Principal.this, id); }
+        @JavascriptInterface public void abrirNavegador() { abrir(SITE); }
 
         /** Procura versão nova do app (arquivo versao-android.txt na página do Acesso: "código nome"). */
         @JavascriptInterface public void procurarAtualizacao() {

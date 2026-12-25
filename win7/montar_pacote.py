@@ -44,7 +44,7 @@ def main():
         tmp = Path(tmp)
         baixar(PYTHON_URL, tmp / "py.zip")
         zipfile.ZipFile(tmp / "py.zip").extractall(SAIDA / "python")
-        (SAIDA / "python" / "python38._pth").write_text("python38.zip\r\n.\r\n..\\app\\lib\r\n")
+        (SAIDA / "python" / "python38._pth").write_text("python38.zip\r\n.\r\n..\\app\\lib\r\n..\\app\\servidor\r\n")
 
         subprocess.check_call([sys.executable, "-m", "pip", "download", "-q", "--only-binary=:all:",
                                "--platform", "win_amd64", "--python-version", "3.8", "--implementation", "cp",

@@ -62,6 +62,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
 PASTA = Path(__file__).resolve().parent
+if str(PASTA) not in sys.path:  # o Python portátil do Windows 7 (python38._pth) não procura na pasta do próprio servidor
+    sys.path.insert(0, str(PASTA))
 PASTA_SITE = PASTA.parent / "site-online"
 
 # Dados sensíveis e arquivos grandes ficam fora da pasta do projeto (e do OneDrive)
@@ -3212,18 +3214,28 @@ for nome in z.namelist():
     p = nome.split("/")
     if len(p) == 2 and p[0] == "servidor" and p[1].endswith(".py"):
         alvo = os.path.join(serv, p[1])
-        if not os.path.exists(alvo):
-            with open(alvo, "wb") as f:
-                f.write(z.read(nome))
-            print("Voltou o arquivo:", p[1])
-            n += 1
-print("Pronto!" if n else "Nao faltava nenhum arquivo.")
+        novo = z.read(nome)
+        velho = None
+        if os.path.exists(alvo):
+            with open(alvo, "rb") as f:
+                velho = f.read()
+        if velho == novo:
+            continue
+        if velho is not None:  # guarda o antigo do lado
+            with open(alvo[:-3] + ".antes-conserto.py", "wb") as f:
+                f.write(velho)
+        with open(alvo + ".novo", "wb") as f:
+            f.write(novo)
+        os.replace(alvo + ".novo", alvo)
+        print("Arquivo trocado:", p[1])
+        n += 1
+print("Pronto!" if n else "Os arquivos ja estavam certos.")
 '''
 
 
 @app.route("/consertar")
 def consertar_notebook():
-    """Só na rede de casa: um .bat que devolve os arquivos que faltam no servidor de outro computador (Windows 7)."""
+    """Só na rede de casa: um .bat que troca os arquivos do servidor de outro computador pelos daqui (Windows 7)."""
     if not config_atualiza()["publica"] or not ARQ_PACOTE.exists():
         return "Este computador não é a fonte das atualizações.", 404
     origem = "http://" + request.host
@@ -7732,7 +7744,7 @@ import queue  # noqa: E402
 try:
     import agente as agente_mod  # noqa: E402
 except ImportError:
-    # aconteceu no notebook antigo: o servidor novo chegou sem o agente.py do lado
+    # o agente.py sumiu (antivírus, cópia pela metade...)
     print("Falta o arquivo agente.py. Buscando de novo no PC principal...")
     if "agente.py" not in consertar_arquivos_faltando():
         print("\nNão deu pra buscar sozinho. Abra o site do PC principal e entre em /consertar")

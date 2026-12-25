@@ -40,9 +40,9 @@
   .meu .topo { display: flex; align-items: center; gap: 8px; color: var(--fraco); font-size: 13px; }
   .meu .topo span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .meu .topo small { font-size: 12px; }
-  .idlinha { display: flex; align-items: center; gap: 6px; margin: 4px 0 2px; }
+  .idlinha { display: flex; align-items: center; gap: 8px; margin: 4px 0 2px; }
   .id { flex: 1; min-width: 0; white-space: nowrap; font: 700 clamp(26px, 9.2vw, 38px)/1.15 Roboto, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
-  .redondo { width: 42px; height: 42px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.08); color: var(--texto); }
+  .redondo { flex: none; width: 42px; height: 42px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.08); color: var(--texto); }
   .redondo svg.i { width: 20px; height: 20px; }
   .modo { color: var(--fraco); font-size: 13px; margin: 2px 0 8px; }
   .pend { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: rgba(245,185,74,.1); color: #F8DDA6; border: 1px solid rgba(245,185,74,.25); border-radius: 12px; padding: 9px 12px; margin-top: 8px; font-weight: 500; font-size: 14px; }
@@ -281,11 +281,18 @@ function folha(titulo, sub, itens) {
 }
 
 // ---------- este celular ----------
+// diminui o número do ID até caber do lado dos botões (telas estreitas ou letra grande nas configurações do celular)
+function caberId() {
+  const e = $("id"); e.style.fontSize = "";
+  let t = parseFloat(getComputedStyle(e).fontSize);
+  for (let i = 0; i < 40 && e.scrollWidth > e.clientWidth && t > 14; i++) e.style.fontSize = (--t) + "px";
+}
+window.addEventListener("resize", caberId);
 function atualizar() {
   try { E = JSON.parse(App.estado()); } catch (e) { return; }
-  $("id").textContent = E.idBonito;
+  if ($("id").textContent !== E.idBonito) { $("id").textContent = E.idBonito; caberId(); }
   $("ligado").checked = E.ligado;
-  $("txtLigado").textContent = E.ligado ? "Aceitando acessos" : "Acessos desligados";
+  $("txtLigado").textContent = E.ligado ? "Ligado" : "Desligado";
   const pronto = E.ligado && /pronto/i.test(E.estadoId);
   $("estado").className = "estado" + (pronto ? " on" : "");
   $("estado").lastChild.textContent = !E.ligado ? "Desligado" : (pronto ? "Pronto" : "Conectando...");

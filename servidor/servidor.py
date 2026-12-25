@@ -438,7 +438,7 @@ def so_rede_local():
         # o túnel pode ter sido aberto por este servidor (proc) ou ter ficado de uma vez anterior (pid_externo)
         if request.remote_addr not in ("127.0.0.1", "::1") or not (tunel.get("proc") or tunel.get("pid_externo")):
             return jsonify({"erro": "acesso negado"}), 403
-        if request.path.startswith(("/api/sync/", "/api/pareamento/trocar", "/api/atualizacao/pacote", "/api/cadastro")):
+        if request.path.startswith(("/api/sync/", "/api/pareamento/trocar", "/api/atualizacao/pacote", "/api/cadastro", "/consertar")):
             return jsonify({"erro": "Isso só funciona dentro de casa."}), 403
 
 
@@ -1362,6 +1362,18 @@ def ver_capa(id_disp):
     if not caminho.is_file() or caminho.suffix not in TIPOS_IMAGEM:
         return jsonify({"erro": "sem capa"}), 404
     return send_file(caminho, mimetype=TIPOS_IMAGEM[caminho.suffix], max_age=0)
+
+
+def ip_da_rede():
+    """Só para mostrar no terminal o endereço para abrir em outros aparelhos."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except OSError:
+        return "127.0.0.1"
 
 
 def porta_aberta(ip, porta, limite=0.7):
@@ -3173,6 +3185,75 @@ def atualizacao_pacote():
                      download_name="casa-conectada.zip")
 
 
+SCRIPT_CONSERTAR = r'''
+import urllib.request as u, zipfile, io, os, json, hashlib, hmac, sys
+O = "@ORIGEM@"
+casa = os.environ["USERPROFILE"]
+serv = os.path.join(casa, "CasaConectadaApp", "app", "servidor")
+if not os.path.isdir(serv):
+    sys.exit("Nao achei a Casa Conectada neste computador (" + serv + ")")
+print("Baixando os arquivos do PC principal...")
+info = json.loads(u.urlopen(O + "/api/atualizacao/info", timeout=20).read().decode("utf-8"))
+dados = u.urlopen(O + "/api/atualizacao/pacote", timeout=300).read()
+sha = hashlib.sha256(dados).hexdigest()
+if sha != info.get("sha256"):
+    sys.exit("O arquivo veio corrompido. Tente de novo.")
+try:
+    seg = open(os.path.join(casa, "CasaConectada", "segredo.key"), encoding="utf-8").read().strip()
+    msg = ("casa-atualizacao:%s:%s" % (int(info["numero"]), sha)).encode()
+    ok = hmac.compare_digest(hmac.new(seg.encode(), msg, hashlib.sha256).hexdigest(), str(info.get("assinatura", "")))
+except (OSError, KeyError, ValueError):
+    ok = False
+if not ok:
+    sys.exit("A assinatura nao confere: a segredo.key deste computador e diferente da do PC principal.")
+z = zipfile.ZipFile(io.BytesIO(dados))
+n = 0
+for nome in z.namelist():
+    p = nome.split("/")
+    if len(p) == 2 and p[0] == "servidor" and p[1].endswith(".py"):
+        alvo = os.path.join(serv, p[1])
+        if not os.path.exists(alvo):
+            with open(alvo, "wb") as f:
+                f.write(z.read(nome))
+            print("Voltou o arquivo:", p[1])
+            n += 1
+print("Pronto!" if n else "Nao faltava nenhum arquivo.")
+'''
+
+
+@app.route("/consertar")
+def consertar_notebook():
+    """Só na rede de casa: um .bat que devolve os arquivos que faltam no servidor de outro computador (Windows 7)."""
+    if not config_atualiza()["publica"] or not ARQ_PACOTE.exists():
+        return "Este computador não é a fonte das atualizações.", 404
+    origem = "http://" + request.host
+    codigo = base64.b64encode(SCRIPT_CONSERTAR.replace("@ORIGEM@", origem).encode("utf-8")).decode()
+    bat = "\r\n".join([
+        "@echo off",
+        "title Consertando a Casa Conectada",
+        'set "PY=%USERPROFILE%\\CasaConectadaApp\\python\\python.exe"',
+        'if not exist "%PY%" (',
+        "  echo Nao achei a Casa Conectada neste computador.",
+        "  pause",
+        "  exit /b 1",
+        ")",
+        f'"%PY%" -c "import base64;exec(base64.b64decode(\'{codigo}\').decode(\'utf-8\'))"',
+        "if errorlevel 1 (",
+        "  echo.",
+        "  echo Nao deu certo. Tire um print desta janela e mande pro Claude.",
+        "  pause",
+        "  exit /b 1",
+        ")",
+        "echo Abrindo o servidor...",
+        'start "" "%USERPROFILE%\\CasaConectadaApp\\CASA CONECTADA.bat"',
+        "timeout /t 5 >nul",
+        "",
+    ])
+    resposta = app.response_class(bat, mimetype="application/octet-stream")
+    resposta.headers["Content-Disposition"] = "attachment; filename=consertar-casa-conectada.bat"
+    return resposta
+
+
 def buscar_json(url, limite=4):
     with urllib.request.urlopen(url, timeout=limite) as r:
         return json.loads(r.read(64 * 1024).decode("utf-8"))
@@ -3254,6 +3335,38 @@ def instalar_pacote(dados, info):
             temp = alvo.with_name(alvo.name + ".novo")
             temp.write_bytes(z.read(nome))
             os.replace(temp, alvo)
+
+
+def consertar_arquivos_faltando():
+    """Se faltar algum arquivo .py do servidor (pacote incompleto, antivírus...), busca de novo no PC principal.
+    Confere o pacote pela assinatura e só escreve os arquivos que não existem. Devolve a lista do que voltou."""
+    if config_atualiza()["publica"]:
+        return []
+    try:
+        info, origem = checar_atualizacao()
+        if info is None:
+            print("Não consegui consertar sozinho:", origem)
+            return []
+        with urllib.request.urlopen(origem + "/api/atualizacao/pacote", timeout=120) as r:
+            dados = r.read()
+        sha = hashlib.sha256(dados).hexdigest()
+        if sha != info.get("sha256") or not hmac.compare_digest(
+                assinar(int(info["numero"]), sha), str(info.get("assinatura", ""))):
+            print("Não consegui consertar sozinho: o pacote do PC principal não confere.")
+            return []
+        voltaram = []
+        with zipfile.ZipFile(io.BytesIO(dados)) as z:
+            for nome in z.namelist():
+                partes = nome.split("/")
+                if len(partes) == 2 and partes[0] == "servidor" and partes[1].endswith(".py") and "/" not in partes[1]:
+                    alvo = PASTA / partes[1]
+                    if not alvo.exists():
+                        alvo.write_bytes(z.read(nome))
+                        voltaram.append(partes[1])
+        return voltaram
+    except Exception as e:  # noqa: BLE001 - é só uma tentativa de conserto
+        print("Não consegui consertar sozinho:", e)
+        return []
 
 
 def reiniciar_servidor():
@@ -7616,7 +7729,16 @@ def controle_rapido(sessao):
 
 # ---------- Acesso remoto: o programa da Casa Conectada nos computadores e celulares ("agentes") ----------
 import queue  # noqa: E402
-import agente as agente_mod  # noqa: E402
+try:
+    import agente as agente_mod  # noqa: E402
+except ImportError:
+    # aconteceu no notebook antigo: o servidor novo chegou sem o agente.py do lado
+    print("Falta o arquivo agente.py. Buscando de novo no PC principal...")
+    if "agente.py" not in consertar_arquivos_faltando():
+        print("\nNão deu pra buscar sozinho. Abra o site do PC principal e entre em /consertar")
+        raise
+    print("Pronto, o agente.py voltou.")
+    import agente as agente_mod  # noqa: E402
 
 ARQ_AGENTES = PASTA_DADOS / "agentes.json"  # id do aparelho -> {"token": hash, "so": ..., "desde": ...}
 ARQ_ACESSO_REMOTO = PASTA_DADOS / "acesso_remoto.json"  # deste computador: {"sem_pedir": bool}
@@ -9939,18 +10061,6 @@ def rota_telegram():
         "codigo": codigo if estado_telegram["codigo_usuario"] == request.usuario else "",
         "chats": [{"id": k, "nome": v.get("nome", ""), "usuario": v.get("usuario", "")} for k, v in cfg["chats"].items()],
     })
-
-
-def ip_da_rede():
-    """Só para mostrar no terminal o endereço para abrir em outros aparelhos."""
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("10.255.255.255", 1))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
-    except OSError:
-        return "127.0.0.1"
 
 
 def procurar_no_inicio():

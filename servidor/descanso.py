@@ -2,6 +2,8 @@
 Aparece quando o computador fica parado e some no primeiro toque. Só usa a API do Windows (ctypes): o Python portátil
 do Windows 7 não tem tkinter, e assim não gasta um navegador inteiro num computador fraco."""
 import ctypes
+import math
+import random
 import threading
 import time
 from datetime import datetime
@@ -172,13 +174,14 @@ def _mostrar(buscar):
         for n in range(faixas):
             caixa(mistura(alto, baixo, n / faixas), 0, ph * n / faixas, pw, ph * (n + 1) / faixas + 1)
         if hora_do_ceu(agora) == "noite":
-            for n in range(60):
-                x, y, t = (n * 7919) % pw, (n * 104729) % int(ph * 0.6), 1 + n % 3
+            sorteio = random.Random(7)  # sempre as mesmas estrelas
+            for n in range(70):
+                x, y, t = sorteio.randrange(pw), sorteio.randrange(int(ph * 0.6)), 1 + n % 3
                 caixa(mistura(baixo, 0xFFFFFF, 0.35 + 0.2 * (n % 3)), x, y, x + t, y + t)
         raio = int(34 * un)
         ax, ay = int(pw * 0.6), int(ph * 0.12)
         forma(g.Ellipse, astro, ax - raio, ay - raio, ax + raio, ay + raio)
-        poligono(chao, [(0, ph), (0, ph * 0.87), (pw * 0.2, ph * 0.83), (pw * 0.5, ph * 0.86), (pw * 0.8, ph * 0.89), (pw, ph * 0.85), (pw, ph)])
+        poligono(chao, [(0, ph)] + [(pw * n / 60, ph * (0.86 - 0.025 * math.sin(n / 60 * 6))) for n in range(61)] + [(pw, ph)])
 
         lista = dados["janelas"]
         n = max(1, len(lista))

@@ -12,7 +12,7 @@ python, navegadores, com_tela = sys.argv[1], sys.argv[2].split(","), "--tela" in
 porta = 5000 if com_tela else 5088
 dados = Path(tempfile.mkdtemp())
 hash_ = generate_password_hash("abc12345", method="pbkdf2:sha256:1000")
-(dados / "usuarios.json").write_text(json.dumps({"teste": {"hash": hash_, "papel": "admin"}, "codigo": {"hash": hash_, "papel": "usuario"}}))
+(dados / "usuarios.json").write_text(json.dumps({"teste": {"hash": hash_, "papel": "admin"}, **{"codigo-" + n: {"hash": hash_, "papel": "usuario"} for n in navegadores}}))
 (dados / "dispositivos.json").write_text(json.dumps([
     {"id": "a1", "nome": "TV do quarto", "ip": "192.0.2.8", "tipo": "tv"}, {"id": "a2", "nome": "TV da sala com nome comprido", "ip": "192.0.2.9", "tipo": "tv"},
     {"id": "a3", "nome": "Notebook", "ip": "192.0.2.5", "tipo": "notebook", "agente": "casa", "so": "windows"}, {"id": "a4", "nome": "Celular", "ip": "192.0.2.3", "tipo": "celular"}]))
@@ -114,7 +114,7 @@ try:
             g = b.new_page(viewport={"width": 390, "height": 844})
             g.on("pageerror", lambda e: erros.append(f"{nav}: código: {e}"))
             g.goto(base)
-            g.fill("#campoUsuario", "codigo")
+            g.fill("#campoUsuario", "codigo-" + nav)
             g.fill("#campoSenha", "abc12345")
             g.click("#btnEntrar")
             g.wait_for_selector("#telaApp:not(.escondido)", timeout=10000)
@@ -131,7 +131,7 @@ try:
             g.click("#btnCodigoConfirmar")
             g.wait_for_selector("#codigoReservas:not(.escondido)", timeout=8000)
             g.evaluate("sair()")
-            g.fill("#campoUsuario", "codigo")
+            g.fill("#campoUsuario", "codigo-" + nav)
             g.fill("#campoSenha", "abc12345")
             g.click("#btnEntrar")
             g.wait_for_selector("#passoCodigo:not(.escondido)", timeout=8000)

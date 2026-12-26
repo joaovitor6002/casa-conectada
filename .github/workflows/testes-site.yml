@@ -74,7 +74,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { api: [31, 33, 34, 35] }  # a 30 não entra: o tradutor ARM desse simulador derruba o WebRTC
+      matrix: { api: [31, 34, 35] }  # a 30 não entra: o tradutor ARM desse simulador derruba o WebRTC; a 33 do GitHub não roda app ARM
     steps:
       - uses: actions/checkout@v4
       - name: Ligar a virtualização

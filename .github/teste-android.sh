@@ -18,5 +18,5 @@ adb shell input tap $((L*5/6)) $((H*93/100)); sleep 4
 adb exec-out screencap -p > foto-android-2.png
 adb logcat -d > log.txt
 if grep -A12 "FATAL EXCEPTION" log.txt | grep -q "$P"; then grep -A25 "FATAL EXCEPTION" log.txt | head -40; exit 1; fi
-adb shell pidof $P || { echo "o app fechou sozinho"; grep "$P" log.txt | tail -30; exit 1; }
+adb shell pidof $P || { echo "o app fechou sozinho"; grep " F DEBUG\| F libc\|jingle\|webrtc\|ndk_trans" log.txt | tail -60; exit 1; }
 echo "ANDROID OK"

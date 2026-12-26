@@ -29,6 +29,12 @@ No topo fica a casa: cada janela é um aparelho e acende quando ele está ligado
 ## O que ele faz
 
 - **Painel da casa:** relógio, tempo e a casa em tela cheia, pra deixar num tablet na parede.
+- **Lembretes:** provas, contas e remédio, com repetição e aviso adiantado, no celular, na TV ou na tela dos computadores.
+- **Conta de luz:** estimativa de quanto cada aparelho gasta, pelo tempo ligado.
+- **Visitas:** link com QR Code que empresta só o controle da TV e para de funcionar sozinho; QR Code do Wi-Fi.
+- **Modo jogo:** abre a Steam, segura os avisos e troca a entrada da TV.
+- **Descanso de tela:** computador parado vira um painel com a casa, o relógio e o tempo (do Windows 7 ao 11).
+- **Código de 6 dígitos no login:** com aplicativo autenticador e códigos de reserva.
 - **Lista de compras:** a mesma pra casa toda, e o assistente também põe itens nela.
 **Controle dos aparelhos**
 - Controle remoto completo das TVs Android pela rede (ADB, porta 5555): setas, volume, mídia, canais, teclado numérico, abrir apps, digitar e mostrar mensagens na tela.

@@ -2,7 +2,7 @@ name: Testes do site e dos aplicativos
 
 on:
   push:
-    paths: ["servidor/**", "site-online/**", "acesso-android/**", "docs/acesso/**", ".github/teste-site.py", ".github/teste-android.sh", ".github/workflows/testes-site.yml"]
+    paths: ["servidor/**", "site-online/**", "acesso-android/**", "docs/acesso/**", ".github/teste-site.py", ".github/teste-funcoes.py", ".github/teste-descanso.py", ".github/teste-android.sh", ".github/workflows/testes-site.yml"]
   workflow_dispatch:
 
 permissions:
@@ -33,6 +33,11 @@ jobs:
         run: |
           faltam=$(echo "${{ matrix.nav }}" | tr ',' '\n' | grep -v "chrome\|msedge" || true)
           [ -z "$faltam" ] || python -m playwright install --with-deps $faltam
+      - name: Funções por dentro
+        run: python -X utf8 .github/teste-funcoes.py
+      - if: runner.os == 'Windows'
+        name: Descanso de tela
+        run: python -X utf8 .github/teste-descanso.py
       - name: Passar por todas as telas em todos os aparelhos
         shell: bash
         run: python -X utf8 .github/teste-site.py "$(python -c 'import sys;print(sys.executable)')" ${{ matrix.nav }} ${{ matrix.extra }}
@@ -62,6 +67,9 @@ jobs:
           Copy-Item servidor "$c\app\servidor" -Recurse
           Copy-Item site-online "$c\app\site-online" -Recurse
           "CASA_PASTA_SERVIDOR=$c\app\servidor" | Out-File $env:GITHUB_ENV -Append
+      - name: Descanso de tela com o Python do Windows 7
+        shell: bash
+        run: '"$RUNNER_TEMP/CasaConectadaApp/python/python.exe" -X utf8 .github/teste-descanso.py'
       - name: Ligar o servidor e ver a tela dele pelo site
         shell: bash
         run: python -X utf8 .github/teste-site.py "$RUNNER_TEMP/CasaConectadaApp/python/python.exe" chrome --tela

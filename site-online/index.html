@@ -636,7 +636,31 @@
     #telaApp input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]), #telaApp select, #telaApp textarea { background: #0F1A36; color: #fff; border: 1px solid #2B3D6B; }
     #telaApp input::placeholder, #telaApp textarea::placeholder { color: #8493BC; }
     #telaApp input:focus-visible, #telaApp select:focus-visible, #telaApp textarea:focus-visible { outline: 2px solid var(--destaque); outline-offset: 1px; }
-    @media (prefers-reduced-motion: reduce) { .casa-viva *, .card, .card * { transition: none !important; } }
+    .luzinha { animation: piscar 1.8s ease-in-out infinite; } @keyframes piscar { 50% { opacity: .3; } }
+    .casa-viva .chuva { display: none; }
+    .casa-viva.chovendo .chuva { display: block; position: absolute; inset: -60px 0 0; pointer-events: none; opacity: .4; transform: skewX(-8deg);
+      background-image: linear-gradient(transparent 0 60%, #CFE2FF 60%); background-size: 27px 60px; animation: chover .55s linear infinite;
+      -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 1.5px, transparent 1.5px 27px); mask-image: repeating-linear-gradient(90deg, #000 0 1.5px, transparent 1.5px 27px); }
+    @keyframes chover { to { background-position-y: 60px; } }
+    .casa-viva.chovendo .astro { opacity: .25; }
+    .painel-lembretes { display: none; }
+    body.modo-painel .painel-lembretes { display: block; position: relative; z-index: 2; list-style: none; margin: 18px 0 0; padding: 0; max-width: min(46vw, 560px); color: #fff; font-size: clamp(15px, 2.2vmin, 22px); line-height: 1.6; text-shadow: 0 1px 12px rgba(5, 10, 30, .6); }
+    @media (max-aspect-ratio: 1/1) { body.modo-painel .painel-lembretes { max-width: 90vw; } }
+
+    /* Lembretes, conta de luz, visitas, modo jogo, código no login */
+    .campo { display: block; color: #AEB9D6; font-size: 14px; } .campo input, .campo select { margin-top: 6px; }
+    #telaApp input[type=date], #telaApp input[type=time] { color-scheme: dark; min-width: 0; } #lemAtalhos { flex-wrap: wrap; overflow: visible; }
+    @media (max-width: 500px) { #formLembrete .duas-colunas { grid-template-columns: 1fr 1fr; } }
+    .lembrete .texto strong, .lembrete .texto small { display: block; } .lembrete .texto small { color: #AEB9D6; margin-top: 3px; }
+    .qr { background: #fff; padding: 14px; border-radius: 16px; width: min(260px, 100%); margin: 14px 0; } .qr svg { display: block; width: 100%; height: auto; } .qr.escondido { display: none; }
+    .reservas { background: #0F1A36; border-radius: 12px; padding: 14px 16px; font-size: 17px; line-height: 1.8; columns: 2; max-width: 300px; margin: 0 0 12px; white-space: pre-line; }
+    .marcar { display: grid; gap: 8px; margin-bottom: 14px; } .marcar label { display: flex; align-items: center; gap: 10px; background: #0F1A36; border-radius: 12px; padding: 12px 14px; } .marcar input { width: auto; margin: 0; }
+    .luz-topo { display: flex; gap: 20px; justify-content: space-between; align-items: end; flex-wrap: wrap; } .luz-topo strong { display: block; font-size: 44px; line-height: 1.1; letter-spacing: -.02em; } .luz-topo .campo { flex: 0 1 280px; } .luz-topo .linha-chat { margin-top: 6px; } .luz-topo .linha-chat input { margin: 0; min-width: 0; }
+    .luz { background: #1A2747; border: 1px solid #22325A; border-radius: 14px; padding: 14px 16px; margin-bottom: 8px; display: grid; grid-template-columns: 1fr auto; gap: 8px 14px; align-items: center; }
+    .luz .barrinha { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: #0F1A36; overflow: hidden; } .luz .barrinha i { display: block; height: 100%; background: var(--destaque); border-radius: 3px; }
+    .luz small { display: block; color: #AEB9D6; } .luz .valor { font-weight: 700; font-size: 18px; text-align: right; } #telaApp .luz input { width: 78px; margin: 0; padding: 7px 9px; display: inline-block; }
+    .jogo-topo { display: flex; justify-content: space-between; align-items: center; gap: 18px; flex-wrap: wrap; } .jogo-topo div { flex: 1 1 260px; }
+    @media (prefers-reduced-motion: reduce) { .luzinha, .casa-viva .chuva { animation: none !important; } .casa-viva *, .card, .card * { transition: none !important; } }
   </style>
 </head>
 <body>
@@ -649,6 +673,12 @@
     <button id="btnEntrar">Entrar</button>
     <button id="btnEsqueci" class="link" style="margin-left:14px">Esqueci minha senha</button>
     <button id="btnCriarConta" class="link" style="margin-left:14px">Criar conta</button>
+    <div id="passoCodigo" class="escondido" style="margin-top:14px">
+      <label for="campoCodigo" class="detalhe" style="display:block;margin-bottom:8px">Código de 6 dígitos do aplicativo autenticador (ou um código de reserva)</label>
+      <input id="campoCodigo" placeholder="000000" maxlength="12" autocomplete="one-time-code" autocapitalize="off">
+      <label class="detalhe" style="display:block;margin-bottom:12px"><input type="checkbox" id="confiarAqui" style="width:auto;margin-right:8px">Não pedir de novo neste aparelho por 30 dias</label>
+      <button id="btnCodigo">Confirmar</button>
+    </div>
     <p id="erroLogin" style="margin-top:12px"></p>
   </div>
 
@@ -751,10 +781,11 @@
         <!-- Lista de dispositivos -->
         <section id="secDispositivos">
           <div class="casa-viva noite" id="casaViva">
-          <div class="estrelas"></div><div class="astro"></div>
+          <div class="estrelas"></div><div class="astro"></div><div class="chuva"></div>
           <button class="btn-fecha-painel" id="btnFechaPainel" aria-label="Sair do painel">✕</button>
           <div class="painel-relogio"><b id="painelHora">00:00</b><span id="painelData"></span></div>
           <div class="painel-extra" id="painelCenas"></div>
+          <ul class="painel-lembretes" id="painelLembretes"></ul>
           <svg class="chao" viewBox="0 0 1000 64" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40 C180 4 340 10 520 32 S860 58 1000 22 V64 H0Z" fill="var(--chao)"/></svg>
           <p class="legenda" id="casaLegenda" aria-live="polite"></p>
           <div class="topo-inicio">
@@ -778,7 +809,9 @@
             <button class="atalho" id="btnAbrirEnviar">Enviar arquivos</button>
             <button class="atalho" data-ir="arquivos">Ver arquivos</button>
             <button class="atalho" data-ir="compras">Lista de compras</button>
+            <button class="atalho" data-ir="assistente">Lembretes</button>
             <button class="atalho" id="btnPainel">Painel da casa</button>
+            <button class="atalho escondido" id="btnJogoRapido">Modo jogo</button>
           </div>
           <div id="blocoEmCasa" class="escondido">
             <div class="cabecalho-secao"><h3>Em casa</h3></div>
@@ -1099,6 +1132,19 @@
               <button id="pcBtnMensagem">Mostrar</button>
             </div>
           </div>
+          <div class="painel so-admin escondido" id="painelDescanso">
+            <h3>Descanso de tela da casa</h3>
+            <p class="detalhe" style="margin-bottom:12px">Com o computador parado, mostra a casa, o relógio, o tempo e os lembretes de todos. Some no primeiro toque e não aparece por cima de vídeo ou jogo.</p>
+            <div class="linha-botoes">
+              <select id="descansoTempo" aria-label="Aparecer depois de" style="width:auto;margin:0"><option value="0">Desligado</option><option value="3">Depois de 3 minutos parado</option><option value="5">Depois de 5 minutos parado</option><option value="10">Depois de 10 minutos parado</option><option value="20">Depois de 20 minutos parado</option><option value="30">Depois de 30 minutos parado</option><option value="60">Depois de 1 hora parado</option></select>
+              <button id="descansoVer" class="cinza">Mostrar agora</button>
+            </div>
+          </div>
+          <div class="painel so-admin escondido" id="painelAcessoInicio">
+            <h3>Programa Acesso</h3>
+            <label class="chave"><input type="checkbox" id="acessoInicio"> Abrir junto com o Windows</label>
+            <p class="detalhe" style="margin-top:8px">Desligado, o programa só abre quando alguém clica nele.</p>
+          </div>
           <p id="avisoPc" class="detalhe" style="min-height:22px"></p>
           <button id="btnVoltarPc" class="cinza">Voltar ao início</button>
         </section>
@@ -1241,9 +1287,24 @@
           </div>
           </div>
           <p class="detalhe" id="dicaVoz" style="display:none"></p>
-          <div class="painel" style="margin-top:16px">
-            <h3>Seus lembretes</h3>
-            <p class="detalhe">Peça na conversa (o botão redondo no canto) ou no Telegram: "me lembra amanhã às 7 de levar o carregador", "avisa na TV da sala às 20h do remédio". Na hora chega no seu Telegram (ou aparece e é falado na TV).</p>
+          <form class="painel" id="formLembrete" style="margin-top:16px">
+            <h3>Novo lembrete</h3>
+            <input id="lemTexto" placeholder="Ex: prova de Cálculo, pagar a internet" maxlength="200" autocomplete="off" aria-label="O que lembrar">
+            <div class="chips" id="lemAtalhos" style="margin-bottom:12px"></div>
+            <div class="duas-colunas">
+              <label class="campo">Dia<input id="lemDia" type="date" required></label>
+              <label class="campo">Hora<input id="lemHora" type="time" required></label>
+              <label class="campo">Repetir<select id="lemRepetir"><option value="">Só uma vez</option><option value="diario">Todo dia</option><option value="uteis">Segunda a sexta</option><option value="semanal">Toda semana</option><option value="mensal">Todo mês</option><option value="anual">Todo ano</option></select></label>
+              <label class="campo">Avisar também antes<select id="lemAntes"><option value="0">Não</option><option value="10">10 minutos antes</option><option value="60">1 hora antes</option><option value="1440">1 dia antes</option></select></label>
+              <label class="campo">Onde<select id="lemOnde"></select></label>
+              <label class="campo">Pra quem<select id="lemTodos"><option value="">Só pra mim</option><option value="1">Todo mundo da casa</option></select></label>
+            </div>
+            <button type="submit">Salvar lembrete</button>
+            <p id="avisoLembrete" class="detalhe" style="min-height:20px;margin-top:8px"></p>
+          </form>
+          <div class="painel">
+            <h3>Marcados</h3>
+            <p class="detalhe">Também dá pra pedir no chat ou no Telegram: "me lembra amanhã às 7 de levar o carregador". "Celular" quer dizer Telegram, ntfy e o sininho.</p>
             <div id="listaLembretes" style="margin-top:8px"></div>
           </div>
         </section>
@@ -1490,8 +1551,11 @@
           <div class="tiles">
             <button class="tile" id="tileAssistente"><span class="ico"><i data-icone="chat"></i></span>Assistente<small>Converse com a casa</small></button>
             <button class="tile" id="btnConta"><span class="ico"><i data-icone="usuario"></i></span>Minha conta<small>Foto, nome, e-mail e senha</small></button>
-            <button class="tile" data-ir="assistente"><span class="ico"><i data-icone="sino"></i></span>Lembretes<small>O que a assistente vai te lembrar</small></button>
+            <button class="tile" data-ir="assistente"><span class="ico"><i data-icone="sino"></i></span>Lembretes<small>Provas, contas, remédio</small></button>
             <button class="tile" data-ir="compras"><span class="ico"><i data-icone="lista"></i></span>Lista de compras<small>O que falta em casa</small></button>
+            <button class="tile" data-ir="energia"><span class="ico"><i data-icone="raio"></i></span>Conta de luz<small>Quanto cada aparelho gasta</small></button>
+            <button class="tile so-admin" data-ir="visitas"><span class="ico"><i data-icone="porta"></i></span>Visitas<small>Emprestar a TV e o Wi-Fi</small></button>
+            <button class="tile so-admin" data-ir="jogo"><span class="ico"><i data-icone="controle"></i></span>Modo jogo<small>Steam aberta, avisos quietos</small></button>
             <button class="tile" data-ir="historico"><span class="ico"><i data-icone="relogio"></i></span>Histórico<small>Tudo o que foi feito</small></button>
             <button class="tile so-admin" data-ir="usuarios"><span class="ico"><i data-icone="usuarios"></i></span>Usuários<small>Contas, aprovações, e-mail</small></button>
             <button class="tile so-admin" data-ir="rede"><span class="ico"><i data-icone="wifi"></i></span>Rede de casa<small>Wi-Fi, quem está em casa, rotinas</small></button>
@@ -1527,6 +1591,60 @@
           <p class="detalhe" style="margin-top:16px">Todo mundo da casa vê a mesma lista. Também dá pra falar pro assistente: "põe arroz na lista de compras".</p>
         </section>
 
+        <!-- Conta de luz -->
+        <section id="secEnergia" class="escondido">
+          <h2 class="titulo-secao">Conta de luz</h2>
+          <div class="painel luz-topo">
+            <div><strong id="luzTotal">R$ 0,00</strong><span id="luzResumo" class="detalhe"></span></div>
+            <label class="campo so-admin">Preço do kWh (está na sua conta)<span class="linha-chat"><input id="luzTarifa" inputmode="decimal" autocomplete="off"><button id="btnLuzTarifa">Salvar</button></span></label>
+          </div>
+          <div id="luzLista"></div>
+          <p class="detalhe" style="margin-top:14px">É uma estimativa: tempo ligado × potência. A potência (em watts) vem na etiqueta atrás do aparelho ou da fonte. Só entram os aparelhos que o site acompanha, então geladeira, chuveiro e ar-condicionado ficam de fora.</p>
+        </section>
+
+        <!-- Visitas -->
+        <section id="secVisitas" class="escondido">
+          <h2 class="titulo-secao">Visitas</h2>
+          <form class="painel" id="formVisita">
+            <h3>Emprestar o controle da TV</h3>
+            <p class="detalhe" style="margin-bottom:12px">Cria um link que abre só o controle das TVs que você marcar. Não precisa de conta e para de funcionar sozinho.</p>
+            <input id="visNome" placeholder="Quem é? (ex: Pedro)" maxlength="30" autocomplete="off" aria-label="Nome da visita">
+            <div id="visTvs" class="marcar"></div>
+            <label class="campo">Vale por<select id="visHoras"><option value="1">1 hora</option><option value="3" selected>3 horas</option><option value="6">6 horas</option><option value="12">12 horas</option><option value="24">1 dia</option><option value="72">3 dias</option></select></label>
+            <button type="submit">Criar link</button>
+            <p id="avisoVisita" class="detalhe" style="min-height:20px;margin-top:8px"></p>
+          </form>
+          <div id="listaVisitas"></div>
+          <form class="painel" id="formWifi">
+            <h3>Wi-Fi sem digitar a senha</h3>
+            <p class="detalhe" style="margin-bottom:12px">Faz um desenho que a visita aponta a câmera e já conecta. A senha não é guardada nem sai deste aparelho.</p>
+            <div class="duas-colunas"><input id="wifiNome" placeholder="Nome da rede" autocomplete="off" aria-label="Nome da rede"><input id="wifiSenha" type="password" placeholder="Senha do Wi-Fi" autocomplete="off" aria-label="Senha do Wi-Fi"></div>
+            <button type="submit">Fazer o desenho</button>
+            <div class="qr escondido" id="wifiQr"></div>
+          </form>
+        </section>
+
+        <!-- Modo jogo -->
+        <section id="secJogo" class="escondido">
+          <h2 class="titulo-secao">Modo jogo</h2>
+          <div class="painel jogo-topo">
+            <div><h3 id="jogoEstado">Desligado</h3><p class="detalhe" id="jogoDica">Abre a Steam no computador, segura os avisos comuns e põe a TV na entrada certa.</p></div>
+            <button id="btnJogo">Começar a jogar</button>
+          </div>
+          <form class="painel" id="formJogo">
+            <h3>Como você joga</h3>
+            <div class="duas-colunas">
+              <label class="campo">Computador<select id="jogoPc"></select></label>
+              <label class="campo">Abrir a Steam<select id="jogoTela"><option value="">Na janela normal</option><option value="1">Em tela cheia (Big Picture)</option></select></label>
+              <label class="campo">TV<select id="jogoTv"></select></label>
+              <label class="campo">Entrada da TV<select id="jogoHdmi"><option value="0">Não trocar</option><option value="1">HDMI 1</option><option value="2">HDMI 2</option><option value="3">HDMI 3</option><option value="4">HDMI 4</option></select></label>
+            </div>
+            <button type="submit">Salvar</button>
+            <p id="avisoJogo" class="detalhe" style="min-height:20px;margin-top:8px"></p>
+          </form>
+          <p class="detalhe">Lembretes, alertas da casa e avisos de segurança continuam chegando. O modo desliga sozinho depois de 6 horas.</p>
+        </section>
+
         <!-- Minha conta -->
         <section id="secConta" class="escondido">
           <h2 class="titulo-secao">Minha conta</h2>
@@ -1555,6 +1673,26 @@
             <input id="contaSenhaNova" type="password" placeholder="Senha nova (mínimo 8)" autocomplete="new-password">
             <input id="contaSenhaNova2" type="password" placeholder="Repita a senha nova" autocomplete="new-password">
             <button id="btnContaSenha">Trocar senha</button>
+          </div>
+          <div class="painel">
+            <h3>Código de 6 dígitos no login</h3>
+            <p class="detalhe" id="codigoExplica" style="margin-bottom:12px"></p>
+            <div id="codigoSenha"><input id="codigoCampoSenha" type="password" placeholder="Sua senha" autocomplete="current-password">
+              <button id="btnCodigoLigar">Ligar o código</button><button id="btnCodigoDesligar" class="cinza escondido">Desligar o código</button></div>
+            <div id="codigoNovo" class="escondido">
+              <p class="detalhe">1. Num aplicativo autenticador (Google Authenticator, Microsoft Authenticator ou outro), toque em + e aponte pra este desenho:</p>
+              <div class="qr" id="codigoQr"></div>
+              <p class="detalhe">Está no próprio celular? <a id="codigoAbrir" class="link">Abrir no autenticador</a> ou digite esta chave: <strong id="codigoChave"></strong></p>
+              <p class="detalhe" style="margin:12px 0 8px">2. Digite o código que apareceu lá:</p>
+              <input id="codigoTeste" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code">
+              <button id="btnCodigoConfirmar">Confirmar</button>
+            </div>
+            <div id="codigoReservas" class="escondido">
+              <p class="detalhe" style="margin-bottom:10px">Pronto, está ligado! Guarde estes códigos de reserva num lugar seguro. Cada um entra uma vez, se você perder o celular. Eles não aparecem de novo.</p>
+              <pre class="reservas" id="codigoLista"></pre>
+              <button id="btnCopiarReservas" class="cinza">Copiar</button>
+            </div>
+            <p id="avisoCodigo" class="detalhe" style="min-height:20px;margin-top:10px"></p>
           </div>
           <p id="avisoConta" class="detalhe" style="min-height:20px"></p>
           <div class="linha-botoes" style="margin-bottom:20px"><button id="btnVerTour" class="cinza">Ver o tour de boas-vindas de novo</button></div>
@@ -1798,6 +1936,9 @@
     // ---------- Ícones desenhados (no lugar dos emojis) ----------
     const ICONE_TIPO = { tv: "tv", notebook: "notebook", celular: "celular", servidor: "servidor", outro: "tomada" };
     const CAMINHOS_ICONE = {
+      raio: '<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/>',
+      porta: '<path d="M5 21V4.5A1.5 1.5 0 0 1 6.500 3h11A1.500 1.500 0 0 1 19 4.500V21M3 21h18M15 12h.01"/>',
+      controle: '<path d="M7.500 7h9a5 5 0 0 1 4.900 4l.800 4a2.700 2.700 0 0 1-4.700 2.200L15.500 15h-7l-2 2.200A2.700 2.700 0 0 1 1.800 15l.800-4a5 5 0 0 1 4.900-4z"/><path d="M8 9.500v3M6.500 11h3M15.500 11h.01M17.500 10h.01"/>',
       lista: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/>',
       lupa: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
       tela: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
@@ -1853,7 +1994,7 @@
       assistente: "secAssistente", historico: "secHistorico", usuarios: "secUsuarios",
       atualizacoes: "secAtualizacoes", conta: "secConta", mais: "secMais", enviar: "secEnviar", servidores: "secServidores", rede: "secRede",
       backup: "secBackup", internet: "secInternet", bloqueador: "secBloqueador", fora: "secFora", nuvem: "secNuvem",
-      remoto: "secRemoto", compras: "secCompras"
+      remoto: "secRemoto", compras: "secCompras", energia: "secEnergia", visitas: "secVisitas", jogo: "secJogo"
     };
 
     // O site é servido pelo próprio servidor, então o endereço é o mesmo da página.
@@ -1930,7 +2071,7 @@
       pegar("secControle").classList.add("escondido");
       pegar("secComputador").classList.add("escondido");
       pegar(SECOES[nome]).classList.remove("escondido");
-      const doMais = ["mais", "assistente", "historico", "usuarios", "atualizacoes", "conta", "servidores", "rede", "backup", "internet", "bloqueador", "fora", "nuvem", "compras"].indexOf(nome) >= 0;
+      const doMais = ["mais", "assistente", "historico", "usuarios", "atualizacoes", "conta", "servidores", "rede", "backup", "internet", "bloqueador", "fora", "nuvem", "compras", "energia", "visitas", "jogo"].indexOf(nome) >= 0;
       document.querySelectorAll(".aba").forEach(function (b) {
         const aba = b.getAttribute("data-aba");
         b.classList.toggle("ativa", aba === nome || (aba === "mais" && doMais));
@@ -1954,6 +2095,9 @@
       if (nome === "nuvem") carregarNuvem();
       if (nome === "remoto") carregarRemoto();
       if (nome === "compras") carregarCompras();
+      if (nome === "energia") carregarEnergia();
+      if (nome === "visitas") carregarVisitas();
+      if (nome === "jogo") carregarJogo();
     }
 
     document.querySelectorAll(".aba").forEach(function (b) {
@@ -1970,7 +2114,7 @@
     });
     // "Voltar" no topo das telas que ficam dentro do Mais
     ["assistente", "historico", "usuarios", "atualizacoes", "conta", "servidores", "rede", "backup", "internet",
-     "bloqueador", "fora", "nuvem", "compras", "enviar"].forEach(function (nome) {
+     "bloqueador", "fora", "nuvem", "compras", "energia", "visitas", "jogo", "enviar"].forEach(function (nome) {
       const secao = pegar(SECOES[nome]);
       const b = criar("button", "botao-voltar", "Voltar");
       b.addEventListener("click", function () {
@@ -2006,13 +2150,17 @@
       else if (a.tipo === "tv") abrirControle(a);
       else { const el = elementosStatus[a.id]; if (el) el.banner.closest(".card").scrollIntoView({ behavior: "smooth", block: "center" }); }
     }
+    function enfeiteDaEpoca() {  // luzinhas no fim do ano, bandeirinhas no São João
+      const d = new Date(), m = d.getMonth() + 1;
+      return m === 12 || (m === 1 && d.getDate() <= 6) ? "natal" : (m === 6 ? "junino" : "");
+    }
     let casaFeita = "";
     function desenharCasa() {
       const caixa = pegar("casaViva"), svg = pegar("casaDesenho");
       caixa.classList.remove("noite", "amanhecer", "dia", "entardecer");
       caixa.classList.add(horaDaCasa());
-      const lista = aparelhos.slice(0, 8), n = Math.max(1, lista.length), cols = n <= 2 ? 2 : (n <= 6 ? 3 : 4), linhas = Math.ceil(n / cols);
-      const chave = JSON.stringify(lista.map(function (a) { return [a.id, a.nome, a.tipo]; }));
+      const enfeite = enfeiteDaEpoca(), lista = aparelhos.slice(0, 8), n = Math.max(1, lista.length), cols = n <= 2 ? 2 : (n <= 6 ? 3 : 4), linhas = Math.ceil(n / cols);
+      const chave = enfeite + JSON.stringify(lista.map(function (a) { return [a.id, a.nome, a.tipo]; }));
       if (chave !== casaFeita) {
         casaFeita = chave;
         const L = 46, V = 14, larg = cols * L + (cols + 1) * V, corpo = linhas * (L + V) + V + 34, teto = 50, alt = corpo + teto;
@@ -2025,6 +2173,14 @@
         peca("path", { d: "M2 " + (teto + 4) + " L" + (larg / 2 + 14) + " 4 L" + (larg + 26) + " " + (teto + 4) + " Z", fill: "var(--telha)", "stroke-linejoin": "round", stroke: "var(--telha)", "stroke-width": 6 }, svg);
         peca("rect", { x: larg / 2 + 3, y: alt - 32, width: 22, height: 32, rx: 3, fill: "var(--telha)" }, svg);
         peca("circle", { cx: larg / 2 + 20, cy: alt - 15, r: 1.8, fill: "#FFD23F" }, svg);
+        if (enfeite) {
+          const cores = ["#FF5D5D", "#FFD23F", "#3DDC84", "#6FB7FF", "#FF8FC7"], q = 6;
+          for (let i = 0; i <= q * 2; i++) {  // de uma ponta do telhado até a outra
+            const f = i <= q ? i / q : 2 - i / q, x = 2 + (larg + 24) * i / (q * 2), y = teto + 4 - (teto) * f;
+            if (enfeite === "natal") peca("circle", { "class": "luzinha", cx: x, cy: y + 2, r: 3.2, fill: cores[i % 5], style: "animation-delay:" + (i % 3) * .5 + "s" }, svg);
+            else { const bx = 14 + larg * i / (q * 2 + 1), l = larg / (q * 2 + 1); peca("path", { d: "M" + bx + " " + (teto + 1) + "h" + (l - 1) + "v13l-" + (l - 1) / 2 + " -5l-" + (l - 1) / 2 + " 5z", fill: cores[i % 5] }, svg); }
+          }
+        }
         lista.forEach(function (a, i) {
           const x = 14 + V + (i % cols) * (L + V), y = teto + V + Math.floor(i / cols) * (L + V);
           const g = peca("g", { "class": "jan", tabindex: "0", role: "button", "data-casa": a.id }, svg);
@@ -2098,6 +2254,189 @@
       try { await api("/api/compras/comprados", { method: "DELETE" }); carregarCompras(); } catch (e) { alertaRapido(e.message); }
     });
 
+    // ---------- QR Code (feito aqui mesmo, sem mandar nada pra fora) ----------
+    function fazerQr(texto) {
+      const bytes = Array.from(new TextEncoder().encode(texto));
+      const TOTAL = [26, 44, 70, 100, 134, 172, 196, 242, 292, 346], EC = [10, 16, 26, 18, 24, 16, 18, 22, 22, 26], BLOCOS = [1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+      const ALINHA = [[], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
+      let v = 0;
+      while (v < 10 && TOTAL[v] - EC[v] * BLOCOS[v] < bytes.length + (v < 9 ? 2 : 3)) v++;
+      if (v === 10) return null;
+      const nd = TOTAL[v] - EC[v] * BLOCOS[v], versao = v + 1, N = 17 + 4 * versao;
+      let bits = "0100" + bytes.length.toString(2).padStart(versao < 10 ? 8 : 16, "0") + bytes.map(function (b) { return b.toString(2).padStart(8, "0"); }).join("");
+      bits += "0".repeat(Math.min(4, nd * 8 - bits.length)); bits += "0".repeat((8 - bits.length % 8) % 8);
+      const dados = bits.match(/.{8}/g).map(function (b) { return parseInt(b, 2); });
+      for (let i = 0; dados.length < nd; i++) dados.push(i % 2 ? 17 : 236);
+      const exp = [], log = [];
+      for (let i = 0, x = 1; i < 255; i++) { exp[i] = x; log[x] = i; x <<= 1; if (x & 256) x ^= 285; }
+      const vezes = function (a, b) { return a && b ? exp[(log[a] + log[b]) % 255] : 0; };
+      let gerador = [1];
+      for (let i = 0; i < EC[v]; i++) { const g = new Array(gerador.length + 1).fill(0); gerador.forEach(function (c, j) { g[j] ^= c; g[j + 1] ^= vezes(c, exp[i]); }); gerador = g; }
+      const partes = [], ecs = [], curto = Math.floor(nd / BLOCOS[v]), longos = nd % BLOCOS[v];
+      for (let b = 0, p = 0; b < BLOCOS[v]; b++) {
+        const d = dados.slice(p, p += curto + (b >= BLOCOS[v] - longos ? 1 : 0)), r = d.concat(new Array(EC[v]).fill(0));
+        for (let i = 0; i < d.length; i++) { const c = r[i]; if (c) gerador.forEach(function (gv, j) { r[i + j] ^= vezes(gv, c); }); }
+        partes.push(d); ecs.push(r.slice(d.length));
+      }
+      const fim = [];
+      for (let i = 0; i <= curto; i++) partes.forEach(function (d) { if (i < d.length) fim.push(d[i]); });
+      for (let i = 0; i < EC[v]; i++) ecs.forEach(function (d) { fim.push(d[i]); });
+      const m = Array.from({ length: N }, function () { return new Array(N).fill(null); });
+      const por = function (y, x, val) { if (y >= 0 && x >= 0 && y < N && x < N) m[y][x] = val; };
+      [[0, 0], [0, N - 7], [N - 7, 0]].forEach(function (c) { for (let y = -1; y < 8; y++) for (let x = -1; x < 8; x++) { const a = Math.max(Math.abs(y - 3), Math.abs(x - 3)); por(c[0] + y, c[1] + x, a !== 2 && a !== 4 ? 1 : 0); } });
+      ALINHA[v].forEach(function (cy) { ALINHA[v].forEach(function (cx) { if (m[cy][cx] !== null) return; for (let y = -2; y < 3; y++) for (let x = -2; x < 3; x++) m[cy + y][cx + x] = Math.max(Math.abs(y), Math.abs(x)) !== 1 ? 1 : 0; }); });
+      for (let i = 8; i < N - 8; i++) { m[6][i] = m[i][6] = i % 2 ? 0 : 1; }
+      let f = 0; for (let i = 0; i < 10; i++) f = (f << 1) ^ ((f >> 9) * 0x537);
+      const formato = f ^ 0x5412;  // correção M, máscara 0
+      for (let i = 0; i < 15; i++) {
+        const b = formato >> i & 1;
+        if (i < 6) m[i][8] = b; else if (i < 8) m[i + 1][8] = b; else if (i === 8) m[8][7] = b; else m[8][14 - i] = b;
+        if (i < 8) m[8][N - 1 - i] = b; else m[N - 15 + i][8] = b;
+      }
+      m[N - 8][8] = 1;
+      if (versao > 6) { let r = versao; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >> 11) * 0x1F25); const w = versao << 12 | r; for (let i = 0; i < 18; i++) { const a = N - 11 + i % 3, b = Math.floor(i / 3); m[a][b] = m[b][a] = w >> i & 1; } }
+      let k = 0;
+      for (let dir = N - 1, sobe = true; dir > 0; dir -= 2) {
+        if (dir === 6) dir = 5;
+        for (let n = 0; n < N; n++) { const y = sobe ? N - 1 - n : n; for (let j = 0; j < 2; j++) { const x = dir - j; if (m[y][x] === null) { const bit = k < fim.length * 8 ? fim[k >> 3] >> (7 - (k & 7)) & 1 : 0; k++; m[y][x] = bit ^ ((y + x) % 2 ? 0 : 1); } } }
+        sobe = !sobe;
+      }
+      let d = ""; m.forEach(function (l, y) { l.forEach(function (c, x) { if (c) d += "M" + x + " " + y + "h1v1h-1z"; }); });
+      return '<svg viewBox="-1 -1 ' + (N + 2) + " " + (N + 2) + '" role="img" aria-label="QR Code" shape-rendering="crispEdges"><path d="' + d + '" fill="#111"/></svg>';
+    }
+
+    // ---------- Código de 6 dígitos no login ----------
+    function mostrarCodigo(ligado) {
+      pegar("codigoExplica").textContent = ligado ? "Ligado: pra entrar, além da senha, precisa do código que muda a cada 30 segundos no seu celular."
+        : "Mesmo que alguém descubra a sua senha, não entra sem o código que aparece no seu celular. Bom pra quem usa o site de fora de casa.";
+      pegar("btnCodigoLigar").classList.toggle("escondido", !!ligado); pegar("btnCodigoDesligar").classList.toggle("escondido", !ligado);
+      pegar("codigoSenha").classList.remove("escondido"); pegar("codigoNovo").classList.add("escondido"); pegar("codigoReservas").classList.add("escondido");
+      pegar("avisoCodigo").textContent = ""; pegar("codigoCampoSenha").value = "";
+    }
+    pegar("btnCodigoLigar").addEventListener("click", async function () {
+      try {
+        const d = await postar("/api/eu/codigo", { acao: "novo", senha: pegar("codigoCampoSenha").value });
+        pegar("codigoCampoSenha").value = ""; pegar("codigoQr").innerHTML = fazerQr(d.uri) || "";
+        pegar("codigoChave").textContent = d.segredo.match(/.{1,4}/g).join(" "); pegar("codigoAbrir").href = d.uri;
+        pegar("codigoSenha").classList.add("escondido"); pegar("codigoNovo").classList.remove("escondido"); pegar("avisoCodigo").textContent = "";
+      } catch (e) { pegar("avisoCodigo").textContent = e.message; }
+    });
+    pegar("btnCodigoConfirmar").addEventListener("click", async function () {
+      try {
+        const d = await postar("/api/eu/codigo", { acao: "confirmar", codigo: pegar("codigoTeste").value });
+        mostrarCodigo(true); pegar("codigoTeste").value = "";
+        pegar("codigoLista").textContent = d.reservas.join("\n"); pegar("codigoReservas").classList.remove("escondido");
+      } catch (e) { pegar("avisoCodigo").textContent = e.message; }
+    });
+    pegar("btnCodigoDesligar").addEventListener("click", async function () {
+      try { await postar("/api/eu/codigo", { acao: "desligar", senha: pegar("codigoCampoSenha").value }); mostrarCodigo(false); pegar("avisoCodigo").textContent = "Código desligado."; }
+      catch (e) { pegar("avisoCodigo").textContent = e.message; }
+    });
+    async function copiarTexto(texto) {
+      try { await navigator.clipboard.writeText(texto); }
+      catch (e) { const c = criar("textarea"); c.value = texto; document.body.appendChild(c); c.select(); document.execCommand("copy"); c.remove(); }  // fora do https o navegador não deixa o jeito novo
+      alertaRapido("Copiado.");
+    }
+    pegar("btnCopiarReservas").addEventListener("click", function () { copiarTexto(pegar("codigoLista").textContent); });
+
+    // ---------- Conta de luz ----------
+    function reais(v) { return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); }
+    async function carregarEnergia(dados) {
+      const caixa = pegar("luzLista");
+      try {
+        const d = dados || await api("/api/energia");
+        pegar("luzTotal").textContent = reais(d.total);
+        pegar("luzResumo").textContent = !d.dias ? "Começou a medir agora. Volte mais tarde." : "neste mês, medindo há " + d.dias + (d.dias === 1 ? " dia" : " dias") + (d.previsao !== null ? ". Nesse ritmo, o mês dá uns " + reais(d.previsao) : "");
+        pegar("luzTarifa").value = d.tarifa.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 5 }); pegar("luzTarifa").title = d.tarifa_chute ? "Este valor é um chute: troque pelo da sua conta" : "";
+        caixa.innerHTML = "";
+        if (d.tarifa_chute && meuPapel === "admin") caixa.appendChild(criar("p", "detalhe", "O preço do kWh ainda é um chute. Troque pelo da sua conta pra dar certo."));
+        const maior = Math.max.apply(null, d.itens.map(function (i) { return i.reais; }).concat([0.01]));
+        d.itens.forEach(function (i) {
+          const l = criar("div", "luz"), t = criar("div");
+          t.appendChild(criar("strong", "", i.nome));
+          const p = criar("small", "", i.horas.toLocaleString("pt-BR") + " h ligado" + (i.watts ? ", " + i.kwh.toLocaleString("pt-BR") + " kWh" : ", sem potência definida"));
+          t.appendChild(p); l.appendChild(t);
+          const v = criar("div", "valor", reais(i.reais)); l.appendChild(v);
+          if (meuPapel === "admin") {
+            const c = criar("label", "detalhe", "Potência (W)" + (i.chute ? ", chute " : " ")), w = criar("input"); w.value = i.watts; w.inputMode = "numeric";
+            w.addEventListener("change", async function () { try { carregarEnergia(await postar("/api/energia", { aparelho: i.id, watts: w.value })); alertaRapido("Salvo."); } catch (e) { alertaRapido(e.message); } });
+            c.appendChild(w); c.style.gridColumn = "1 / -1"; l.appendChild(c);
+          }
+          const b = criar("div", "barrinha"), dentro = criar("i"); dentro.style.width = Math.round(i.reais / maior * 100) + "%"; b.appendChild(dentro); l.appendChild(b);
+          caixa.appendChild(l);
+        });
+        if (!d.itens.length) caixa.appendChild(criar("p", "detalhe", "Adicione os aparelhos no Início pra eles aparecerem aqui."));
+      } catch (e) { caixa.textContent = e.message; }
+    }
+    pegar("btnLuzTarifa").addEventListener("click", async function () { try { carregarEnergia(await postar("/api/energia", { tarifa: pegar("luzTarifa").value })); alertaRapido("Preço salvo."); } catch (e) { alertaRapido(e.message); } });
+
+    // ---------- Visitas ----------
+    async function carregarVisitas(dados) {
+      const marcar = pegar("visTvs"), caixa = pegar("listaVisitas"), tvs = aparelhos.filter(function (a) { return a.tipo === "tv"; });
+      if (!marcar.children.length || !dados) {
+        marcar.innerHTML = "";
+        tvs.forEach(function (a) { const l = criar("label"), c = criar("input"); c.type = "checkbox"; c.value = a.id; c.checked = tvs.length === 1; l.appendChild(c); l.appendChild(document.createTextNode(a.nome)); marcar.appendChild(l); });
+        if (!tvs.length) marcar.appendChild(criar("p", "detalhe", "Nenhuma TV cadastrada ainda."));
+      }
+      try {
+        const d = dados || await api("/api/visitas");
+        caixa.innerHTML = "";
+        d.itens.forEach(function (v) {
+          const p = criar("div", "painel"), local = d.em_casa + v.caminho, fora = d.de_fora ? d.de_fora + v.caminho : "";
+          p.appendChild(criar("h3", "", v.nome));
+          p.appendChild(criar("p", "detalhe", v.tvs.join(", ") + ". Vale até " + diaCurto(v.expira).toLowerCase() + "."));
+          const q = criar("div", "qr"); q.innerHTML = fazerQr(local) || ""; p.appendChild(q);
+          p.appendChild(criar("p", "detalhe", "Aponte a câmera (o celular precisa estar no Wi-Fi da casa)."));
+          const botoes = criar("div", "linha-botoes"); botoes.style.marginTop = "12px";
+          const copiar = criar("button", "", "Copiar link"); copiar.addEventListener("click", function () { copiarTexto(local); }); botoes.appendChild(copiar);
+          if (fora) { const f = criar("button", "cinza", "Copiar link de fora de casa"); f.addEventListener("click", function () { copiarTexto(fora); }); botoes.appendChild(f); }
+          const fim = criar("button", "cinza", "Encerrar"); fim.addEventListener("click", async function () { try { await api("/api/visitas/" + v.id, { method: "DELETE" }); carregarVisitas(); } catch (e) { alertaRapido(e.message); } }); botoes.appendChild(fim);
+          p.appendChild(botoes); caixa.appendChild(p);
+        });
+      } catch (e) { caixa.textContent = e.message; }
+    }
+    pegar("formVisita").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      try {
+        const d = await postar("/api/visitas", { nome: pegar("visNome").value, horas: Number(pegar("visHoras").value), tvs: Array.from(pegar("visTvs").querySelectorAll("input:checked")).map(function (c) { return c.value; }) });
+        pegar("visNome").value = ""; pegar("avisoVisita").textContent = "Link criado, está logo abaixo."; carregarVisitas(d);
+      } catch (x) { pegar("avisoVisita").textContent = x.message; }
+    });
+    pegar("formWifi").addEventListener("submit", function (e) {
+      e.preventDefault();
+      const esc = function (t) { return t.replace(/([\\;,:"])/g, "\\$1"); }, nome = pegar("wifiNome").value, senha = pegar("wifiSenha").value, q = pegar("wifiQr");
+      if (!nome) { alertaRapido("Escreva o nome da rede."); return; }
+      q.innerHTML = fazerQr("WIFI:T:" + (senha ? "WPA" : "nopass") + ";S:" + esc(nome) + ";" + (senha ? "P:" + esc(senha) + ";" : "") + ";") || ""; q.classList.remove("escondido");
+    });
+
+    // ---------- Modo jogo ----------
+    async function carregarJogo(dados) {
+      try {
+        const d = dados || await api("/api/jogo"), c = d.config || {}, pc = pegar("jogoPc"), tv = pegar("jogoTv");
+        pc.innerHTML = ""; tv.innerHTML = ""; tv.appendChild(new Option("Nenhuma, jogo na tela do computador", ""));
+        aparelhos.forEach(function (a) { if (a.tipo === "notebook" || a.tipo === "servidor") pc.appendChild(new Option(a.nome, a.id)); if (a.tipo === "tv") tv.appendChild(new Option(a.nome, a.id)); });
+        if (c.pc) pc.value = c.pc;
+        tv.value = c.tv || ""; pegar("jogoHdmi").value = String(c.hdmi || 0); pegar("jogoTela").value = c.tela_cheia ? "1" : "";
+        pegar("jogoEstado").textContent = d.ligado ? "Jogando desde " + new Date(d.desde * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "Desligado";
+        pegar("btnJogo").textContent = d.ligado ? "Parar de jogar" : "Começar a jogar"; pegar("btnJogo").disabled = !c.pc; pegar("btnJogo").dataset.ligado = d.ligado ? "1" : "";
+        if (!c.pc) pegar("avisoJogo").textContent = "Escolha o computador e salve pra liberar o botão.";
+      } catch (e) { pegar("avisoJogo").textContent = e.message; }
+    }
+    async function trocarJogo(botao, depois) {
+      botao.disabled = true;
+      try { const d = await postar("/api/jogo", { acao: botao.dataset.ligado ? "parar" : "ligar" }); alertaRapido(d.mensagem); depois(d); } catch (e) { alertaRapido(e.message); }
+      botao.disabled = false;
+    }
+    pegar("btnJogo").addEventListener("click", function () { trocarJogo(this, carregarJogo); });
+    pegar("btnJogoRapido").addEventListener("click", function () { trocarJogo(this, carregarResumo); });
+    pegar("formJogo").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      try {
+        const d = await postar("/api/jogo", { acao: "salvar", pc: pegar("jogoPc").value, tv: pegar("jogoTv").value, hdmi: Number(pegar("jogoHdmi").value), tela_cheia: !!pegar("jogoTela").value });
+        pegar("avisoJogo").textContent = "Salvo."; carregarJogo(d);
+      } catch (x) { pegar("avisoJogo").textContent = x.message; }
+    });
+
     // ---------- Painel da casa (tela cheia, pra tablet na parede) ----------
     let relogioPainel = null, travaTela = null;
     function baterRelogio() {
@@ -2113,6 +2452,10 @@
       baterRelogio(); clearInterval(relogioPainel); relogioPainel = setInterval(baterRelogio, 1000);
       try { await document.documentElement.requestFullscreen(); } catch (e) { /* iPhone não tem tela cheia */ }
       segurarTela();
+      carregarResumo().then(function () {
+        const l = pegar("painelLembretes"); l.innerHTML = "";
+        proximosLembretes.forEach(function (x) { const li = criar("li"); li.appendChild(criar("strong", "", diaCurto(x.quando))); li.appendChild(document.createTextNode(" " + x.texto)); l.appendChild(li); });
+      });
       const caixa = pegar("painelCenas");
       caixa.innerHTML = "";
       try {
@@ -2668,6 +3011,7 @@
       pegar("pcLigar").classList.toggle("escondido", !a.mac);
       pegar("avisoPc").textContent = "";
       pegar("pcJogos").innerHTML = "";
+      pegar("painelDescanso").classList.add("escondido"); pegar("painelAcessoInicio").classList.add("escondido");
       window.scrollTo(0, 0);
       carregarInfoPc();
     }
@@ -2691,6 +3035,10 @@
         const fonte = d.publica !== undefined ? d.publica : d.modo === "principal";
         cartaoInfo(caixa, d.versao || "?", "Casa Conectada" + (d.hub ? " · principal da casa" : "") + (fonte ? " · fonte" : ""));
         pegar("pcAtualizar").classList.toggle("escondido", fonte);
+        pegar("painelDescanso").classList.toggle("escondido", d.descanso === undefined || d.descanso === null);
+        pegar("descansoTempo").value = String(d.descanso || 0);
+        pegar("painelAcessoInicio").classList.toggle("escondido", d.acesso_inicio === undefined || d.acesso_inicio === null);
+        pegar("acessoInicio").checked = !!d.acesso_inicio;
         document.querySelectorAll("[data-pc]").forEach(function (b) { b.disabled = false; });
       } catch (erro) {
         caixa.innerHTML = "";
@@ -2704,6 +3052,16 @@
         document.querySelectorAll("[data-pc]").forEach(function (b) { b.disabled = true; });
       }
     }
+    async function ajustePc(acao, texto, pronto) {
+      try { await postar("/api/dispositivos/" + encodeURIComponent(pcAtual.id) + "/pc", { acao: acao, texto: texto || "" }); alertaRapido(pronto); return true; }
+      catch (erro) { alertaRapido(erro.message === "sem_agente" ? "Esse computador não respondeu." : erro.message); return false; }
+    }
+    pegar("descansoTempo").addEventListener("change", function () { ajustePc("descanso", this.value, this.value === "0" ? "Descanso de tela desligado." : "Descanso de tela ligado."); });
+    pegar("descansoVer").addEventListener("click", function () { ajustePc("descanso", "ver", "Está na tela de " + pcAtual.nome + "."); });
+    pegar("acessoInicio").addEventListener("change", async function () {
+      const ligar = this.checked;
+      if (!await ajustePc(ligar ? "acesso_inicio_on" : "acesso_inicio_off", "", ligar ? "O Acesso vai abrir junto com o Windows." : "O Acesso não abre mais sozinho.")) this.checked = !ligar;
+    });
     const NOMES_ACAO_PC = { bloquear: "Tela bloqueada", suspender: "Suspendendo", reiniciar: "Vai reiniciar em 1 minuto",
       desligar: "Vai desligar em 1 minuto", cancelar: "Desligamento cancelado", atualizar: "Atualizando", mensagem: "Mensagem mostrada" };
     async function acaoPc(acao, texto) {
@@ -3390,6 +3748,7 @@
         pintarAvatar(pegar("contaFoto"), d.usuario, d.nome, d.foto_v);
         pegar("contaEmail").value = d.email || "";
         pegar("contaTelefone").value = d.telefone || "";
+        mostrarCodigo(d.dois_fatores);
       } catch (erro) { pegar("avisoConta").textContent = erro.message; }
     }
     pegar("btnConta").addEventListener("click", function () { mostrarAba("conta"); });
@@ -4756,20 +5115,60 @@
       try { const r = await postar("/api/dispositivos/" + encodeURIComponent(atual.id) + "/cinema", {}); pegar("avisoBuscaTV").textContent = "" + r.mensagem; }
       catch (e) { pegar("avisoBuscaTV").textContent = e.message; }
     });
+    function diaCurto(t) {
+      const d = new Date(t * 1000), hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+      const dias = Math.round((new Date(d).setHours(0, 0, 0, 0) - hoje) / 86400000);
+      const hora = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      if (dias === 0) return "Hoje, " + hora;
+      if (dias === 1) return "Amanhã, " + hora;
+      if (dias > 1 && dias < 7) return d.toLocaleDateString("pt-BR", { weekday: "long" }).replace("-feira", "") + ", " + hora;
+      return d.toLocaleDateString("pt-BR", { day: "numeric", month: "short" }).replace(".", "") + ", " + hora;
+    }
+    function dataDoCampo(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+    (function atalhosDoLembrete() {
+      [["Daqui a 1 hora", function (d) { d.setHours(d.getHours() + 1); }], ["Hoje à noite", function (d) { d.setHours(20, 0); }],
+       ["Amanhã cedo", function (d) { d.setDate(d.getDate() + 1); d.setHours(7, 0); }], ["Semana que vem", function (d) { d.setDate(d.getDate() + 7); d.setHours(8, 0); }]].forEach(function (x) {
+        const b = criar("button", "chip", x[0]); b.type = "button";
+        b.addEventListener("click", function () {
+          const d = new Date(); x[1](d);
+          if (d < new Date()) d.setDate(d.getDate() + 1);
+          pegar("lemDia").value = dataDoCampo(d); pegar("lemHora").value = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+        });
+        pegar("lemAtalhos").appendChild(b);
+      });
+    })();
+    pegar("formLembrete").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      try {
+        const d = await postar("/api/lembretes", { texto: pegar("lemTexto").value, quando: pegar("lemDia").value + " " + pegar("lemHora").value, onde: pegar("lemOnde").value,
+          repetir: pegar("lemRepetir").value, antes: Number(pegar("lemAntes").value), todos: !!pegar("lemTodos").value });
+        pegar("lemTexto").value = ""; pegar("avisoLembrete").textContent = "Lembrete salvo.";
+        carregarLembretes(d);
+      } catch (erro) { pegar("avisoLembrete").textContent = erro.message; }
+    });
     async function carregarLembretes(dados) {
-      const caixa = pegar("listaLembretes");
+      const caixa = pegar("listaLembretes"), onde = pegar("lemOnde"), escolhido = onde.value;
+      onde.innerHTML = "";
+      onde.appendChild(new Option("Celular", "celular"));
+      onde.appendChild(new Option("Na casa toda (todas as telas)", "casa"));
+      aparelhos.forEach(function (a) { if (["tv", "notebook", "servidor"].indexOf(a.tipo) >= 0) onde.appendChild(new Option("Tela: " + a.nome, a.id)); });
+      if (escolhido) onde.value = escolhido;
+      if (!pegar("lemDia").value) { const d = new Date(Date.now() + 3600000); pegar("lemDia").value = dataDoCampo(d); pegar("lemHora").value = String(d.getHours()).padStart(2, "0") + ":00"; }
       try {
         const d = dados || await api("/api/lembretes");
         caixa.innerHTML = "";
         if (!d.itens.length) { caixa.appendChild(criar("p", "detalhe", "Nenhum lembrete marcado.")); return; }
         d.itens.forEach(function (l) {
-          const linha = criar("div", "linha-botoes"); linha.style.margin = "4px 0";
-          linha.appendChild(criar("span", "", "" + l.descricao.replace(/^\[\w+\] /, "")));
-          const b = criar("button", "cinza botao-mini", "Apagar");
-          b.addEventListener("click", async function () {
-            try { carregarLembretes(await postar("/api/lembretes", { acao: "apagar", id: l.id })); } catch (e) { /* */ }
-          });
-          linha.appendChild(b); caixa.appendChild(linha);
+          const linha = criar("div", "item lembrete"), t = criar("div", "texto");
+          t.appendChild(criar("strong", "", l.texto));
+          t.appendChild(criar("small", "", [diaCurto(l.quando), l.repete, l.aviso ? "e " + l.aviso : "", l.lugar, l.todos ? "pra todo mundo" : ""].filter(Boolean).join(", ")));
+          linha.appendChild(t);
+          if (l.meu) {
+            const b = criar("button", "cinza botao-mini", "Apagar");
+            b.addEventListener("click", async function () { try { carregarLembretes(await postar("/api/lembretes", { acao: "apagar", id: l.id })); } catch (e) { alertaRapido(e.message); } });
+            linha.appendChild(b);
+          }
+          caixa.appendChild(linha);
         });
       } catch (erro) { caixa.textContent = erro.message; }
     }
@@ -4940,6 +5339,7 @@
           t.appendChild(criar("small", "", d.cidade + " · " + d.erro));
           caixa.appendChild(t);
         } else {
+          pegar("casaViva").classList.toggle("chovendo", /chuv|garoa|pancada|tempestade|trovoada/i.test(d.texto || ""));
           caixa.appendChild(criar("span", "ico", d.icone));
           const t = criar("div");
           t.appendChild(criar("strong", "", d.temp + "°C"));
@@ -4994,6 +5394,7 @@
       clearTimeout(a._t); a._t = setTimeout(function () { a.classList.remove("ver"); }, 3500);
     }
 
+    let proximosLembretes = [];
     async function carregarResumo() {
       const caixa = pegar("resumoCasa");
       try {
@@ -5010,6 +5411,11 @@
         if (d.em_casa !== null) pilha("" + d.em_casa + (d.em_casa === 1 ? " pessoa" : " pessoas") + " em casa", meuPapel === "admin" ? "rede" : null);
         if (d.bloqueados !== null && meuPapel === "admin") pilha("" + d.bloqueados.toLocaleString("pt-BR") + " anúncios bloqueados", "bloqueador");
         if (meuPapel === "admin") pilha("" + d.servidores + (d.servidores === 1 ? " servidor" : " servidores") + " no ar", "servidores");
+        if (d.lembretes && d.lembretes.length) pilha(diaCurto(d.lembretes[0].quando) + ": " + d.lembretes[0].texto, "assistente");
+        proximosLembretes = d.lembretes || [];
+        pegar("btnJogoRapido").classList.toggle("escondido", d.jogo === null || d.jogo === undefined);
+        pegar("btnJogoRapido").textContent = d.jogo ? "Parar de jogar" : "Modo jogo";
+        pegar("btnJogoRapido").dataset.ligado = d.jogo ? "1" : "";
         if (d.timers) pilha("" + d.timers + " timer" + (d.timers > 1 ? "s" : "") + " ligado" + (d.timers > 1 ? "s" : ""));
       } catch (erro) { caixa.innerHTML = ""; }
     }
@@ -5128,10 +5534,10 @@
     }
 
     // ---------- Busca rápida (Ctrl+K ou /) ----------
-    const NOMES_TELAS = { dispositivos: "Início", cenas: "Cenas", arquivos: "Arquivos", assistente: "Assistente",
+    const NOMES_TELAS = { dispositivos: "Início", cenas: "Cenas", arquivos: "Arquivos", assistente: "Lembretes",
       historico: "Histórico", usuarios: "Usuários", atualizacoes: "Atualizações", conta: "Minha conta", mais: "Mais",
       enviar: "Enviar arquivos", servidores: "Servidores", rede: "Rede de casa", backup: "Backup", internet: "Internet",
-      bloqueador: "Bloqueador", fora: "App e acesso de fora", nuvem: "Nuvem da casa", remoto: "Acesso remoto", compras: "Lista de compras" };
+      bloqueador: "Bloqueador", fora: "App e acesso de fora", nuvem: "Nuvem da casa", remoto: "Acesso remoto", compras: "Lista de compras", energia: "Conta de luz", visitas: "Visitas", jogo: "Modo jogo" };
     let opcoesPaleta = [], posPaleta = 0, cenasPaleta = [];
     function abrirPaleta() {
       pegar("paleta").classList.remove("escondido");
@@ -5161,7 +5567,7 @@
       });
       Object.keys(NOMES_TELAS).forEach(function (k) {
         if (!SECOES[k]) return;
-        if (["usuarios", "servidores", "rede", "backup", "bloqueador", "atualizacoes", "remoto"].indexOf(k) >= 0 && meuPapel !== "admin") return;
+        if (["usuarios", "servidores", "rede", "backup", "bloqueador", "atualizacoes", "remoto", "visitas", "jogo"].indexOf(k) >= 0 && meuPapel !== "admin") return;
         todas.push({ texto: NOMES_TELAS[k], dica: "abrir", fazer: function () { mostrarAba(k); } });
       });
       opcoesPaleta = todas.filter(function (o) { return !busca || sem_acentoJs(o.texto).indexOf(busca) >= 0; }).slice(0, 12);
@@ -6160,7 +6566,8 @@
       const h = new Date().getHours();
       const parte = h < 12 ? "Bom dia" : (h < 18 ? "Boa tarde" : "Boa noite");
       const primeiro = String(nome || meuUsuario || "").split(" ")[0];
-      pegar("saudacao").textContent = parte + (primeiro ? ", " + primeiro : "");
+      const dm = new Date().getDate() + "/" + (new Date().getMonth() + 1), festa = { "24/12": "Feliz Natal", "25/12": "Feliz Natal", "31/12": "Feliz ano novo", "1/1": "Feliz ano novo", "24/6": "Viva São João" }[dm];
+      pegar("saudacao").textContent = (festa || parte) + (primeiro ? ", " + primeiro : "");
       const hoje = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
       pegar("dataHoje").textContent = hoje.charAt(0).toUpperCase() + hoje.slice(1);
     }
@@ -6739,6 +7146,16 @@
           });
           item.appendChild(btnSenha);
 
+          if (u.dois_fatores && u.usuario !== meuUsuario) {
+            const btnCod = criar("button", "cinza", "Tirar o código");
+            btnCod.title = "Perdeu o celular? Volta a entrar só com a senha.";
+            btnCod.addEventListener("click", async function () {
+              if (btnCod.textContent !== "Confirmar?") { btnCod.textContent = "Confirmar?"; setTimeout(function () { btnCod.textContent = "Tirar o código"; }, 4000); return; }
+              try { await api("/api/usuarios/" + encodeURIComponent(u.usuario), { method: "PUT", body: JSON.stringify({ tirar_codigo: true }) }); carregarUsuarios(); } catch (erro) { aviso.textContent = erro.message; }
+            });
+            item.appendChild(btnCod);
+          }
+
           const btnPapel = criar("button", "cinza", u.papel === "admin" ? "Tornar comum" : "Tornar admin");
           btnPapel.addEventListener("click", async function () {
             try {
@@ -6800,12 +7217,26 @@
       await carregarDispositivos();
     }
 
+    function esconderCodigo() { pegar("passoCodigo").classList.add("escondido"); pegar("btnEntrar").classList.remove("escondido"); pegar("campoCodigo").value = ""; }
+    pegar("btnCodigo").addEventListener("click", function () { entrar(); });
+    pegar("campoCodigo").addEventListener("keydown", function (e) { if (e.key === "Enter") entrar(); });
+    pegar("campoCodigo").addEventListener("input", function () { if (/^\d{6}$/.test(this.value.trim())) entrar(); });
+    ["campoUsuario", "campoSenha"].forEach(function (id) { pegar(id).addEventListener("input", esconderCodigo); });
     async function entrar() {
       const usuario = pegar("campoUsuario").value.trim();
       const senha = pegar("campoSenha").value;
       pegar("erroLogin").textContent = "Entrando...";
       try {
-        const dados = await postar("/api/login", { usuario: usuario, senha: senha });
+        const codigo = pegar("passoCodigo").classList.contains("escondido") ? "" : pegar("campoCodigo").value.trim();
+        const dados = await postar("/api/login", { usuario: usuario, senha: senha, codigo: codigo, confiar: pegar("confiarAqui").checked, confianca: lerGuardado("confianca") || "" });
+        if (dados.precisa_codigo) {
+          pegar("passoCodigo").classList.remove("escondido"); pegar("btnEntrar").classList.add("escondido");
+          pegar("campoCodigo").value = ""; pegar("campoCodigo").focus();
+          pegar("erroLogin").textContent = "";
+          return;
+        }
+        if (dados.confianca) guardar("confianca", dados.confianca);
+        esconderCodigo();
         token = dados.token;
         sessionStorage.setItem("token", token);
         pegar("campoSenha").value = "";

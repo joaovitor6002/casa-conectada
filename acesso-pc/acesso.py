@@ -1179,6 +1179,18 @@ def abrir_janela_edge(url, largura=1120, altura=740):
     webbrowser.open(url)
 
 
+def inicia_com_windows(guardado):
+    """O que está valendo de verdade no Windows (o site também tem essa opção). Fora do Windows, o que está guardado."""
+    if sys.platform != "win32" or MODO_SISTEMA or MODO_SERVICO:
+        return bool(guardado)
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as chave:
+            return bool(winreg.QueryValueEx(chave, "CasaConectadaAcesso")[0])
+    except OSError:
+        return False
+
+
 def definir_iniciar_windows(ligar, alvo=None):
     if sys.platform != "win32" or MODO_SISTEMA or MODO_SERVICO:
         return
@@ -1589,6 +1601,8 @@ class Programa:
         threading.Thread(target=self.sinal.rodar, daemon=True).start()
         threading.Thread(target=self.atualizador.rodar, daemon=True).start()
         threading.Thread(target=self.macs, daemon=True).start()
+        if CONGELADO and "--depois-do-servico" not in sys.argv:
+            self.cfg["iniciar_windows"] = inicia_com_windows(self.cfg.get("iniciar_windows"))
         if self.cfg.get("iniciar_windows") and sys.platform == "win32":
             try:  # o programa pode ter mudado de lugar (instalado/atualizado): aponta pro lugar de agora
                 definir_iniciar_windows(True)

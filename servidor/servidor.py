@@ -81,7 +81,8 @@ ARQ_ROTINAS = PASTA_DADOS / "rotinas.json"  # o que fazer quando alguém chega o
 ARQ_INTERNET = PASTA_DADOS / "internet.json"  # testes de velocidade
 ARQ_REDE_CONHECIDOS = PASTA_DADOS / "rede_conhecidos.json"  # aparelhos já vistos no Wi-Fi e os nomes dados
 LISTAS_SYNC = (ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES, ARQ_PRESENCA_SYNC, ARQ_ROTINAS, ARQ_INTERNET,
-               ARQ_REDE_CONHECIDOS, PASTA_DADOS / "quedas.json", PASTA_DADOS / "mural.json", PASTA_DADOS / "compras.json")
+               ARQ_REDE_CONHECIDOS, PASTA_DADOS / "quedas.json", PASTA_DADOS / "mural.json", PASTA_DADOS / "compras.json",
+               PASTA_DADOS / "lembretes.json", PASTA_DADOS / "visitas.json", PASTA_DADOS / "energia.json", PASTA_DADOS / "jogo.json")
 ARQUIVOS_SINCRONIZADOS = set(LISTAS_SYNC)
 ARQ_HISTORICO = PASTA_DADOS / "historico.jsonl"
 ARQ_SEGREDO = PASTA_DADOS / "segredo.key"
@@ -130,6 +131,7 @@ TECLAS = {
     "MENU": 82,
     "SETTINGS": 176,
     "TV_INPUT": 178,
+    **{f"TV_INPUT_HDMI_{n}": 242 + n for n in range(1, 5)},
     "CHANNEL_UP": 166,
     "CHANNEL_DOWN": 167,
     "GUIDE": 172,
@@ -306,7 +308,7 @@ def ler_usuarios():
             papel = valor.get("papel") if valor.get("papel") in PAPEIS else "usuario"
             usuarios[nome] = {"hash": valor["hash"], "papel": papel}
             for extra in ("email", "telefone", "nome", "foto", "foto_v", "pendente", "atualizado", "ntfy", "silencio",
-                          "tour_visto"):
+                          "tour_visto", "dois_fatores"):
                 if valor.get(extra):
                     usuarios[nome][extra] = valor[extra]
     return usuarios
@@ -634,11 +636,16 @@ def login():
                       "Ele ficou bloqueado por 5 minutos.", "seguranca", "admin", "historico")
         return jsonify({"erro": "Usuário ou senha errados."}), 401
 
-    tentativas_login.pop(ip, None)
     if info.get("pendente"):
         return jsonify({"erro": "Sua conta está esperando o administrador aprovar."}), 403
+    confianca = ""
+    if info.get("dois_fatores"):
+        recusa, confianca = conferir_segundo_passo(usuario, info, dados, ip)
+        if recusa:
+            return recusa
+    tentativas_login.pop(ip, None)  # só zera depois do código: senão dava pra tentar códigos sem fim
     token = serializador.dumps({"u": usuario})
-    return jsonify({"token": token, "usuario": usuario, "papel": info["papel"],
+    return jsonify({"token": token, "confianca": confianca, "usuario": usuario, "papel": info["papel"],
                     "nome": info.get("nome") or usuario, "foto_v": info.get("foto_v", 0)})
 
 
@@ -669,7 +676,8 @@ def listar_usuarios():
     usuarios = ler_usuarios()
     return jsonify({"usuarios": [
         {"usuario": u, "papel": i["papel"], "email": i.get("email", ""), "telefone": i.get("telefone", ""),
-         "nome": i.get("nome", ""), "foto_v": i.get("foto_v", 0), "pendente": bool(i.get("pendente"))}
+         "nome": i.get("nome", ""), "foto_v": i.get("foto_v", 0), "pendente": bool(i.get("pendente")),
+         "dois_fatores": bool(i.get("dois_fatores"))}
         for u, i in sorted(usuarios.items(), key=lambda par: (not par[1].get("pendente"), par[0]))
     ]})
 
@@ -747,12 +755,141 @@ def editar_usuario(nome):
             if exibicao is None:
                 return jsonify({"erro": "Nome inválido (até 40 letras)."}), 400
             usuarios[nome]["nome"] = exibicao
+        if dados.get("tirar_codigo") and nome != request.usuario:  # a pessoa perdeu o celular: outro administrador libera
+            usuarios[nome].pop("dois_fatores", None)
         aprovou = bool(dados.get("aprovar")) and usuarios[nome].pop("pendente", None)
         salvar_usuarios(usuarios)
     if aprovou:
         notificar("Bem-vindo(a)! Sua conta foi aprovada. Coloque sua foto em Minha conta.", "conta", nome, "conta")
     registrar("site", request.usuario, f"{'Aprovou' if aprovou else 'Alterou'} o usuário {nome}", True)
     return jsonify({"ok": True})
+
+
+# ---------- Código de 6 dígitos no login (app autenticador) ----------
+import struct  # noqa: E402
+
+serializador_confia = URLSafeTimedSerializer(_segredo, salt="casa-aparelho-confiado")
+DIAS_CONFIADO = 30
+_codigo_novo = {}    # usuario -> segredo esperando a pessoa confirmar
+_codigo_usado = {}   # usuario -> último intervalo aceito (o mesmo código não vale duas vezes)
+_codigo_errado = {}  # usuario -> horários dos códigos errados (vale pra qualquer IP)
+
+
+def codigo_do_momento(segredo, passo):
+    chave = base64.b32decode(segredo + "=" * (-len(segredo) % 8))
+    h = _hmac.new(chave, struct.pack(">Q", passo), _hashlib.sha1).digest()
+    i = h[-1] & 15
+    return "%06d" % ((struct.unpack(">I", h[i:i + 4])[0] & 0x7FFFFFFF) % 1000000)
+
+
+def codigo_confere(usuario, segredo, digitado):
+    digitado = re.sub(r"\s", "", str(digitado or ""))
+    if not re.fullmatch(r"[0-9]{6}", digitado):
+        return False
+    agora = int(time.time() // 30)
+    for passo in (agora, agora - 1, agora + 1):
+        if passo > _codigo_usado.get(usuario, 0) and _hmac.compare_digest(codigo_do_momento(segredo, passo), digitado):
+            _codigo_usado[usuario] = passo
+            return True
+    return False
+
+
+def _hash_reserva(usuario, codigo):
+    limpo = re.sub(r"[^a-z0-9]", "", str(codigo or "").lower())
+    return _hmac.new(_segredo.encode(), f"codigo-reserva:{usuario}:{limpo}".encode(), _hashlib.sha256).hexdigest()
+
+
+def segredo_do_codigo(info):
+    return decifrar(base64.b64decode(info["dois_fatores"]["segredo"])).decode()
+
+
+def conferir_segundo_passo(usuario, info, dados, ip):
+    """Depois da senha certa. Devolve (resposta de recusa ou None, recibo pra confiar neste aparelho)."""
+    dois = info["dois_fatores"]
+    try:
+        recibo = serializador_confia.loads(str(dados.get("confianca") or ""), max_age=DIAS_CONFIADO * 86400)
+        if recibo.get("u") == usuario and recibo.get("i") == dois.get("id"):
+            return None, ""
+    except (BadSignature, AttributeError):
+        pass
+    codigo = str(dados.get("codigo") or "").strip()
+    if not codigo:
+        return jsonify({"precisa_codigo": True}), ""
+    agora = time.time()
+    with trava_arquivos:
+        erros = _codigo_errado[usuario] = [t for t in _codigo_errado.get(usuario, []) if agora - t < 900]
+        if len(erros) >= 10:
+            return (jsonify({"erro": "Muitos códigos errados. Espere 15 minutos."}), 429), ""
+        certo = codigo_confere(usuario, segredo_do_codigo(info), codigo)
+        if not certo:
+            marca = _hash_reserva(usuario, codigo)
+            usuarios = ler_usuarios()
+            reservas = (usuarios.get(usuario, {}).get("dois_fatores") or {}).get("reservas", [])
+            if marca in reservas:  # código de reserva: vale uma vez só
+                usuarios[usuario]["dois_fatores"]["reservas"] = [r for r in reservas if r != marca]
+                salvar_usuarios(usuarios)
+                certo = True
+        if not certo:
+            erros.append(agora)
+            tentativas_login.setdefault(ip, []).append(agora)
+    if not certo:
+        if len(erros) == 5:
+            notificar(f"Alguém acertou a senha de {usuario} e errou o código de 6 dígitos 5 vezes. Se não foi você, troque a senha.",
+                      "seguranca", usuario, "conta")
+        return (jsonify({"erro": "Código errado. Use o que está aparecendo agora no aplicativo.", "precisa_codigo": True}), 401), ""
+    _codigo_errado.pop(usuario, None)
+    return None, serializador_confia.dumps({"u": usuario, "i": dois.get("id")}) if dados.get("confiar") else ""
+
+
+@app.route("/api/eu/codigo", methods=["POST"])
+@exige_login
+def rota_codigo_login():
+    d, ip = request.get_json(silent=True) or {}, ip_cliente()
+    if bloqueado_por_tentativas(ip):
+        return jsonify({"erro": "Muitas tentativas. Espere 5 minutos."}), 429
+    info, acao = ler_usuarios().get(request.usuario, {}), d.get("acao")
+    if acao in ("novo", "desligar") and not check_password_hash(info.get("hash") or HASH_FALSO, str(d.get("senha", ""))):
+        tentativas_login.setdefault(ip, []).append(time.time())
+        return jsonify({"erro": "Senha errada."}), 400
+    if acao == "novo":
+        segredo = _codigo_novo[request.usuario] = base64.b32encode(secrets.token_bytes(20)).decode()
+        nome = urllib.parse.quote(f"Casa Conectada:{request.usuario}")
+        return jsonify({"segredo": segredo, "uri": f"otpauth://totp/{nome}?secret={segredo}&issuer=Casa%20Conectada"})
+    if acao == "confirmar":
+        segredo = _codigo_novo.get(request.usuario)
+        if not segredo:
+            return jsonify({"erro": "Comece de novo."}), 400
+        if not codigo_confere(request.usuario, segredo, d.get("codigo")):
+            tentativas_login.setdefault(ip, []).append(time.time())
+            return jsonify({"erro": "Código errado. Confira se a hora do celular está certa."}), 400
+        _codigo_novo.pop(request.usuario, None)
+        reservas = [f"{secrets.token_hex(2)}-{secrets.token_hex(2)}" for _ in range(8)]
+        novo = {"id": secrets.token_hex(6), "segredo": base64.b64encode(cifrar(segredo.encode())).decode(),
+                "reservas": [_hash_reserva(request.usuario, r) for r in reservas]}
+    elif acao == "desligar":
+        novo, reservas = None, []
+    else:
+        return jsonify({"erro": "ação desconhecida"}), 400
+    with trava_arquivos:
+        usuarios = ler_usuarios()
+        usuarios[request.usuario].pop("dois_fatores", None)
+        if novo:
+            usuarios[request.usuario]["dois_fatores"] = novo
+        salvar_usuarios(usuarios)
+    registrar("site", request.usuario, ("Ligou" if novo else "Desligou") + " o código de 6 dígitos no login", True)
+    return jsonify({"ok": True, "reservas": reservas})
+
+
+def tirar_codigo_pelo_terminal(usuario):
+    """No próprio computador do servidor: python servidor.py --tirar-codigo USUARIO (perdeu o celular e os códigos de reserva)."""
+    with trava_arquivos:
+        usuarios = ler_usuarios()
+        if usuario not in usuarios:
+            print("Usuário não encontrado:", usuario)
+            return
+        usuarios[usuario].pop("dois_fatores", None)
+        salvar_usuarios(usuarios)
+    print("Pronto:", usuario, "entra só com a senha de novo.")
 
 
 # ---------- E-mail: códigos para recuperar a senha ----------
@@ -924,7 +1061,8 @@ def senha_redefinir():
 def minha_conta():
     info = ler_usuarios().get(request.usuario, {})
     return jsonify({"usuario": request.usuario, "email": info.get("email", ""), "telefone": info.get("telefone", ""),
-                    "nome": info.get("nome", ""), "foto_v": info.get("foto_v", 0)})
+                    "nome": info.get("nome", ""), "foto_v": info.get("foto_v", 0),
+                    "dois_fatores": bool(info.get("dois_fatores"))})
 
 
 @app.route("/api/eu/conta", methods=["POST"])
@@ -1091,7 +1229,7 @@ def notificar(texto, tipo="info", para="admin", link=""):
                           "para": para, "link": link, "lidos": []})
             salvar_json(ARQ_NOTIFICACOES, lista[-MAX_NOTIFICACOES:])
         threading.Thread(target=avisar_celulares, args=(str(texto)[:220], para, link, tipo), daemon=True).start()
-        threading.Thread(target=avisar_telegram, args=(str(texto)[:220], para), daemon=True).start()
+        threading.Thread(target=avisar_telegram, args=(str(texto)[:220], para, tipo), daemon=True).start()
     except Exception as erro:  # aviso nunca derruba nada
         print("Não consegui criar a notificação:", erro)
 
@@ -2522,8 +2660,10 @@ FERRAMENTAS += [
         "input_schema": {"type": "object", "properties": {
             "texto": {"type": "string", "description": "o que lembrar, curto"},
             "quando": {"type": "string", "description": "AAAA-MM-DD HH:MM, horário de Brasília"},
-            "onde": {"type": "string", "description": "'celular' ou o id de uma TV"},
-            "repetir": {"type": "string", "enum": ["nao", "diario"]},
+            "onde": {"type": "string", "description": "'celular', 'casa' (todas as telas) ou o id de uma TV ou computador"},
+            "repetir": {"type": "string", "enum": ["nao", "diario", "uteis", "semanal", "mensal", "anual"]},
+            "antes": {"type": "integer", "description": "avisar também antes, em minutos: 0, 10, 60 ou 1440 (1 dia; bom pra prova e conta)"},
+            "todos": {"type": "boolean", "description": "true = avisa todo mundo da casa"},
         }, "required": ["texto", "quando", "onde"]},
     },
     {"name": "listar_lembretes", "description": "Lista os lembretes de quem está falando.",
@@ -2911,7 +3051,7 @@ def executar_ferramenta(uso, dispositivos, acoes, contadores, usuario):
         return json.dumps(resumo_para_ia(dispositivos), ensure_ascii=False), True
     if nome_ferramenta == "criar_lembrete":
         ok, r = criar_lembrete(entrada.get("texto", ""), entrada.get("quando", ""), entrada.get("onde", "celular"),
-                               entrada.get("repetir", ""), usuario)
+                               entrada.get("repetir", ""), usuario, entrada.get("antes"), entrada.get("todos"))
         if ok:
             acoes.append({"ok": True, "descricao": "Lembrete criado: " + descrever_lembrete(r)})
         return (("Criado: " + descrever_lembrete(r)) if ok else r), ok
@@ -2922,7 +3062,7 @@ def executar_ferramenta(uso, dispositivos, acoes, contadores, usuario):
         with trava_arquivos:
             lista = [l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict)]
             nova = [l for l in lista if not (l.get("id") == entrada.get("id") and l.get("usuario") == usuario)]
-            salvar_json(ARQ_LEMBRETES, nova, carimbar=False)
+            salvar_json(ARQ_LEMBRETES, nova)
         return ("Apagado." if len(nova) < len(lista) else "Não achei esse lembrete."), len(nova) < len(lista)
 
     aparelho = next((d for d in dispositivos if d["id"] == entrada.get("dispositivo_id")), None)
@@ -3571,7 +3711,7 @@ def decifrar(pacote):
     return _xor(cifrado, _fluxo(nonce, len(cifrado)))
 
 
-CAMPOS_SYNC = ("hash", "papel", "email", "telefone", "nome", "foto", "foto_v", "pendente", "atualizado", "ntfy", "silencio")
+CAMPOS_SYNC = ("hash", "papel", "email", "telefone", "nome", "foto", "foto_v", "pendente", "atualizado", "ntfy", "silencio", "dois_fatores")
 
 
 def limpar_registro(nome, info):
@@ -4292,6 +4432,8 @@ def info_deste_pc():
             info["ligado_ha_min"] = int(ctypes.windll.kernel32.GetTickCount64() // 60000)
         except (AttributeError, OSError):
             pass
+        info["descanso"] = minutos_do_descanso()
+        info["acesso_inicio"] = acesso_inicia_com_windows()
     info.update(status_do_pc())
     return info
 
@@ -4350,6 +4492,16 @@ def executar_no_pc(acao, texto="", quem=""):
     """Roda uma ação NESTE computador. Devolve (ok, resultado)."""
     if acao == "info":
         return True, info_deste_pc()
+    if acao == "descanso":
+        return mudar_descanso(texto)
+    if acao in ("acesso_inicio_on", "acesso_inicio_off"):
+        return acesso_com_windows(acao.endswith("on"))
+    if acao in ("steam", "steam_janela", "steam_sair"):
+        if sys.platform != "win32" or not pastas_steam():
+            return False, "Não achei a Steam neste computador."
+        os.startfile({"steam": "steam://open/bigpicture", "steam_janela": "steam://open/games",
+                      "steam_sair": "steam://close/bigpicture"}[acao])
+        return True, "ok"
     if acao == "jogos":
         return True, listar_jogos_steam() if sys.platform == "win32" else []
     if acao == "jogo":
@@ -4398,7 +4550,7 @@ def executar_no_pc(acao, texto="", quem=""):
 
 
 ACOES_PC = {"info", "bloquear", "suspender", "desligar", "reiniciar", "cancelar", "mensagem", "atualizar", "jogos", "jogo",
-            "inicio_on", "inicio_off"}
+            "inicio_on", "inicio_off", "descanso", "acesso_inicio_on", "acesso_inicio_off", "steam", "steam_janela", "steam_sair"}
 
 
 @app.route("/api/sync/pc", methods=["POST"])
@@ -6013,7 +6165,7 @@ def avisar_celulares(texto, para, link="", tipo="info"):
         topico = info.get("ntfy", "")
         if not TOPICO_RE.match(str(topico)) or info.get("pendente"):
             continue
-        if tipo != "alerta" and em_silencio(info):
+        if tipo not in ("alerta", "lembrete") and (em_silencio(info) or jogando(u)):  # lembrete a pessoa mesma pediu
             continue
         if para == "todos" or para == u or (para == "admin" and info.get("papel") == "admin"):
             alvos.append(topico)
@@ -6661,6 +6813,8 @@ def resumo_da_casa():
     quedas_hoje = [q for q in ler_json(ARQ_QUEDAS, []) if isinstance(q, dict)
                    and datetime.fromtimestamp(q.get("de", 0)).date() == datetime.now().date()]
     pessoas = pessoas_em_casa() if ler_json(ARQ_PRESENCA, []) else {}
+    proximos = sorted((l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict) and agora < l.get("quando", 0) < agora + 7 * 86400
+                       and (l.get("todos") or l.get("usuario") == request.usuario)), key=lambda l: l["quando"])
     cfg = config_atualiza()
     servidores = 1 + (1 if (not cfg["hub"] and agora - estado_sync.get("ok_em", 0) < 120) else 0) \
         + sum(1 for c in contatos_sync.values() if agora - c.get("t", 0) < 120)
@@ -6671,6 +6825,8 @@ def resumo_da_casa():
         "em_casa": sum(1 for p in pessoas.values() if p["em_casa"]) if pessoas else None,
         "servidores": servidores,
         "timers": len(ler_json(ARQ_TIMERS, {})),
+        "lembretes": [{"texto": l["texto"], "quando": l["quando"]} for l in proximos[:3]],
+        "jogo": bool(ler_jogo()[1]) if request.papel == "admin" and ler_jogo()[0].get("pc") else None,
     })
 
 
@@ -8842,6 +8998,7 @@ def laco_uso_tv():
                     uso["relatorio"] = dia
                     notificar(relatorio_semana(), "info", "admin", "")
                 salvar_uso_tv(uso)
+                contar_energia()
         except Exception as erro:  # nunca derruba o servidor
             print("Uso da TV:", erro)
         time.sleep(PASSO_USO_MIN * 60)
@@ -8956,44 +9113,104 @@ serializador_arquivo_tv = URLSafeTimedSerializer(_segredo, salt="casa-arquivo-tv
 PACOTES_FILME = ["org.jellyfin.androidtv", "org.jellyfin.mobile"]
 
 
-def criar_lembrete(texto, quando_txt, onde, repetir, usuario):
+REPETIR = {"diario": "todo dia", "uteis": "de segunda a sexta", "semanal": "toda semana", "mensal": "todo mês", "anual": "todo ano"}
+ANTES = {0: "", 10: "10 minutos antes", 60: "1 hora antes", 1440: "1 dia antes"}
+
+
+def criar_lembrete(texto, quando_txt, onde, repetir, usuario, antes=0, todos=False):
     try:
-        quando = datetime.strptime(str(quando_txt).strip(), "%Y-%m-%d %H:%M")
+        quando = datetime.strptime(str(quando_txt).strip().replace("T", " ")[:16], "%Y-%m-%d %H:%M")
     except ValueError:
         return False, "Data/hora inválida: use AAAA-MM-DD HH:MM."
+    texto = " ".join(str(texto).split())[:200]
+    if not texto:
+        return False, "Escreva o que é pra lembrar."
     if quando < datetime.now() - timedelta(minutes=1):
         return False, "Esse horário já passou."
     onde = str(onde or "celular")
-    if onde != "celular" and not achar_dispositivo(onde):
+    if onde not in ("celular", "casa") and not achar_dispositivo(onde):
         return False, "Aparelho não encontrado."
-    item = {"id": secrets.token_hex(3), "quando": quando.timestamp(), "texto": str(texto)[:200], "usuario": usuario,
-            "onde": onde, "repetir": "diario" if repetir == "diario" else ""}
+    try:
+        antes = int(antes or 0)
+    except (TypeError, ValueError):
+        antes = 0
+    item = {"id": secrets.token_hex(3), "quando": quando.timestamp(), "texto": texto, "usuario": usuario, "dia": quando.day,
+            "onde": onde, "repetir": repetir if repetir in REPETIR else "", "antes": antes if antes in ANTES else 0, "todos": bool(todos)}
+    if item["antes"] and quando - timedelta(minutes=item["antes"]) <= datetime.now():
+        item["avisado"] = True  # já passou da hora do aviso adiantado
     with trava_arquivos:
         lista = [l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict)]
         lista.append(item)
-        salvar_json(ARQ_LEMBRETES, lista[-200:], carimbar=False)
-    registrar("lembrete", usuario, f"Lembrete para {quando:%d/%m %H:%M}: {item['texto'][:60]}", True)
+        salvar_json(ARQ_LEMBRETES, lista[-200:])
+    registrar("lembrete", usuario, f"Lembrete para {quando:%d/%m %H:%M}: {texto[:60]}", True)
     return True, item
+
+
+def proxima_vez(l, agora):
+    """Quando esse lembrete repetido toca de novo (depois de 'agora'), ou None se é de uma vez só."""
+    rep, q = l.get("repetir"), datetime.fromtimestamp(l["quando"])
+    if rep not in REPETIR:
+        return None
+    dia = int(l.get("dia") or q.day)
+    while q.timestamp() <= agora:
+        if rep in ("diario", "uteis"):
+            q += timedelta(days=1)
+            while rep == "uteis" and q.weekday() > 4:
+                q += timedelta(days=1)
+        elif rep == "semanal":
+            q += timedelta(days=7)
+        else:  # dia 31 num mês de 30 cai no último dia, e depois volta pro 31
+            ano, mes = (q.year + 1, q.month) if rep == "anual" else (q.year + q.month // 12, q.month % 12 + 1)
+            ultimo = (datetime(ano + mes // 12, mes % 12 + 1, 1) - timedelta(days=1)).day
+            q = q.replace(year=ano, month=mes, day=min(dia, ultimo))
+    return q.timestamp()
+
+
+def onde_do_lembrete(l):
+    if l["onde"] == "celular":
+        return "no celular"
+    if l["onde"] == "casa":
+        return "na casa toda"
+    d = achar_dispositivo(l["onde"]) or {}
+    return ("na " if d.get("tipo") == "tv" else "em ") + (d.get("nome") or "um aparelho que saiu da lista")
 
 
 def descrever_lembrete(l):
     quando = datetime.fromtimestamp(l["quando"])
-    onde = "no celular" if l["onde"] == "celular" else "na " + ((achar_dispositivo(l["onde"]) or {}).get("nome") or "TV")
-    return f"[{l['id']}] {quando:%d/%m %H:%M}{' (todo dia)' if l.get('repetir') else ''} {onde}: {l['texto']}"
+    rep = f" ({REPETIR[l['repetir']]})" if l.get("repetir") in REPETIR else ""
+    return f"[{l['id']}] {quando:%d/%m %H:%M}{rep} {onde_do_lembrete(l)}: {l['texto']}"
 
 
-def disparar_lembrete(l):
-    texto = "⏰ Lembrete: " + l["texto"]
-    if l["onde"] == "celular":
-        notificar(texto, "lembrete", l.get("usuario") or "admin", "")
-        return
-    tv = achar_dispositivo(l["onde"])
-    if tv:
-        gerar_voz(texto_para_falar("Lembrete: " + l["texto"]))  # prepara a voz antes, pra falar junto com o aviso
-        ok, erro, _ = mostrar_mensagem(tv, texto)
-        falar_na_tv(tv, texto_para_falar("Lembrete: " + l["texto"]))
-        if not ok:
-            notificar(texto + f" (não consegui mostrar na {tv['nome']}: {erro})", "lembrete", l.get("usuario") or "admin", "")
+def disparar_lembrete(l, adiantado=False):
+    fala = l["texto"]
+    if adiantado:
+        fala = {10: "Daqui a 10 minutos: ", 60: "Daqui a 1 hora: ", 1440: "Amanhã: "}.get(l.get("antes"), "") + fala
+    texto, para = "⏰ Lembrete: " + fala, "todos" if l.get("todos") else (l.get("usuario") or "admin")
+    onde = l.get("onde", "celular")
+    if onde == "celular" or onde == "casa":
+        notificar(texto, "lembrete", para, "assistente")
+        if onde == "celular":
+            return
+    alvos = [d for d in listar_dispositivos_salvos() if d["id"] == onde
+             or (onde == "casa" and d.get("tipo") in ("tv", "notebook", "servidor"))]
+    if not alvos:
+        notificar(texto, "lembrete", para, "assistente") if onde != "casa" else None
+    for d in alvos:
+        threading.Thread(target=_lembrete_no_aparelho, args=(d, texto, fala, para, onde == "casa"), daemon=True).start()
+
+
+def _lembrete_no_aparelho(d, texto, fala, para, calado):
+    if d.get("tipo") in ("notebook", "servidor"):
+        ok, erro = pedir_acao_pc(d, "mensagem", texto, "")
+        erro = "o computador não respondeu" if erro == "sem_agente" else erro
+    else:
+        if calado and not (estado_uso_tv["agora"].get(d["id"]) or {}).get("ligada"):
+            return  # na casa toda: não acorda TV desligada
+        gerar_voz(texto_para_falar("Lembrete: " + fala))  # prepara a voz antes, pra falar junto com o aviso
+        ok, erro, _ = mostrar_mensagem(d, texto)
+        falar_na_tv(d, texto_para_falar("Lembrete: " + fala))
+    if not ok and not calado:
+        notificar(texto + f" (não consegui mostrar em {d['nome']}: {erro})", "lembrete", para, "assistente")
 
 
 VERSAO_APP_AVISOS = 3  # versão do tv-avisos.apk que vem junto com o site
@@ -9026,27 +9243,40 @@ def _atualizar_apps_uma_vez():
             print("Atualizar app da TV:", erro)
 
 
+def verificar_lembretes(agora):
+    """Tira da lista o que venceu (ou marca a próxima vez). Devolve [(lembrete, é o aviso adiantado?)] pra tocar."""
+    tocar = []
+    with trava_arquivos:
+        lista, novos, mudou = [l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict)], [], False
+        for l in lista:
+            quando = float(l.get("quando", 0) or 0)
+            if quando <= agora:
+                mudou = True
+                if agora - quando < 6 * 3600:  # não toca lembrete muito velho (servidor estava desligado)
+                    tocar.append((dict(l), False))
+                prox = proxima_vez(l, agora)
+                if prox:
+                    l["quando"] = prox
+                    l.pop("avisado", None)
+                    novos.append(l)
+                continue
+            if l.get("antes") and not l.get("avisado") and quando - l["antes"] * 60 <= agora:
+                mudou = l["avisado"] = True
+                tocar.append((dict(l), True))
+            novos.append(l)
+        if mudou:
+            salvar_json(ARQ_LEMBRETES, novos)
+    return tocar
+
+
 def laco_lembretes():
     while True:
         time.sleep(15)
         try:
-            agora = time.time()
-            with trava_arquivos:
-                lista = [l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict)]
-                vencidos = [l for l in lista if l.get("quando", 0) <= agora]
-                if not vencidos:
-                    continue
-                restantes = [l for l in lista if l.get("quando", 0) > agora]
-                for l in vencidos:
-                    if l.get("repetir") == "diario":
-                        prox = dict(l)
-                        while prox["quando"] <= agora:
-                            prox["quando"] += 86400
-                        restantes.append(prox)
-                salvar_json(ARQ_LEMBRETES, restantes, carimbar=False)
-            for l in vencidos:
-                if agora - l.get("quando", 0) < 6 * 3600:  # não dispara lembrete muito velho (servidor desligado)
-                    threading.Thread(target=disparar_lembrete, args=(l,), daemon=True).start()
+            if principal_cuida_dos_horarios():
+                continue  # os lembretes agora existem nos dois servidores: só um pode tocar
+            for l, adiantado in verificar_lembretes(time.time()):
+                threading.Thread(target=disparar_lembrete, args=(l, adiantado), daemon=True).start()
         except Exception as erro:
             print("Lembrete:", erro)
 
@@ -9304,16 +9534,372 @@ def rota_lembretes():
             with trava_arquivos:
                 lista = [l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict)
                          and not (l.get("id") == d.get("id") and (l.get("usuario") == request.usuario or request.papel == "admin"))]
-                salvar_json(ARQ_LEMBRETES, lista, carimbar=False)
+                salvar_json(ARQ_LEMBRETES, lista)
         else:
             ok, r = criar_lembrete(d.get("texto", ""), d.get("quando", ""), d.get("onde", "celular"), d.get("repetir", ""),
-                                   request.usuario)
+                                   request.usuario, d.get("antes"), d.get("todos"))
             if not ok:
                 return jsonify({"erro": r}), 400
     itens = [l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict)
-             and (l.get("usuario") == request.usuario or request.papel == "admin")]
+             and (l.get("usuario") == request.usuario or request.papel == "admin" or l.get("todos"))]
     itens.sort(key=lambda l: l["quando"])
-    return jsonify({"itens": [dict(l, descricao=descrever_lembrete(l)) for l in itens]})
+    return jsonify({"itens": [dict(l, descricao=descrever_lembrete(l), lugar=onde_do_lembrete(l), repete=REPETIR.get(l.get("repetir"), ""),
+                                   aviso=ANTES.get(l.get("antes") or 0, ""),
+                                   meu=l.get("usuario") == request.usuario or request.papel == "admin") for l in itens]})
+
+
+# ---------- Conta de luz: quanto cada aparelho gasta, pelo tempo ligado ----------
+ARQ_ENERGIA = PASTA_DADOS / "energia.json"  # [{"id": "2026-12-26", "min": {aparelho: minutos}}, {"id": "config", "tarifa", "watts"}]
+WATTS_PADRAO = {"tv": 110, "notebook": 60, "servidor": 35, "celular": 0, "outro": 0}
+TARIFA_PADRAO = 0.90  # só um chute: a pessoa põe o valor da conta dela
+_ultima_conta = [0.0]
+
+
+def ler_energia():
+    return [e for e in ler_json(ARQ_ENERGIA, []) if isinstance(e, dict) and e.get("id")]
+
+
+def contar_energia():
+    """Soma os minutos desde a última olhada. A TV conta com a tela acesa; o resto, respondendo na rede."""
+    agora, antes = time.time(), _ultima_conta[0]
+    _ultima_conta[0] = agora
+    minutos = (agora - antes) / 60 if antes else 0
+    if not 0 < minutos < 15:  # primeira vez, ou o servidor ficou suspenso
+        return
+    lista = listar_dispositivos_salvos()
+    if not lista:
+        return
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        ligados = [d["id"] for d, r in zip(lista, pool.map(
+            lambda d: bool((estado_uso_tv["agora"].get(d["id"]) or {}).get("ligada")) if d.get("tipo") == "tv" else aparelho_respondendo(d), lista)) if r]
+    hoje = datetime.now().strftime("%Y-%m-%d")
+    limite = (datetime.now() - timedelta(days=65)).strftime("%Y-%m-%d")
+    with trava_arquivos:
+        itens = [e for e in ler_energia() if e["id"] == "config" or e["id"] >= limite]
+        dia = next((e for e in itens if e["id"] == hoje), None)
+        if dia is None:
+            dia = {"id": hoje, "min": {}}
+            itens.append(dia)
+        for i in ligados:
+            dia["min"][i] = round(dia["min"].get(i, 0) + minutos, 1)
+        salvar_json(ARQ_ENERGIA, itens)
+
+
+@app.route("/api/energia", methods=["GET", "POST"])
+@exige_login
+def rota_energia():
+    if request.method == "POST":
+        if request.papel != "admin":
+            return jsonify({"erro": "Só o administrador pode fazer isso."}), 403
+        d = request.get_json(silent=True) or {}
+        with trava_arquivos:
+            itens = ler_energia()
+            cfg = next((e for e in itens if e["id"] == "config"), None)
+            if cfg is None:
+                cfg = {"id": "config"}
+                itens.append(cfg)
+            try:
+                if "tarifa" in d:
+                    valor = float(str(d["tarifa"]).replace(",", "."))
+                    if not 0.05 <= valor <= 5:
+                        raise ValueError
+                    cfg["tarifa"] = round(valor, 5)
+                if d.get("aparelho"):
+                    w = int(float(str(d.get("watts", 0)).replace(",", ".")))
+                    if not 0 <= w <= 10000 or not achar_dispositivo(d["aparelho"]):
+                        raise ValueError
+                    cfg["watts"] = dict(cfg.get("watts") or {}, **{d["aparelho"]: w})
+            except (TypeError, ValueError, OverflowError):
+                return jsonify({"erro": "Valor inválido."}), 400
+            salvar_json(ARQ_ENERGIA, itens)
+    itens = ler_energia()
+    cfg = next((e for e in itens if e["id"] == "config"), {})
+    tarifa, watts = float(cfg.get("tarifa") or TARIFA_PADRAO), cfg.get("watts") or {}
+    agora = datetime.now()
+    dias = sorted((e for e in itens if e["id"].startswith(agora.strftime("%Y-%m-"))), key=lambda e: e["id"])
+    dias_no_mes = ((agora.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)).day
+    saida, total = [], 0.0
+    for a in listar_dispositivos_salvos():
+        w = int(watts.get(a["id"], WATTS_PADRAO.get(a.get("tipo"), 0)))
+        horas = sum(float((e.get("min") or {}).get(a["id"], 0)) for e in dias) / 60
+        kwh = horas * w / 1000
+        total += kwh * tarifa
+        saida.append({"id": a["id"], "nome": a["nome"], "tipo": a.get("tipo"), "watts": w, "chute": a["id"] not in watts,
+                      "horas": round(horas, 1), "kwh": round(kwh, 2), "reais": round(kwh * tarifa, 2)})
+    saida.sort(key=lambda i: -i["reais"])
+    return jsonify({"itens": saida, "tarifa": tarifa, "tarifa_chute": "tarifa" not in cfg, "total": round(total, 2), "dias": len(dias),
+                    "previsao": round(total / len(dias) * dias_no_mes, 2) if len(dias) >= 3 else None})
+
+
+# ---------- Modo visita: um link que vale por algumas horas e só mexe nas TVs escolhidas ----------
+ARQ_VISITAS = PASTA_DADOS / "visitas.json"  # [{"id", "nome", "tvs", "expira", "criado_por"}]
+serializador_visita = URLSafeTimedSerializer(_segredo, salt="casa-visita")
+HORAS_VISITA = (1, 3, 6, 12, 24, 72)
+COMANDOS_VISITA = {"BACK", "HOME", "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT", "DPAD_CENTER", "VOLUME_UP", "VOLUME_DOWN", "MUTE",
+                   "MEDIA_PLAY_PAUSE", "MEDIA_REWIND", "MEDIA_FAST_FORWARD", "WAKEUP", "SLEEP"}
+
+
+def visitas_valendo():
+    return [v for v in ler_json(ARQ_VISITAS, []) if isinstance(v, dict) and float(v.get("expira", 0) or 0) > time.time()]
+
+
+@app.route("/visita")
+def pagina_visita():
+    resposta = send_from_directory(PASTA_SITE, "visita.html", max_age=0)
+    resposta.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return resposta
+
+
+@app.route("/api/visitas", methods=["GET", "POST"])
+@exige_admin
+def rota_visitas():
+    if request.method == "POST":
+        d = request.get_json(silent=True) or {}
+        tvs = {a["id"] for a in listar_dispositivos_salvos() if a.get("tipo") == "tv"}
+        escolhidas = [i for i in d.get("tvs", []) if i in tvs] if isinstance(d.get("tvs"), list) else []
+        if not escolhidas:
+            return jsonify({"erro": "Escolha pelo menos uma TV."}), 400
+        if d.get("horas") not in HORAS_VISITA:
+            return jsonify({"erro": "Escolha por quanto tempo."}), 400
+        nome = re.sub(r"[\x00-\x1f<>]", "", str(d.get("nome") or "")).strip()[:30] or "Visita"
+        nova = {"id": secrets.token_hex(8), "nome": nome, "tvs": escolhidas, "expira": time.time() + d["horas"] * 3600, "criado_por": request.usuario}
+        with trava_arquivos:
+            salvar_json(ARQ_VISITAS, (visitas_valendo() + [nova])[-20:])
+        registrar("site", request.usuario, f"Criou um link de visita para {nome} ({d['horas']} h)", True)
+    nomes = {a["id"]: a["nome"] for a in listar_dispositivos_salvos()}
+    fora = estado_tunel.get("url") or ler_json(ARQ_TUNEL, {}).get("endereco_fixo", "")
+    return jsonify({"itens": [{"id": v["id"], "nome": v["nome"], "expira": v["expira"], "tvs": [nomes.get(i, "?") for i in v["tvs"]],
+                               "caminho": "/visita#" + serializador_visita.dumps(v["id"])} for v in visitas_valendo()],
+                    "em_casa": f"http://{ip_da_rede()}:{PORTA}", "de_fora": str(fora or "").rstrip("/")})
+
+
+@app.route("/api/visitas/<id_v>", methods=["DELETE"])
+@exige_admin
+def apagar_visita(id_v):
+    with trava_arquivos:
+        salvar_json(ARQ_VISITAS, [v for v in visitas_valendo() if v["id"] != id_v])
+    return jsonify({"ok": True})
+
+
+def exige_visita(funcao):
+    @wraps(funcao)
+    def interna(*args, **kwargs):
+        try:
+            id_v = serializador_visita.loads(request.headers.get("X-Visita", ""), max_age=max(HORAS_VISITA) * 3600)
+        except BadSignature:
+            id_v = None
+        request.visita = next((v for v in visitas_valendo() if v["id"] == id_v), None)
+        if request.visita is None:
+            return jsonify({"erro": "Este link não vale mais. Peça outro pra quem mora aqui."}), 401
+        return funcao(*args, **kwargs)
+    return interna
+
+
+@app.route("/api/visita")
+@exige_visita
+def ver_visita():
+    tvs = [a for a in listar_dispositivos_salvos() if a["id"] in request.visita["tvs"] and a.get("tipo") == "tv"]
+    return jsonify({"nome": request.visita["nome"], "expira": request.visita["expira"], "tvs": [{"id": a["id"], "nome": a["nome"]} for a in tvs]})
+
+
+def _tv_da_visita(id_tv):
+    return next((a for a in listar_dispositivos_salvos() if a["id"] == id_tv and id_tv in request.visita["tvs"] and a.get("tipo") == "tv"), None)
+
+
+@app.route("/api/visita/apps/<id_tv>")
+@exige_visita
+def apps_da_visita(id_tv):
+    tv = _tv_da_visita(id_tv)
+    if tv is None:
+        return jsonify({"erro": "TV não encontrada"}), 404
+    ok, apps, codigo = listar_apps(tv)
+    if not ok:
+        return jsonify({"erro": apps}), codigo
+    return jsonify({"apps": [a for a in apps if a["pacote"] in APPS_CONHECIDOS or not re.search(r"settings|vending|casaconectada|packageinstaller", a["pacote"])]})
+
+
+@app.route("/api/visita/comando", methods=["POST"])
+@exige_visita
+def comando_da_visita():
+    d = request.get_json(silent=True) or {}
+    if _tv_da_visita(d.get("tv")) is None:
+        return jsonify({"erro": "TV não encontrada"}), 404
+    if d.get("comando") in COMANDOS_VISITA:
+        passo = {"tipo": "comando", "comando": d["comando"], "repetir": 1}
+    elif PACOTE_RE.match(str(d.get("pacote", ""))) and not re.search(r"settings|vending|packageinstaller", str(d["pacote"])):
+        passo = {"tipo": "app", "pacote": d["pacote"]}
+    elif d.get("texto"):
+        passo = {"tipo": "texto", "texto": str(d["texto"])[:100]}
+    else:
+        return jsonify({"erro": "Isso a visita não pode fazer."}), 403
+    ok, _d, erro, codigo = executar_passo(dict(passo, dispositivo_id=d["tv"]), listar_dispositivos_salvos(), "visita", request.visita["nome"])
+    return jsonify({"ok": True}) if ok else (jsonify({"erro": erro}), codigo)
+
+
+# ---------- Modo jogo: abre a Steam, segura os avisos e põe a TV na entrada do computador ----------
+ARQ_JOGO = PASTA_DADOS / "jogo.json"  # [{"id": "config", "pc", "tv", "hdmi", "tela_cheia"}, {"id": "agora", "usuario", "desde", "ate"}]
+
+
+def ler_jogo():
+    itens = {i.get("id"): i for i in ler_json(ARQ_JOGO, []) if isinstance(i, dict)}
+    agora = itens.get("agora")
+    return itens.get("config") or {}, agora if agora and float(agora.get("ate", 0) or 0) > time.time() else None
+
+
+def jogando(usuario):
+    agora = ler_jogo()[1]
+    return bool(agora and agora.get("usuario") == usuario)
+
+
+def _gravar_jogo(cfg, agora):
+    with trava_arquivos:
+        salvar_json(ARQ_JOGO, ([dict(cfg, id="config")] if cfg else []) + ([dict(agora, id="agora")] if agora else []))
+
+
+def _tv_do_jogo(cfg, usuario, ligar):
+    aparelhos = listar_dispositivos_salvos()
+    tv = next((a for a in aparelhos if a["id"] == cfg.get("tv")), None)
+    if tv is None:
+        return
+    if ligar:
+        executar_passo({"tipo": "acordar", "dispositivo_id": tv["id"]}, aparelhos, "jogo", usuario)
+        time.sleep(4)
+    tecla = f"TV_INPUT_HDMI_{cfg['hdmi']}" if ligar and cfg.get("hdmi") else ("" if ligar else "HOME")
+    if tecla:
+        executar_passo({"tipo": "comando", "dispositivo_id": tv["id"], "comando": tecla, "repetir": 1}, aparelhos, "jogo", usuario)
+
+
+def modo_jogo(ligar, usuario):
+    cfg, _ = ler_jogo()
+    pc = achar_dispositivo(cfg.get("pc", ""))
+    if pc is None:
+        return False, "Escolha primeiro qual é o computador dos jogos."
+    if not ligar:
+        _gravar_jogo(cfg, None)
+        if cfg.get("tela_cheia"):
+            pedir_acao_pc(pc, "steam_sair", "", usuario)
+        threading.Thread(target=_tv_do_jogo, args=(cfg, usuario, False), daemon=True).start()
+        registrar("jogo", usuario, "Modo jogo desligado", True)
+        return True, "Modo jogo desligado. Os avisos voltaram."
+    ok, r = pedir_acao_pc(pc, "steam" if cfg.get("tela_cheia") else "steam_janela", "", usuario)
+    if not ok:
+        return False, f"{pc['nome']} não respondeu. Ele está ligado?" if r == "sem_agente" else str(r)
+    _gravar_jogo(cfg, {"usuario": usuario, "desde": time.time(), "ate": time.time() + 6 * 3600})
+    threading.Thread(target=_tv_do_jogo, args=(cfg, usuario, True), daemon=True).start()
+    registrar("jogo", usuario, f"Modo jogo em {pc['nome']}", True)
+    return True, "Bom jogo! Os avisos comuns ficam quietos por até 6 horas."
+
+
+@app.route("/api/jogo", methods=["GET", "POST"])
+@exige_admin
+def rota_jogo():
+    msg = ""
+    if request.method == "POST":
+        d = request.get_json(silent=True) or {}
+        if d.get("acao") == "salvar":
+            tipos = {a["id"]: a.get("tipo") for a in listar_dispositivos_salvos()}
+            if tipos.get(d.get("pc")) not in ("notebook", "servidor"):
+                return jsonify({"erro": "Escolha o computador dos jogos."}), 400
+            cfg = {"pc": d["pc"], "tv": d.get("tv") if tipos.get(d.get("tv")) == "tv" else "",
+                   "hdmi": d.get("hdmi") if d.get("hdmi") in (1, 2, 3, 4) else 0, "tela_cheia": bool(d.get("tela_cheia"))}
+            _gravar_jogo(cfg, ler_jogo()[1])
+        elif d.get("acao") in ("ligar", "parar"):
+            ok, msg = modo_jogo(d["acao"] == "ligar", request.usuario)
+            if not ok:
+                return jsonify({"erro": msg}), 502
+        else:
+            return jsonify({"erro": "ação desconhecida"}), 400
+    cfg, agora = ler_jogo()
+    return jsonify({"config": cfg, "ligado": bool(agora), "desde": (agora or {}).get("desde"), "mensagem": msg})
+
+
+# ---------- Descanso de tela: a casa, o relógio e o tempo quando o computador fica parado ----------
+ARQ_DESCANSO = PASTA_DADOS / "descanso.json"  # {"minutos": 5} (só deste computador; 0 = desligado)
+MINUTOS_DESCANSO = (0, 3, 5, 10, 20, 30, 60)
+
+
+def minutos_do_descanso():
+    padrao = 5 if sys.platform == "win32" and sys.getwindowsversion()[:2] == (6, 1) else 0  # o notebook antigo já vem ligado
+    valor = ler_json(ARQ_DESCANSO, {}).get("minutos", padrao)
+    return valor if valor in MINUTOS_DESCANSO else padrao
+
+
+def dados_do_descanso():
+    lista = listar_dispositivos_salvos()[:8]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        ligados = list(pool.map(aparelho_respondendo, lista)) if lista else []
+    clima = cache_clima.get("dados") or {}
+    if time.time() - cache_clima["t"] > 25 * 60 and ler_json(ARQ_CLIMA, {}).get("lat"):
+        with app.test_request_context("/api/clima"):
+            clima = rota_clima.__wrapped__().get_json()
+    amanha = time.time() + 36 * 3600
+    lembretes = sorted((l for l in ler_json(ARQ_LEMBRETES, []) if isinstance(l, dict) and l.get("todos") and l.get("quando", 0) < amanha),
+                       key=lambda l: l["quando"])[:3]  # só os da casa toda: a tela fica à vista de qualquer um
+    return {"janelas": [(d["nome"], bool(r)) for d, r in zip(lista, ligados)],
+            "clima": f"{clima['temp']}°  {clima.get('texto', '')}" if clima.get("temp") is not None else "",
+            "lembretes": [f"{datetime.fromtimestamp(l['quando']):%H:%M}  {l['texto'][:60]}" for l in lembretes]}
+
+
+def mudar_descanso(texto):
+    if sys.platform != "win32":
+        return False, "Só funciona em computador com Windows."
+    import descanso
+    if texto == "ver":
+        return descanso.mostrar_agora()
+    if not str(texto).isdigit() or int(texto) not in MINUTOS_DESCANSO:
+        return False, "Tempo inválido."
+    salvar_json(ARQ_DESCANSO, {"minutos": int(texto)})
+    return True, int(texto)
+
+
+def laco_descanso():
+    if sys.platform != "win32":
+        return
+    try:
+        import descanso
+        descanso.vigiar(minutos_do_descanso, dados_do_descanso)
+    except Exception as erro:  # é só o enfeite: nunca derruba o servidor
+        print("Descanso de tela:", erro)
+
+
+# ---------- O programa Acesso abrindo junto com o Windows (só se a pessoa ligar a opção) ----------
+CHAVE_INICIO = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def exe_do_acesso():
+    exe = Path(os.environ.get("LOCALAPPDATA", "")) / "CasaConectadaAcesso" / "CasaConectadaAcesso.exe"
+    return exe if exe.is_file() else None
+
+
+def acesso_inicia_com_windows():
+    """True/False, ou None se o programa não está instalado neste computador."""
+    if sys.platform != "win32" or not exe_do_acesso():
+        return None
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, CHAVE_INICIO) as k:
+            return bool(winreg.QueryValueEx(k, "CasaConectadaAcesso")[0])
+    except OSError:
+        return False
+
+
+def acesso_com_windows(ligar):
+    exe = exe_do_acesso() if sys.platform == "win32" else None
+    if not exe:
+        return False, "O programa Casa Conectada Acesso não está instalado neste computador."
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, CHAVE_INICIO, 0, winreg.KEY_SET_VALUE) as k:
+            if ligar:
+                winreg.SetValueEx(k, "CasaConectadaAcesso", 0, winreg.REG_SZ, f'"{exe}" --segundo-plano')
+            else:
+                try:
+                    winreg.DeleteValue(k, "CasaConectadaAcesso")
+                except FileNotFoundError:
+                    pass
+    except OSError as erro:
+        return False, f"O Windows não deixou: {erro}"
+    return True, "ok"
 
 
 # ---------- Controle remoto com botões no Telegram ----------
@@ -9825,6 +10411,8 @@ FERRAMENTAS += [
     {"name": "lista_compras", "description": "A lista de compras da casa: ver o que falta, pôr itens, marcar como comprado.",
      "input_schema": {"type": "object", "properties": {"acao": {"type": "string", "enum": ["ver", "por", "comprado"]},
                                                        "itens": {"type": "array", "items": {"type": "string"}}}, "required": ["acao"]}},
+    {"name": "conta_de_luz", "description": "Estimativa de quanto cada aparelho gastou de luz neste mês, em horas e reais.",
+     "input_schema": {"type": "object", "properties": {}}},
     {"name": "ver_rede", "description": "Lista os aparelhos conectados no Wi-Fi agora (celulares, PCs, TVs, desconhecidos).",
      "input_schema": {"type": "object", "properties": {}}},
 ]
@@ -9845,6 +10433,11 @@ def executar_ferramenta_extra(nome, entrada, dispositivos, acoes):
             return ferramenta_historico(min(40, int(entrada.get("quantas", 15) or 15))), True
         if nome == "ver_rede":
             return ferramenta_rede(), True
+        if nome == "conta_de_luz":
+            with app.test_request_context("/api/energia"):
+                e = rota_energia.__wrapped__().get_json()
+            return (f"Estimativa do mês até agora: R$ {e['total']:.2f} ({e['dias']} dias medidos, R$ {e['tarifa']:.2f} o kWh). "
+                    + "; ".join(f"{i['nome']}: {i['horas']} h, R$ {i['reais']:.2f}" for i in e["itens"] if i["reais"])), True
         if nome == "lista_compras":
             itens = entrada.get("itens") if isinstance(entrada.get("itens"), list) else []
             if entrada.get("acao") == "por" and itens:
@@ -9924,7 +10517,7 @@ def telegram_enviar(chat_id, texto):
         print("Telegram: não consegui mandar mensagem:", erro)
 
 
-def avisar_telegram(texto, para="admin"):
+def avisar_telegram(texto, para="admin", tipo="info"):
     """Manda os avisos do site também pro Telegram de quem pode ver."""
     cfg = config_telegram()
     if not cfg["token"] or not cfg["chats"]:
@@ -9933,6 +10526,8 @@ def avisar_telegram(texto, para="admin"):
     for chat_id, info in cfg["chats"].items():
         u = info.get("usuario")
         papel = (usuarios.get(u) or {}).get("papel")
+        if tipo not in ("alerta", "lembrete", "seguranca") and jogando(u):
+            continue
         if papel and (para == "todos" or para == u or (para == "admin" and papel == "admin")):
             telegram_enviar(chat_id, "🔔 " + texto)
 
@@ -10388,6 +10983,9 @@ def checar_codigo():
 if __name__ == "__main__":
     if "--checar" in sys.argv:
         checar_codigo()
+    if "--tirar-codigo" in sys.argv:
+        tirar_codigo_pelo_terminal(sys.argv[-1])
+        sys.exit(0)
     print(f"Dados e arquivos em: {PASTA_DADOS}")
     if ler_chave_ia():
         print("IA: Claude (Anthropic)")
@@ -10428,6 +11026,7 @@ if __name__ == "__main__":
     threading.Thread(target=arrumar_atalho_win7, daemon=True).start()
     threading.Thread(target=arrumar_atalho_pc, daemon=True).start()
     threading.Thread(target=laco_tunel, daemon=True).start()
+    threading.Thread(target=laco_descanso, daemon=True).start()
     threading.Thread(target=laco_teste_tela, daemon=True).start()
     if sys.platform == "win32" or os.environ.get("CASA_AGENTE_TESTE"):
         threading.Thread(target=laco_agente_local, daemon=True).start()

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0B1236">
+<title>Controle da TV</title>
+<link rel="icon" href="/icone-192.png">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; min-height: 100vh; background: linear-gradient(180deg, #0B1236, #2A3C7D) fixed; color: #fff; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 440px; margin: 0 auto; padding: 22px 18px calc(28px + env(safe-area-inset-bottom)); }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+  header img { width: 44px; height: 44px; border-radius: 12px; }
+  h1 { font-size: 22px; margin: 0; } header p { margin: 0; color: #C3CEEE; font-size: 14px; }
+  button { font: inherit; font-weight: 600; color: #fff; background: #1A2747; border: 1px solid #33467C; border-radius: 16px; min-height: 58px; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  button:active { background: #FFD23F; color: #14213D; } button:focus-visible { outline: 2px solid #FFD23F; outline-offset: 2px; }
+  svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; margin: auto; }
+  .tvs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; } .tvs button { min-height: 44px; padding: 0 16px; border-radius: 999px; }
+  .tvs button[aria-pressed=true] { background: #FFD23F; color: #14213D; border-color: #FFD23F; }
+  .linha { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+  .setas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 320px; margin: 0 auto 16px; } .setas button { min-height: 84px; }
+  .setas .ok { background: #FFD23F; color: #14213D; border-color: #FFD23F; font-size: 20px; }
+  form { display: flex; gap: 8px; margin: 18px 0; } input { flex: 1; min-width: 0; font: inherit; color: #fff; background: #0F1A36; border: 1px solid #33467C; border-radius: 14px; padding: 0 16px; min-height: 52px; } input::placeholder { color: #93A1CB; }
+  form button { min-height: 52px; padding: 0 18px; }
+  h2 { font-size: 17px; margin: 0 0 10px; } .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; } .apps button { min-height: 52px; padding: 8px; font-size: 15px; overflow-wrap: anywhere; }
+  #aviso { min-height: 24px; margin: 0 0 10px; color: #FFE08A; } .fim { text-align: center; padding-top: 18vh; } [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header><img src="/icone-192.png" alt=""><div><h1 id="titulo">Controle da TV</h1><p id="ate"></p></div></header>
+  <div id="tudo" hidden>
+    <div class="tvs" id="tvs"></div>
+    <p id="aviso" role="status"></p>
+    <div class="linha">
+      <button data-c="WAKEUP">Ligar</button><button data-c="SLEEP">Desligar</button><button data-c="MUTE">Mudo</button>
+    </div>
+    <div class="setas">
+      <span></span><button data-c="DPAD_UP" aria-label="Para cima"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button><span></span>
+      <button data-c="DPAD_LEFT" aria-label="Para a esquerda"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button><button class="ok" data-c="DPAD_CENTER">OK</button><button data-c="DPAD_RIGHT" aria-label="Para a direita"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+      <span></span><button data-c="DPAD_DOWN" aria-label="Para baixo"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button><span></span>
+    </div>
+    <div class="linha">
+      <button data-c="BACK">Voltar</button><button data-c="HOME">Início</button><button data-c="MEDIA_PLAY_PAUSE">Pausar</button>
+      <button data-c="VOLUME_DOWN">Volume −</button><button data-c="VOLUME_UP">Volume +</button><button data-c="MEDIA_FAST_FORWARD">Avançar</button>
+    </div>
+    <form id="digitar"><input id="texto" maxlength="100" placeholder="Escrever na TV (ex: numa busca)" autocomplete="off" aria-label="Escrever na TV"><button>Enviar</button></form>
+    <h2 id="tituloApps" hidden>Aplicativos</h2><div class="apps" id="apps"></div>
+  </div>
+  <div class="fim" id="fim" hidden><h1>Este link não vale mais</h1><p>Peça outro pra quem mora aqui.</p></div>
+</main>
+<script>
+  const el = function (id) { return document.getElementById(id); }, chave = location.hash.slice(1);
+  let tv = "", limpar = 0;
+  async function pedir(caminho, corpo) {
+    const r = await fetch(caminho, { method: corpo ? "POST" : "GET", headers: Object.assign({ "X-Visita": chave }, corpo ? { "Content-Type": "application/json" } : {}), body: corpo ? JSON.stringify(corpo) : undefined });
+    const d = await r.json().catch(function () { return {}; });
+    if (r.status === 401) { el("tudo").hidden = true; el("fim").hidden = false; el("ate").textContent = ""; }
+    if (!r.ok) throw new Error(d.erro || "Não deu certo.");
+    return d;
+  }
+  function aviso(t) { el("aviso").textContent = t; clearTimeout(limpar); limpar = setTimeout(function () { el("aviso").textContent = ""; }, 5000); }
+  async function mandar(corpo) { try { await pedir("/api/visita/comando", Object.assign({ tv: tv }, corpo)); return true; } catch (e) { aviso(e.message || "A casa não respondeu."); return false; } }
+  function escolher(id) {
+    tv = id; el("apps").innerHTML = ""; el("tituloApps").hidden = true;
+    document.querySelectorAll("#tvs button").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.id === id); });
+    pedir("/api/visita/apps/" + encodeURIComponent(id)).then(function (d) {
+      if (tv !== id) return;
+      el("tituloApps").hidden = !d.apps.length;
+      d.apps.forEach(function (a) { const b = document.createElement("button"); b.textContent = a.nome; b.onclick = async function () { if (await mandar({ pacote: a.pacote })) aviso("Abrindo " + a.nome); }; el("apps").appendChild(b); });
+    }).catch(function () { aviso("A TV não respondeu. Tente o botão Ligar."); });
+  }
+  document.querySelectorAll("[data-c]").forEach(function (b) {
+    let repete = 0;  // segurar as setas ou o volume repete
+    const parar = function () { clearInterval(repete); repete = 0; };
+    b.addEventListener("click", function () { mandar({ comando: b.dataset.c }); if (navigator.vibrate) navigator.vibrate(12); });
+    if (/DPAD_[UDLR]|VOLUME/.test(b.dataset.c)) b.addEventListener("pointerdown", function () { parar(); repete = setInterval(function () { mandar({ comando: b.dataset.c }); }, 420); });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(function (n) { b.addEventListener(n, parar); });
+    b.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  });
+  el("digitar").addEventListener("submit", async function (e) { e.preventDefault(); if (el("texto").value && await mandar({ texto: el("texto").value })) { el("texto").value = ""; aviso("Escrito na TV."); } });
+  pedir("/api/visita").then(function (d) {
+    el("titulo").textContent = "Oi, " + d.nome + "!";
+    const f = new Date(d.expira * 1000), hoje = f.toDateString() === new Date().toDateString();
+    el("ate").textContent = "Vale até " + (hoje ? "" : f.toLocaleDateString("pt-BR", { weekday: "long" }) + " às ") + f.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    d.tvs.forEach(function (t) { const b = document.createElement("button"); b.textContent = t.nome; b.dataset.id = t.id; b.onclick = function () { escolher(t.id); }; el("tvs").appendChild(b); });
+    el("tudo").hidden = false;
+    if (d.tvs[0]) escolher(d.tvs[0].id); else aviso("As TVs deste link saíram da casa.");
+  }).catch(function (e) { if (el("fim").hidden) { el("tudo").hidden = true; el("ate").textContent = e.message || "A casa não respondeu."; } });
+</script>
+</body>
+</html>

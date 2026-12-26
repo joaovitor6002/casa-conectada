@@ -51,3 +51,5 @@ acesso-android/*.idsig
 acesso-android/libs/
 acesso-pc/vigem/
 acesso-pc/webview2/
+foto-*.png
+servidor.log

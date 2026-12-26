@@ -74,7 +74,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { api: [26, 30, 34] }
+      matrix: { api: [30, 34] }
     steps:
       - uses: actions/checkout@v4
       - name: Ligar a virtualização

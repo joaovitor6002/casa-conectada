@@ -1,0 +1,93 @@
+name: Testes do site e dos aplicativos
+
+on:
+  push:
+    paths: ["servidor/**", "site-online/**", "acesso-android/**", "docs/acesso/**", ".github/teste-site.py", ".github/workflows/testes-site.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { so: ubuntu-24.04, py: "3.12", nav: "chromium,firefox,webkit" }
+          - { so: ubuntu-22.04, py: "3.10", nav: "chromium,firefox" }
+          - { so: macos-latest, py: "3.13", nav: "webkit,chromium" }
+          - { so: windows-2025, py: "3.14", nav: "msedge,chrome", extra: "--tela" }
+          - { so: windows-2022, py: "3.11", nav: "msedge,firefox" }
+    runs-on: ${{ matrix.so }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ matrix.py }}" }
+      - run: pip install flask pillow playwright
+      - if: matrix.extra
+        run: pip install av
+      - name: Navegadores
+        shell: bash
+        run: |
+          faltam=$(echo "${{ matrix.nav }}" | tr ',' '\n' | grep -v "chrome\|msedge" || true)
+          [ -z "$faltam" ] || python -m playwright install --with-deps $faltam
+      - name: Passar por todas as telas em todos os aparelhos
+        shell: bash
+        run: python -X utf8 .github/teste-site.py "$(python -c 'import sys;print(sys.executable)')" ${{ matrix.nav }} ${{ matrix.extra }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "fotos-${{ matrix.so }}", path: "foto-site-*.png" }
+
+  pacote-windows7:
+    # O GitHub não tem Windows 7: aqui roda o MESMO Python portátil do pacote dele (3.8.10, com o python38._pth), sem pip e sem PyAV
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install flask playwright
+      - name: Montar a pasta igual à do notebook antigo
+        shell: powershell
+        run: |
+          $c = "$env:RUNNER_TEMP\CasaConectadaApp"
+          Invoke-WebRequest "https://www.python.org/ftp/python/3.8.10/python-3.8.10-embed-amd64.zip" -OutFile py.zip
+          Expand-Archive py.zip "$c\python"
+          pip download --no-deps -d rodas --python-version 3.8 --platform win_amd64 --only-binary=:all: flask==3.0.3 werkzeug==3.0.6 jinja2==3.1.6 markupsafe==2.1.5 click==8.1.8 colorama==0.4.6 itsdangerous==2.2.0 blinker==1.8.2 importlib_metadata==8.5.0 zipp==3.20.2
+          New-Item -ItemType Directory -Force "$c\app\lib" | Out-Null
+          Get-ChildItem rodas\*.whl | ForEach-Object { tar -xf $_.FullName -C "$c\app\lib" }
+          Set-Content "$c\python\python38._pth" "python38.zip`r`n.`r`n..\app\lib`r`n" -Encoding ascii
+          Copy-Item servidor "$c\app\servidor" -Recurse
+          Copy-Item site-online "$c\app\site-online" -Recurse
+          "CASA_PASTA_SERVIDOR=$c\app\servidor" | Out-File $env:GITHUB_ENV -Append
+      - name: Ligar o servidor e ver a tela dele pelo site
+        shell: bash
+        run: python -X utf8 .github/teste-site.py "$RUNNER_TEMP/CasaConectadaApp/python/python.exe" chrome --tela
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: fotos-pacote-windows7, path: "foto-site-*.png" }
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { api: [26, 30, 34] }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ligar a virtualização
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash .github/teste-android.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "fotos-android-${{ matrix.api }}", path: "foto-android-*.png" }

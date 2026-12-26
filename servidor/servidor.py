@@ -81,7 +81,7 @@ ARQ_ROTINAS = PASTA_DADOS / "rotinas.json"  # o que fazer quando alguém chega o
 ARQ_INTERNET = PASTA_DADOS / "internet.json"  # testes de velocidade
 ARQ_REDE_CONHECIDOS = PASTA_DADOS / "rede_conhecidos.json"  # aparelhos já vistos no Wi-Fi e os nomes dados
 LISTAS_SYNC = (ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES, ARQ_PRESENCA_SYNC, ARQ_ROTINAS, ARQ_INTERNET,
-               ARQ_REDE_CONHECIDOS, PASTA_DADOS / "quedas.json", PASTA_DADOS / "mural.json")
+               ARQ_REDE_CONHECIDOS, PASTA_DADOS / "quedas.json", PASTA_DADOS / "mural.json", PASTA_DADOS / "compras.json")
 ARQUIVOS_SINCRONIZADOS = set(LISTAS_SYNC)
 ARQ_HISTORICO = PASTA_DADOS / "historico.jsonl"
 ARQ_SEGREDO = PASTA_DADOS / "segredo.key"
@@ -440,7 +440,7 @@ def so_rede_local():
         # o túnel pode ter sido aberto por este servidor (proc) ou ter ficado de uma vez anterior (pid_externo)
         if request.remote_addr not in ("127.0.0.1", "::1") or not (tunel.get("proc") or tunel.get("pid_externo")):
             return jsonify({"erro": "acesso negado"}), 403
-        if request.path.startswith(("/api/sync/", "/api/pareamento/trocar", "/api/atualizacao/pacote", "/api/cadastro", "/consertar")):
+        if request.path.startswith(("/api/sync/", "/api/pareamento/trocar", "/api/atualizacao/pacote", "/api/cadastro", "/consertar", "/api/componentes/")):
             return jsonify({"erro": "Isso só funciona dentro de casa."}), 403
 
 
@@ -6522,6 +6522,61 @@ def checar_internet_lenta(item):
         alertar("internet-lenta", f"🐢 Internet lenta: {item['baixa']} Mbps agora (o normal aqui é uns {round(media)} Mbps).", 12 * 3600)
 
 
+# ---------- Lista de compras da casa ----------
+ARQ_COMPRAS = PASTA_DADOS / "compras.json"  # sincronizado
+
+
+def ler_compras():
+    lista = ler_json(ARQ_COMPRAS, [])
+    return [c for c in lista if isinstance(c, dict) and c.get("id") and c.get("texto")] if isinstance(lista, list) else []
+
+
+def adicionar_compras(textos, autor):
+    """Põe itens na lista sem repetir (se já tinha e estava comprado, volta a faltar). Devolve os nomes postos."""
+    postos = []
+    with trava_arquivos:
+        lista = ler_compras()
+        for bruto in textos[:40]:
+            texto = re.sub(r"[\x00-\x1f<>]", "", re.sub(r"\s+", " ", str(bruto))).strip(" .-")[:80]
+            if not texto:
+                continue
+            ja = next((c for c in lista if c["texto"].lower() == texto.lower()), None)
+            if ja:
+                ja.update(feito=False, t=time.time())
+            else:
+                lista.append({"id": secrets.token_hex(5), "texto": texto, "feito": False, "autor": autor, "t": time.time()})
+            postos.append(texto)
+        salvar_json(ARQ_COMPRAS, lista[-300:])
+    return postos
+
+
+@app.route("/api/compras", methods=["GET", "POST"])
+@exige_login
+def rota_compras():
+    if request.method == "POST":
+        texto = str((request.get_json(silent=True) or {}).get("texto", ""))
+        if not adicionar_compras(re.split(r"[,;\n]+", texto), request.usuario):
+            return jsonify({"erro": "Escreva o que falta comprar."}), 400
+    return jsonify({"itens": sorted(ler_compras(), key=lambda c: (bool(c.get("feito")), c.get("t", 0)))})
+
+
+@app.route("/api/compras/<id_c>", methods=["POST", "DELETE"])
+@exige_login
+def mudar_compra(id_c):
+    """POST marca/desmarca; DELETE tira. "comprados" no lugar do id limpa tudo o que já foi comprado."""
+    with trava_arquivos:
+        lista = ler_compras()
+        if request.method == "DELETE":
+            nova = [c for c in lista if (not c.get("feito") if id_c == "comprados" else c["id"] != id_c)]
+        else:
+            nova = lista
+            for c in nova:
+                if c["id"] == id_c:
+                    c["feito"] = bool((request.get_json(silent=True) or {}).get("feito"))
+        salvar_json(ARQ_COMPRAS, nova)
+    return jsonify({"ok": True})
+
+
 # ---------- Mural de recados da família ----------
 ARQ_MURAL = PASTA_DADOS / "mural.json"  # sincronizado
 
@@ -7031,6 +7086,11 @@ def instalar_av():
         return
     estado_av["instalando"] = True
     try:
+        import componentes
+        if componentes.serve_aqui():  # Python portátil do Windows 7: sem pip, tem um jeito próprio
+            preparar_video_aqui()
+            estado_av["erro"] = ""
+            return
         r = subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "av"],
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900,
                            creationflags=SEM_JANELA)
@@ -8147,9 +8207,33 @@ def alvos_do_agente():
 conexoes_agente_local = {}
 
 
+def preparar_video_aqui():
+    """Garante o componente de vídeo (o Python do Windows 7 vem sem). Tenta a internet e depois os servidores da casa."""
+    import componentes
+    componentes.preparar_video(PASTA_DADOS / "componentes",
+                               [u + "/api/componentes/video" for u in alvos_do_agente() if "127.0.0.1" not in u])
+
+
+@app.route("/api/componentes/video")
+def rota_componente_video():
+    """Entrega pro notebook antigo da casa o componente de vídeo oficial (só na rede de casa; ele confere o sha256)."""
+    import componentes
+    try:
+        return send_file(componentes.guardar_para_a_casa(PASTA_DADOS / "componentes"), mimetype="application/octet-stream")
+    except (RuntimeError, OSError) as erro:
+        return jsonify({"erro": str(erro)}), 502
+
+
 def laco_agente_local():
     """Este computador também aparece no Acesso remoto (mostra a tela dele quando alguém pede e o dono deixa)."""
     time.sleep(4)
+    if sys.platform == "win32":
+        def adiantar():  # já deixa pronto, pra não fazer ninguém esperar na hora do acesso
+            try:
+                preparar_video_aqui()
+            except Exception as erro:
+                print("Ver a tela deste computador pelo site:", erro)
+        threading.Thread(target=adiantar, daemon=True).start()
 
     def sem_pedir():
         return bool(ler_json(ARQ_ACESSO_REMOTO, {}).get("sem_pedir"))
@@ -8164,7 +8248,8 @@ def laco_agente_local():
             for url in alvos_do_agente():
                 if url not in conexoes_agente_local:
                     c = agente_mod.ConexaoAgente(url, {"tipo": "casa", "prova": prova_da_casa}, info,
-                                                 {"sem_pedir": sem_pedir, "ao_config": ao_config})
+                                                 {"sem_pedir": sem_pedir, "ao_config": ao_config,
+                                                  "preparar_video": preparar_video_aqui})
                     conexoes_agente_local[url] = c
                     threading.Thread(target=c.rodar_para_sempre, daemon=True).start()
         except Exception as erro:
@@ -9737,6 +9822,9 @@ FERRAMENTAS += [
                       "required": ["dispositivo_id"]}},
     {"name": "ver_historico", "description": "Últimas coisas que aconteceram na casa (quem mexeu em quê, falhas, alarmes).",
      "input_schema": {"type": "object", "properties": {"quantas": {"type": "integer"}}}},
+    {"name": "lista_compras", "description": "A lista de compras da casa: ver o que falta, pôr itens, marcar como comprado.",
+     "input_schema": {"type": "object", "properties": {"acao": {"type": "string", "enum": ["ver", "por", "comprado"]},
+                                                       "itens": {"type": "array", "items": {"type": "string"}}}, "required": ["acao"]}},
     {"name": "ver_rede", "description": "Lista os aparelhos conectados no Wi-Fi agora (celulares, PCs, TVs, desconhecidos).",
      "input_schema": {"type": "object", "properties": {}}},
 ]
@@ -9757,6 +9845,20 @@ def executar_ferramenta_extra(nome, entrada, dispositivos, acoes):
             return ferramenta_historico(min(40, int(entrada.get("quantas", 15) or 15))), True
         if nome == "ver_rede":
             return ferramenta_rede(), True
+        if nome == "lista_compras":
+            itens = entrada.get("itens") if isinstance(entrada.get("itens"), list) else []
+            if entrada.get("acao") == "por" and itens:
+                return "Postos na lista: " + ", ".join(adicionar_compras(itens, "assistente")), True
+            if entrada.get("acao") == "comprado" and itens:
+                nomes = {str(i).strip().lower() for i in itens}
+                with trava_arquivos:
+                    lista = ler_compras()
+                    for c in lista:
+                        if c["texto"].lower() in nomes:
+                            c["feito"] = True
+                    salvar_json(ARQ_COMPRAS, lista)
+            falta = [c["texto"] for c in ler_compras() if not c.get("feito")]
+            return ("Falta comprar: " + ", ".join(falta)) if falta else "A lista de compras está vazia.", True
         if nome == "ver_tela":
             aparelho = next((d for d in dispositivos if d["id"] == entrada.get("dispositivo_id")), None)
             if aparelho is None:

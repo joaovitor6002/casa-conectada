@@ -540,6 +540,101 @@
       .janela-chat { inset: 0; width: auto; height: auto; border-radius: 0; border: none; }
       body.chat-aberto { overflow: hidden; }
     }
+
+    /* A casa viva: cada janela é um aparelho e acende quando ele está ligado; o céu acompanha a hora */
+    .casa-viva { --ceu1: #0B1236; --ceu2: #2A3C7D; --chao: #0C1530; --parede: #33498C; --telha: #55509A; --astro: #F4EFD8;
+      position: relative; overflow: hidden; border-radius: 24px; min-height: 270px; padding: 22px 24px; margin-bottom: 18px;
+      background: linear-gradient(180deg, var(--ceu1), var(--ceu2)); isolation: isolate; }
+    .casa-viva.amanhecer { --ceu1: #3B3F8F; --ceu2: #F2A27C; --chao: #2C2E5E; --parede: #4A4E93; --telha: #33366E; --astro: #FFE3A1; }
+    .casa-viva.dia { --ceu1: #1F63C4; --ceu2: #7DB9F0; --chao: #1E5B52; --parede: #F0E6D2; --telha: #B4533C; --astro: #FFE07A; }
+    .casa-viva.entardecer { --ceu1: #2B2A6B; --ceu2: #E4735C; --chao: #251F4C; --parede: #4B3C7C; --telha: #2F2759; --astro: #FFC36B; }
+    .casa-viva .topo-inicio { position: relative; z-index: 2; pointer-events: none; flex-direction: column; gap: 12px; max-width: 58%; }
+    .casa-viva .topo-inicio .clima { pointer-events: auto; background: rgba(8, 14, 36, .42); border-color: rgba(255, 255, 255, .16); }
+    .casa-viva .ola h2, .casa-viva .ola p { color: #fff; text-shadow: 0 1px 10px rgba(5, 10, 30, .45); }
+    .casa-viva .legenda { position: absolute; left: 24px; bottom: 20px; z-index: 2; margin: 0; max-width: 42%; font-size: 14px; color: #fff; text-shadow: 0 1px 8px rgba(5, 10, 30, .7); }
+    .casa-viva .legenda strong { display: block; font-size: 22px; }
+    .casa-viva .astro { position: absolute; width: 46px; height: 46px; border-radius: 50%; background: var(--astro); right: 38%; top: 28px; box-shadow: 0 0 44px 8px rgba(255, 226, 150, .4); z-index: -1; }
+    .casa-viva.noite .astro { box-shadow: inset -11px -4px 0 0 #C9C5B0, 0 0 40px 4px rgba(244, 239, 216, .25); }
+    .casa-viva .estrelas { position: absolute; inset: 0; z-index: -2; opacity: 0; background-image: radial-gradient(1.5px 1.5px at 8% 22%, #fff, transparent), radial-gradient(1px 1px at 19% 58%, #fff, transparent), radial-gradient(1.5px 1.5px at 31% 16%, #cfe0ff, transparent), radial-gradient(1px 1px at 43% 44%, #fff, transparent), radial-gradient(1.5px 1.5px at 66% 12%, #fff, transparent), radial-gradient(1px 1px at 78% 30%, #fff, transparent), radial-gradient(1.5px 1.5px at 92% 18%, #cfe0ff, transparent), radial-gradient(1px 1px at 55% 24%, #fff, transparent); }
+    .casa-viva.noite .estrelas { opacity: .9; }
+    .casa-viva .chao { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 64px; z-index: 0; }
+    .casa-viva .casa { position: absolute; right: 26px; bottom: 12px; height: 220px; width: auto; z-index: 1; overflow: visible; }
+    .casa-viva .jan { cursor: pointer; outline: none; }
+    .casa-viva .jan rect.vidro { fill: #0F1A38; transition: fill .5s; }
+    .casa-viva.dia .jan rect.vidro { fill: #56708F; }
+    .casa-viva .jan.on rect.vidro { fill: #FFD23F; }
+    .casa-viva .jan .halo { fill: #FFD23F; opacity: 0; transition: opacity .5s; }
+    .casa-viva .jan.on .halo { opacity: .22; }
+    .casa-viva .jan:hover rect.moldura, .casa-viva .jan:focus-visible rect.moldura { stroke: #fff; stroke-width: 3; }
+    .casa-viva .jan svg { color: #7688B8; } .casa-viva .jan.on svg { color: #14213D; }
+    html.claro .casa-viva { filter: invert(1) hue-rotate(180deg); }
+    @media (max-width: 760px) {
+      .casa-viva { min-height: 350px; padding: 18px; border-radius: 20px; }
+      .casa-viva .topo-inicio { max-width: 100%; } .casa-viva .topo-inicio .clima { padding: 7px 12px; } .casa-viva .topo-inicio .clima .ico { font-size: 24px; } .casa-viva .topo-inicio .clima strong { font-size: 18px; }
+      .casa-viva .casa { height: 172px; right: 14px; } .casa-viva .legenda { left: 18px; bottom: 18px; max-width: 36%; }
+      .casa-viva .astro { right: 22px; top: 22px; width: 34px; height: 34px; }
+    }
+    /* Painel da casa: tela cheia pra deixar num tablet ou TV velha */
+    .painel-relogio, .painel-extra, .btn-fecha-painel { display: none; }
+    body.modo-painel { overflow: hidden; }
+    body.modo-painel .casa-viva { position: fixed; inset: 0; z-index: 90; border-radius: 0; margin: 0; padding: 5vh 5vw; min-height: 0; }
+    body.modo-painel .casa-viva .ola { display: none; }
+    body.modo-painel .painel-relogio { display: block; position: relative; z-index: 2; color: #fff; text-shadow: 0 2px 24px rgba(5, 10, 30, .5); }
+    .painel-relogio b { display: block; font-size: clamp(76px, 17vmin, 190px); line-height: .95; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+    .painel-relogio span { font-size: clamp(18px, 3vmin, 30px); }
+    body.modo-painel .casa-viva .topo-inicio { margin-top: 18px; }
+    body.modo-painel .casa-viva .casa { height: min(56vh, 60vw); right: 5vw; bottom: 5vh; }
+    body.modo-painel .casa-viva .chao { height: 20vh; }
+    body.modo-painel .casa-viva .legenda { left: 5vw; bottom: calc(5vh + 66px); } body.modo-painel .casa-viva .legenda strong { font-size: 30px; }
+    body.modo-painel .painel-extra { display: flex; gap: 10px; flex-wrap: wrap; position: absolute; left: 5vw; bottom: 4vh; z-index: 2; max-width: 52vw; max-height: 54px; overflow: hidden; }
+    .painel-extra button { background: rgba(8, 14, 36, .55); color: #fff; border: 1px solid rgba(255, 255, 255, .22); border-radius: 999px; padding: 12px 18px; }
+    body.modo-painel .btn-fecha-painel { display: grid; place-items: center; position: absolute; right: 18px; top: 18px; z-index: 3; width: 44px; height: 44px; padding: 0; border-radius: 50%; background: rgba(8, 14, 36, .45); color: #fff; font-size: 20px; }
+    @media (max-aspect-ratio: 1/1) { body.modo-painel .casa-viva .casa { height: min(40vh, 74vw); bottom: 15vh; right: 50%; transform: translateX(50%); } body.modo-painel .casa-viva .legenda { bottom: 9vh; max-width: 90vw; } body.modo-painel .painel-extra { max-width: 90vw; bottom: 2vh; } }
+
+    .btn-busca { width: 42px; height: 42px; padding: 0; border-radius: 50%; background: #1A2747; color: #fff; display: grid; place-items: center; }
+
+    .aviso-flutua { position: fixed; left: 50%; bottom: 96px; transform: translate(-50%, 12px); background: #F3F6FF; color: #14213D; font-weight: 600; padding: 12px 18px; border-radius: 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, .45); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 99; max-width: 90vw; text-align: center; }
+    .aviso-flutua.ver { opacity: 1; transform: translate(-50%, 0); }
+
+    .novo-recado button { white-space: nowrap; }
+    body.modo-painel .bolha-chat, body.modo-painel .janela-chat { display: none; }
+    @media (max-width: 480px) { .barra { padding: 12px; gap: 8px; } .barra .direita { gap: 8px; } .barra h1 { font-size: 18px; } .btn-busca, .sino { width: 38px; height: 38px; } .barra #pilulaTopo { padding: 6px; } }
+    @media (max-width: 385px) { .barra h1 { font-size: 16px; } .barra .logo-topo { width: 26px; height: 26px; margin-right: 6px; } .barra .direita { gap: 6px; } .barra .avatar { width: 32px; height: 32px; } .barra .quem { padding: 2px; } }
+    .item { flex-wrap: wrap; } .item .texto { min-width: min(160px, 100%); } main, .painel, .item { max-width: 100%; }
+
+    /* Lista de compras */
+    .compra { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; background: #1A2747; color: #fff; border: 1px solid #22325A; border-radius: 14px; padding: 14px 16px; margin-bottom: 8px; font-size: 16px; font-weight: 500; }
+    .compra:hover { background: #22325A; color: #fff; }
+    .compra .caixinha { width: 24px; height: 24px; border-radius: 8px; border: 2px solid #5B70AB; flex: none; display: grid; place-items: center; color: #14213D; font-size: 15px; font-weight: 700; }
+    .compra.feito { opacity: .6; } .compra.feito .nome-item { text-decoration: line-through; } .compra.feito .caixinha { background: #3DDC84; border-color: #3DDC84; }
+    .compra .nome-item { flex: 1; min-width: 0; word-break: break-word; } .compra small { color: #AEB9D6; font-weight: 400; }
+
+    /* Acabamento geral: títulos claros, amarelo só pra ação, painéis com respiro */
+    button { border-radius: 12px; font-weight: 600; transition: background .15s, filter .15s; }
+    button:hover { background: var(--destaque); filter: brightness(1.08); }
+    .cinza { background: #2A3A66; } .cinza:hover { background: #35487D; color: #fff; }
+    button:focus-visible, .aba:focus-visible, summary:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+    .titulo-secao { color: #fff; font-size: 28px; letter-spacing: -.01em; margin-bottom: 14px; }
+    .sub-secao, .painel h3, .lateral h2, summary { color: #fff; }
+    .painel h3 { font-size: 18px; margin-bottom: 10px; }
+    .painel { border: 1px solid #22325A; border-radius: 18px; padding: 20px; }
+    .item { border-radius: 14px; border: 1px solid #22325A; }
+    .cabecalho-secao h3 { font-size: 20px; }
+    .banner.tv { background: linear-gradient(150deg, #3D74CF, #24478A); } .banner.notebook { background: linear-gradient(150deg, #34A583, #1D5F4C); }
+    .banner.celular { background: linear-gradient(150deg, #D15A84, #83304C); } .banner.servidor { background: linear-gradient(150deg, #B87A3E, #6A431E); } .banner.outro { background: linear-gradient(150deg, #8473CC, #4C4080); }
+    .card { border-radius: 20px; } .corpo { padding: 16px; }
+    .tile .ico { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: #2A3B6B; color: var(--destaque); }
+    ::selection { background: var(--destaque); color: #14213D; }
+
+    /* cartões: o ligado chama atenção, o desligado descansa */
+    .card .banner { transition: filter .4s; }
+    .card.parado .banner:not(.com-capa) { filter: saturate(.35) brightness(.62); }
+    .card.ligado { border-color: rgba(61, 220, 132, .55); }
+    .card .remover { opacity: .55; } .card:hover .remover, .card .remover:focus-visible { opacity: 1; }
+    #telaApp input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]), #telaApp select, #telaApp textarea { background: #0F1A36; color: #fff; border: 1px solid #2B3D6B; }
+    #telaApp input::placeholder, #telaApp textarea::placeholder { color: #8493BC; }
+    #telaApp input:focus-visible, #telaApp select:focus-visible, #telaApp textarea:focus-visible { outline: 2px solid var(--destaque); outline-offset: 1px; }
+    @media (prefers-reduced-motion: reduce) { .casa-viva *, .card, .card * { transition: none !important; } }
   </style>
 </head>
 <body>
@@ -631,6 +726,7 @@
     <div class="barra">
       <h1><img src="/icone-192.png" alt="" class="logo-topo">Casa Conectada</h1>
       <div class="direita">
+        <button class="btn-busca" id="btnBusca" title="Buscar (Ctrl+K)" aria-label="Buscar"><i data-icone="lupa"></i></button>
         <button class="sino" id="btnSino" title="Notificações"><i data-icone="sino"></i><span class="contador escondido" id="contadorSino">0</span></button>
         <span class="pilula" id="pilulaTopo"><span class="ponto"></span><span class="texto">Verificando...</span></span>
         <span class="quem" id="quemTopo" title="Minha conta"><span class="avatar" id="avatar">A</span><span id="nomeUsuario">admin</span></span>
@@ -652,12 +748,21 @@
 
         <!-- Lista de dispositivos -->
         <section id="secDispositivos">
+          <div class="casa-viva noite" id="casaViva">
+          <div class="estrelas"></div><div class="astro"></div>
+          <button class="btn-fecha-painel" id="btnFechaPainel" aria-label="Sair do painel">✕</button>
+          <div class="painel-relogio"><b id="painelHora">00:00</b><span id="painelData"></span></div>
+          <div class="painel-extra" id="painelCenas"></div>
+          <svg class="chao" viewBox="0 0 1000 64" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40 C180 4 340 10 520 32 S860 58 1000 22 V64 H0Z" fill="var(--chao)"/></svg>
+          <p class="legenda" id="casaLegenda" aria-live="polite"></p>
           <div class="topo-inicio">
             <div class="ola">
               <h2 id="saudacao">Olá!</h2>
               <p id="dataHoje"></p>
             </div>
             <div id="clima" class="clima escondido" title="Previsão do tempo"></div>
+          </div>
+          <svg class="casa" id="casaDesenho" role="group" aria-label="A casa: cada janela é um aparelho"></svg>
           </div>
           <div id="resumoCasa" class="resumo"></div>
           <div class="barra-ia escondido" aria-hidden="true" style="display:none">
@@ -670,16 +775,12 @@
           <div class="atalhos">
             <button class="atalho" id="btnAbrirEnviar">Enviar arquivos</button>
             <button class="atalho" data-ir="arquivos">Ver arquivos</button>
+            <button class="atalho" data-ir="compras">Lista de compras</button>
+            <button class="atalho" id="btnPainel">Painel da casa</button>
           </div>
           <div id="blocoEmCasa" class="escondido">
             <div class="cabecalho-secao"><h3>Em casa</h3></div>
             <div id="listaEmCasa" class="em-casa"></div>
-          </div>
-          <div class="cabecalho-secao"><h3>Mural da casa</h3></div>
-          <div id="muralLista" class="mural-lista"></div>
-          <div class="novo-recado">
-            <input id="campoRecado" placeholder="Deixe um recado pra casa (ex: comprei pão, tá no armário)" maxlength="300" autocomplete="off">
-            <button id="btnRecado">Colar</button>
           </div>
           <div id="blocoFavoritos" class="escondido">
             <div class="cabecalho-secao"><h3>Mais usados</h3></div>
@@ -720,7 +821,13 @@
             <div id="listaAchados"></div>
           </div>
           <p id="avisoDisp" class="detalhe" style="min-height:20px;margin-bottom:10px"></p>
-          <div id="grade" class="grade"></div>
+          <div id="grade" class="grade" style="margin-bottom:26px"></div>
+          <div class="cabecalho-secao"><h3>Mural da casa</h3></div>
+          <div id="muralLista" class="mural-lista"></div>
+          <div class="novo-recado">
+            <input id="campoRecado" placeholder="Deixe um recado pra casa (ex: comprei pão, tá no armário)" maxlength="300" autocomplete="off">
+            <button id="btnRecado">Colar</button>
+          </div>
         </section>
 
         <!-- Controle remoto -->
@@ -1382,6 +1489,7 @@
             <button class="tile" id="tileAssistente"><span class="ico"><i data-icone="chat"></i></span>Assistente<small>Converse com a casa</small></button>
             <button class="tile" id="btnConta"><span class="ico"><i data-icone="usuario"></i></span>Minha conta<small>Foto, nome, e-mail e senha</small></button>
             <button class="tile" data-ir="assistente"><span class="ico"><i data-icone="sino"></i></span>Lembretes<small>O que a assistente vai te lembrar</small></button>
+            <button class="tile" data-ir="compras"><span class="ico"><i data-icone="lista"></i></span>Lista de compras<small>O que falta em casa</small></button>
             <button class="tile" data-ir="historico"><span class="ico"><i data-icone="relogio"></i></span>Histórico<small>Tudo o que foi feito</small></button>
             <button class="tile so-admin" data-ir="usuarios"><span class="ico"><i data-icone="usuarios"></i></span>Usuários<small>Contas, aprovações, e-mail</small></button>
             <button class="tile so-admin" data-ir="rede"><span class="ico"><i data-icone="wifi"></i></span>Rede de casa<small>Wi-Fi, quem está em casa, rotinas</small></button>
@@ -1403,6 +1511,18 @@
             <p class="detalhe">Nos celulares e notebooks de casa (mesmo Wi-Fi), abra:</p>
             <p id="enderecoRede" style="word-break:break-all;font-weight:bold"></p>
           </div>
+        </section>
+
+        <!-- Lista de compras -->
+        <section id="secCompras" class="escondido">
+          <h2 class="titulo-secao">Lista de compras</h2>
+          <form class="novo-recado" id="formCompra">
+            <input id="campoCompra" placeholder="Ex: leite, pão, café" maxlength="300" autocomplete="off">
+            <button type="submit">Pôr na lista</button>
+          </form>
+          <div id="listaCompras"></div>
+          <button class="cinza escondido" id="btnLimparCompras">Tirar os comprados</button>
+          <p class="detalhe" style="margin-top:16px">Todo mundo da casa vê a mesma lista. Também dá pra falar pro assistente: "põe arroz na lista de compras".</p>
         </section>
 
         <!-- Minha conta -->
@@ -1577,6 +1697,7 @@
       <button type="submit" id="jcEnviar" class="jc-enviar" title="Enviar"><i data-icone="enviar"></i></button>
     </form>
   </div>
+  <div class="aviso-flutua" id="avisoFlutua" role="status"></div>
   <div class="janela-tv escondido" id="janelaTV">
     <div class="jtv-caixa" id="caixaJanelaTV">
       <div class="jtv-topo">
@@ -1675,6 +1796,8 @@
     // ---------- Ícones desenhados (no lugar dos emojis) ----------
     const ICONE_TIPO = { tv: "tv", notebook: "notebook", celular: "celular", servidor: "servidor", outro: "tomada" };
     const CAMINHOS_ICONE = {
+      lista: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/>',
+      lupa: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
       tela: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
       casa: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
       brilho: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>',
@@ -1728,7 +1851,7 @@
       assistente: "secAssistente", historico: "secHistorico", usuarios: "secUsuarios",
       atualizacoes: "secAtualizacoes", conta: "secConta", mais: "secMais", enviar: "secEnviar", servidores: "secServidores", rede: "secRede",
       backup: "secBackup", internet: "secInternet", bloqueador: "secBloqueador", fora: "secFora", nuvem: "secNuvem",
-      remoto: "secRemoto"
+      remoto: "secRemoto", compras: "secCompras"
     };
 
     // O site é servido pelo próprio servidor, então o endereço é o mesmo da página.
@@ -1805,7 +1928,7 @@
       pegar("secControle").classList.add("escondido");
       pegar("secComputador").classList.add("escondido");
       pegar(SECOES[nome]).classList.remove("escondido");
-      const doMais = ["mais", "assistente", "historico", "usuarios", "atualizacoes", "conta", "servidores", "rede", "backup", "internet", "bloqueador", "fora", "nuvem"].indexOf(nome) >= 0;
+      const doMais = ["mais", "assistente", "historico", "usuarios", "atualizacoes", "conta", "servidores", "rede", "backup", "internet", "bloqueador", "fora", "nuvem", "compras"].indexOf(nome) >= 0;
       document.querySelectorAll(".aba").forEach(function (b) {
         const aba = b.getAttribute("data-aba");
         b.classList.toggle("ativa", aba === nome || (aba === "mais" && doMais));
@@ -1828,6 +1951,7 @@
       if (nome === "fora") carregarFora();
       if (nome === "nuvem") carregarNuvem();
       if (nome === "remoto") carregarRemoto();
+      if (nome === "compras") carregarCompras();
     }
 
     document.querySelectorAll(".aba").forEach(function (b) {
@@ -1844,7 +1968,7 @@
     });
     // "Voltar" no topo das telas que ficam dentro do Mais
     ["assistente", "historico", "usuarios", "atualizacoes", "conta", "servidores", "rede", "backup", "internet",
-     "bloqueador", "fora", "nuvem", "enviar"].forEach(function (nome) {
+     "bloqueador", "fora", "nuvem", "compras", "enviar"].forEach(function (nome) {
       const secao = pegar(SECOES[nome]);
       const b = criar("button", "botao-voltar", "Voltar");
       b.addEventListener("click", function () {
@@ -1862,10 +1986,154 @@
         const v = ultimoStatus[a.id];
         if (v === undefined) return;
         el.ponto.className = "ponto " + (v ? "on" : "off");
+        const cartao = el.banner.closest(".card");
+        if (cartao) { cartao.classList.toggle("ligado", !!v); cartao.classList.toggle("parado", !v); }
         const app = ultimosApps[a.id];
         el.texto.textContent = v ? (app ? (app === "Tela desligada" ? "Em espera" : "Ligado · " + app) : "Ligado") : "Desligado";
       });
     }
+
+    // ---------- A casa viva (topo do Início) ----------
+    function horaDaCasa() {
+      const h = new Date().getHours() + new Date().getMinutes() / 60;
+      return h < 5 || h >= 18.5 ? "noite" : (h < 7 ? "amanhecer" : (h < 16.75 ? "dia" : "entardecer"));
+    }
+    function abrirAparelho(a) {
+      if (a.tipo === "notebook" || a.tipo === "servidor") abrirComputador(a);
+      else if (a.agente) abrirAcessoRemoto(a);
+      else if (a.tipo === "tv") abrirControle(a);
+      else { const el = elementosStatus[a.id]; if (el) el.banner.closest(".card").scrollIntoView({ behavior: "smooth", block: "center" }); }
+    }
+    let casaFeita = "";
+    function desenharCasa() {
+      const caixa = pegar("casaViva"), svg = pegar("casaDesenho");
+      caixa.classList.remove("noite", "amanhecer", "dia", "entardecer");
+      caixa.classList.add(horaDaCasa());
+      const lista = aparelhos.slice(0, 8), n = Math.max(1, lista.length), cols = n <= 2 ? 2 : (n <= 6 ? 3 : 4), linhas = Math.ceil(n / cols);
+      const chave = JSON.stringify(lista.map(function (a) { return [a.id, a.nome, a.tipo]; }));
+      if (chave !== casaFeita) {
+        casaFeita = chave;
+        const L = 46, V = 14, larg = cols * L + (cols + 1) * V, corpo = linhas * (L + V) + V + 34, teto = 50, alt = corpo + teto;
+        svg.setAttribute("viewBox", "0 0 " + (larg + 28) + " " + alt);
+        const NS = "http://www.w3.org/2000/svg";
+        function peca(tag, atributos, dentro) { const e = document.createElementNS(NS, tag); Object.keys(atributos).forEach(function (k) { e.setAttribute(k, atributos[k]); }); if (dentro) dentro.appendChild(e); return e; }
+        svg.innerHTML = "";
+        peca("rect", { x: larg - 8, y: 8, width: 16, height: 40, fill: "var(--telha)" }, svg);
+        peca("rect", { x: 14, y: teto, width: larg, height: corpo, fill: "var(--parede)" }, svg);
+        peca("path", { d: "M2 " + (teto + 4) + " L" + (larg / 2 + 14) + " 4 L" + (larg + 26) + " " + (teto + 4) + " Z", fill: "var(--telha)", "stroke-linejoin": "round", stroke: "var(--telha)", "stroke-width": 6 }, svg);
+        peca("rect", { x: larg / 2 + 3, y: alt - 32, width: 22, height: 32, rx: 3, fill: "var(--telha)" }, svg);
+        peca("circle", { cx: larg / 2 + 20, cy: alt - 15, r: 1.8, fill: "#FFD23F" }, svg);
+        lista.forEach(function (a, i) {
+          const x = 14 + V + (i % cols) * (L + V), y = teto + V + Math.floor(i / cols) * (L + V);
+          const g = peca("g", { "class": "jan", tabindex: "0", role: "button", "data-casa": a.id }, svg);
+          peca("rect", { "class": "halo", x: x - 7, y: y - 7, width: L + 14, height: L + 14, rx: 12 }, g);
+          peca("rect", { "class": "vidro moldura", x: x, y: y, width: L, height: L, rx: 6 }, g);
+          const f = peca("g", {}, g);
+          f.innerHTML = icone(ICONE_TIPO[ICONES[a.tipo] ? a.tipo : "outro"] || "tomada");
+          const ic = f.querySelector("svg");
+          if (ic) { ic.setAttribute("x", x + 11); ic.setAttribute("y", y + 11); ic.setAttribute("width", 24); ic.setAttribute("height", 24); }
+          peca("title", {}, g);
+          g.addEventListener("click", function () { abrirAparelho(a); });
+          g.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrirAparelho(a); } });
+          g.addEventListener("pointerenter", function () { legendaDaCasa(a); });
+          g.addEventListener("focus", function () { legendaDaCasa(a); });
+          g.addEventListener("pointerleave", function () { legendaDaCasa(); });
+        });
+      }
+      lista.forEach(function (a) {
+        const g = svg.querySelector('[data-casa="' + CSS.escape(a.id) + '"]');
+        if (!g) return;
+        g.classList.toggle("on", !!ultimoStatus[a.id]);
+        const t = a.nome + ": " + (ultimoStatus[a.id] ? "ligado" : "desligado");
+        g.querySelector("title").textContent = t; g.setAttribute("aria-label", t);
+      });
+      legendaDaCasa();
+    }
+    function legendaDaCasa(a) {
+      const p = pegar("casaLegenda");
+      p.textContent = "";
+      if (a) {
+        p.appendChild(criar("strong", "", a.nome));
+        const app = ultimosApps[a.id];
+        p.appendChild(document.createTextNode(ultimoStatus[a.id] ? (app && app !== "Tela desligada" ? "Ligado, " + app : "Ligado") : "Desligado"));
+        return;
+      }
+      if (!aparelhos.length) { p.textContent = "Adicione um aparelho e ele ganha uma janela na casa."; return; }
+      if (!Object.keys(ultimoStatus).length) return;
+      const n = aparelhos.filter(function (x) { return ultimoStatus[x.id]; }).length;
+      p.appendChild(criar("strong", "", n ? n + (n === 1 ? " ligado" : " ligados") : "Tudo desligado"));
+      p.appendChild(document.createTextNode("de " + aparelhos.length + (aparelhos.length === 1 ? " aparelho" : " aparelhos")));
+    }
+
+    // ---------- Lista de compras ----------
+    async function carregarCompras(d) {
+      const caixa = pegar("listaCompras");
+      try {
+        const itens = (d || await api("/api/compras")).itens;
+        caixa.innerHTML = "";
+        pegar("btnLimparCompras").classList.toggle("escondido", !itens.some(function (i) { return i.feito; }));
+        if (!itens.length) caixa.appendChild(criar("p", "detalhe", "Nada faltando. Escreva acima o que acabou; dá pra pôr vários de uma vez, separando com vírgula."));
+        itens.forEach(function (i) {
+          const b = criar("button", "compra" + (i.feito ? " feito" : ""));
+          b.type = "button"; b.setAttribute("aria-pressed", i.feito ? "true" : "false");
+          b.appendChild(criar("span", "caixinha", i.feito ? "✓" : ""));
+          b.appendChild(criar("span", "nome-item", i.texto));
+          b.appendChild(criar("small", "", i.autor === "assistente" ? "assistente" : i.autor || ""));
+          b.addEventListener("click", async function () {
+            try { await postar("/api/compras/" + i.id, { feito: !i.feito }); carregarCompras(); } catch (e) { alertaRapido(e.message); }
+          });
+          caixa.appendChild(b);
+        });
+      } catch (e) { caixa.textContent = e.message; }
+    }
+    pegar("formCompra").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      const t = pegar("campoCompra").value.trim();
+      if (!t) return;
+      try { const d = await postar("/api/compras", { texto: t }); pegar("campoCompra").value = ""; carregarCompras(d); } catch (x) { alertaRapido(x.message); }
+    });
+    pegar("btnLimparCompras").addEventListener("click", async function () {
+      try { await api("/api/compras/comprados", { method: "DELETE" }); carregarCompras(); } catch (e) { alertaRapido(e.message); }
+    });
+
+    // ---------- Painel da casa (tela cheia, pra tablet na parede) ----------
+    let relogioPainel = null, travaTela = null;
+    function baterRelogio() {
+      const d = new Date(), t = d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+      pegar("painelHora").textContent = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      pegar("painelData").textContent = t.charAt(0).toUpperCase() + t.slice(1);
+      if (d.getSeconds() === 0) { desenharCasa(); if (d.getMinutes() % 15 === 0) carregarClima(); }
+    }
+    async function segurarTela() { try { travaTela = await navigator.wakeLock.request("screen"); } catch (e) { travaTela = null; } }
+    async function abrirPainel() {
+      mostrarAba("dispositivos");
+      document.body.classList.add("modo-painel");
+      baterRelogio(); clearInterval(relogioPainel); relogioPainel = setInterval(baterRelogio, 1000);
+      try { await document.documentElement.requestFullscreen(); } catch (e) { /* iPhone não tem tela cheia */ }
+      segurarTela();
+      const caixa = pegar("painelCenas");
+      caixa.innerHTML = "";
+      try {
+        (await api("/api/cenas")).cenas.slice(0, 5).forEach(function (c) {
+          const b = criar("button", "", c.nome);
+          b.addEventListener("click", async function () { try { await postar("/api/cenas/" + c.id + "/executar", {}); alertaRapido(c.nome + " rodando"); } catch (e) { alertaRapido(e.message); } });
+          caixa.appendChild(b);
+        });
+      } catch (e) { /* sem cenas */ }
+    }
+    function fecharPainel() {
+      if (!document.body.classList.contains("modo-painel")) return;
+      document.body.classList.remove("modo-painel");
+      clearInterval(relogioPainel);
+      if (travaTela) { travaTela.release().catch(function () {}); travaTela = null; }
+      if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+    }
+    pegar("btnPainel").addEventListener("click", abrirPainel);
+    pegar("btnBusca").addEventListener("click", function (e) { e.stopPropagation(); abrirPaleta(); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") fecharPainel(); });
+    pegar("btnFechaPainel").addEventListener("click", fecharPainel);
+    document.addEventListener("fullscreenchange", function () { if (!document.fullscreenElement) fecharPainel(); });
+    document.addEventListener("visibilitychange", function () { if (!document.hidden && document.body.classList.contains("modo-painel")) segurarTela(); });
 
     let ultimosApps = {};
     async function atualizarStatus() {
@@ -1875,6 +2143,7 @@
         ultimoStatus = dados.status;
         ultimosApps = dados.apps || {};
         aplicarStatus();
+        desenharCasa();
         atualizarMiniaturas(true);
       } catch (erro) { /* tenta de novo no próximo ciclo */ }
     }
@@ -1883,6 +2152,7 @@
     function mostrarLista() {
       const grade = pegar("grade");
       grade.innerHTML = "";
+      desenharCasa();
 
       aparelhos.forEach(function (a) {
         const tipo = ICONES[a.tipo] ? a.tipo : "outro";
@@ -3395,7 +3665,7 @@
     });
     // ---------- Janela da tela em tempo real (tipo AnyDesk: vídeo + toque direto) ----------
     const janelaTV = { aberta: false, aparelho: null, parar: null, muxer: null, modo: "", sessao: "", fila: [], enviando: false,
-                       qualidade: (function () { try { return localStorage.getItem("qualidade_tela2") || "rapida"; } catch (e) { return "rapida"; } })() };
+                       qualidade: (function () { try { return localStorage.getItem("qualidade_tela2") || ((navigator.hardwareConcurrency || 4) <= 2 ? "fluida" : "rapida"); } catch (e) { return "rapida"; } })() };
     function estadoJanelaTV(t) { pegar("estadoJanelaTV").textContent = t; }
     function fecharJanelaTV() {
       if (janelaTV.aberta) { diag("fechou"); enviarDiag(); }
@@ -4716,7 +4986,11 @@
       caixa.appendChild(ok);
       campo.focus();
     });
-    function alertaRapido(texto) { pegar("avisoDisp").textContent = texto; }
+    function alertaRapido(texto) {
+      const a = pegar("avisoFlutua");
+      a.textContent = texto; a.classList.add("ver");
+      clearTimeout(a._t); a._t = setTimeout(function () { a.classList.remove("ver"); }, 3500);
+    }
 
     async function carregarResumo() {
       const caixa = pegar("resumoCasa");
@@ -4855,7 +5129,7 @@
     const NOMES_TELAS = { dispositivos: "Início", cenas: "Cenas", arquivos: "Arquivos", assistente: "Assistente",
       historico: "Histórico", usuarios: "Usuários", atualizacoes: "Atualizações", conta: "Minha conta", mais: "Mais",
       enviar: "Enviar arquivos", servidores: "Servidores", rede: "Rede de casa", backup: "Backup", internet: "Internet",
-      bloqueador: "Bloqueador", fora: "App e acesso de fora", nuvem: "Nuvem da casa" };
+      bloqueador: "Bloqueador", fora: "App e acesso de fora", nuvem: "Nuvem da casa", remoto: "Acesso remoto", compras: "Lista de compras" };
     let opcoesPaleta = [], posPaleta = 0, cenasPaleta = [];
     function abrirPaleta() {
       pegar("paleta").classList.remove("escondido");
@@ -4875,6 +5149,7 @@
         todas.push({ texto: (ICONES[a.tipo] || "🔌") + " " + a.nome, dica: "controlar", fazer: function () {
           if (a.tipo === "notebook" || a.tipo === "servidor") abrirComputador(a); else abrirControle(a); } });
       });
+      todas.push({ texto: "Painel da casa", dica: "tela cheia", fazer: abrirPainel });
       cenasPaleta.forEach(function (c) {
         todas.push({ texto: "" + c.nome, dica: "rodar cena", fazer: async function () {
           contarUso("c:" + c.id);
@@ -4884,7 +5159,7 @@
       });
       Object.keys(NOMES_TELAS).forEach(function (k) {
         if (!SECOES[k]) return;
-        if (["usuarios", "servidores", "rede", "backup", "bloqueador", "atualizacoes"].indexOf(k) >= 0 && meuPapel !== "admin") return;
+        if (["usuarios", "servidores", "rede", "backup", "bloqueador", "atualizacoes", "remoto"].indexOf(k) >= 0 && meuPapel !== "admin") return;
         todas.push({ texto: NOMES_TELAS[k], dica: "abrir", fazer: function () { mostrarAba(k); } });
       });
       opcoesPaleta = todas.filter(function (o) { return !busca || sem_acentoJs(o.texto).indexOf(busca) >= 0; }).slice(0, 12);

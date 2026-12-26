@@ -101,7 +101,7 @@ _h264.MAX_BITRATE = 12_000_000
 _h264.DEFAULT_BITRATE = 3_000_000
 _vpx.MAX_BITRATE = 6_000_000  # VP8: só pra quem não aceita H.264
 _vpx.DEFAULT_BITRATE = 2_500_000
-PC_FRACO = (os.cpu_count() or 1) <= 2 or bool(os.environ.get("CASA_PC_FRACO"))  # notebook antigo: menos dados e imagem um pouco menor, pra responder rápido
+PC_FRACO = ag.PC_FRACO  # notebook antigo: menos dados e imagem um pouco menor, pra responder rápido
 if PC_FRACO:
     _h264.MAX_BITRATE, _h264.DEFAULT_BITRATE = 2_500_000, 1_500_000
     _vpx.MAX_BITRATE, _vpx.DEFAULT_BITRATE = 2_000_000, 1_200_000
@@ -352,28 +352,6 @@ class PontoDeEncontro:
 
 
 # ---------------------------------------------------------------- o vídeo da tela ----------
-_aliviando = set()
-
-
-def aliviar_windows(sessao, ligar):
-    """Durante o acesso: relógio do Windows mais fino (imagem no ritmo certo) e, no Windows 7, o vidro do Aero desligado,
-    que faz ler a tela ficar várias vezes mais lento. Volta tudo quando o último acesso termina (ou se o programa fechar)."""
-    if sys.platform != "win32":
-        return
-    antes = bool(_aliviando)
-    (_aliviando.add if ligar else _aliviando.discard)(id(sessao))
-    if antes == bool(_aliviando):
-        return
-    import ctypes
-    try:
-        winmm = ctypes.WinDLL("winmm")
-        (winmm.timeBeginPeriod if ligar else winmm.timeEndPeriod)(1)
-        if sys.getwindowsversion()[:2] < (6, 2):
-            ctypes.WinDLL("dwmapi").DwmEnableComposition(0 if ligar else 1)
-    except (OSError, AttributeError):
-        pass
-
-
 class TelaTrack(VideoStreamTrack):
     """Antes de liberar o acesso, manda só uma imagem preta pequena; depois, a tela de verdade."""
 
@@ -1035,7 +1013,7 @@ class SessaoRemota:
 
     def liberar(self, como):
         self.liberado = True
-        aliviar_windows(self, True)
+        ag.aliviar_windows(self, True)
         self.como = como
         self.inicio = time.time()
         self.ficha = self.app.nova_ficha(self)
@@ -1090,7 +1068,7 @@ class SessaoRemota:
                 self.tela = None
         self.captura.shutdown(wait=False)
         self.mouse.shutdown(wait=False)
-        aliviar_windows(self, False)
+        ag.aliviar_windows(self, False)
         for f, _c in self.arquivos.values():
             try:
                 f.close()

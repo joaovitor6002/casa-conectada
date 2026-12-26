@@ -686,6 +686,29 @@ class Aviso:
         self.fim.set()
 
 
+PC_FRACO = (os.cpu_count() or 1) <= 2 or bool(os.environ.get("CASA_PC_FRACO"))
+_aliviando = set()
+
+
+def aliviar_windows(sessao, ligar):
+    """Durante o acesso: relógio do Windows mais fino (imagem no ritmo certo) e, no Windows 7, o vidro do Aero desligado,
+    que faz ler a tela ficar várias vezes mais lento. Volta tudo quando o último acesso termina (ou se o programa fechar)."""
+    if sys.platform != "win32":
+        return
+    antes = bool(_aliviando)
+    (_aliviando.add if ligar else _aliviando.discard)(id(sessao))
+    if antes == bool(_aliviando):
+        return
+    import ctypes
+    try:
+        winmm = ctypes.WinDLL("winmm")
+        (winmm.timeBeginPeriod if ligar else winmm.timeEndPeriod)(1)
+        if sys.getwindowsversion()[:2] < (6, 2):
+            ctypes.WinDLL("dwmapi").DwmEnableComposition(0 if ligar else 1)
+    except (OSError, AttributeError):
+        pass
+
+
 class SessaoTela:
     def __init__(self, conexao, pedido):
         self.conexao = conexao
@@ -710,8 +733,18 @@ class SessaoTela:
         self.conexao.ws.enviar_bin(bytes([CANAL_VIDEO]) + self.sid_bytes + pacote)
 
     def _rodar(self):
-        import av
         try:
+            try:
+                import av
+            except ImportError:  # o Python do pacote do Windows 7 vem sem ele: o servidor baixa
+                preparar = self.conexao.config.get("preparar_video")
+                if not preparar:
+                    raise RuntimeError("Falta o componente de vídeo neste computador (pip install av).")
+                preparar()
+                import av
+            if PC_FRACO:  # melhor uma imagem menor e solta do que grande e travando
+                self.maximo, self.fps, self.taxa = min(self.maximo, 1024), min(self.fps, 20), min(self.taxa, 2_000_000)
+            aliviar_windows(self, True)
             self.tela = (TelaTeste if modo_teste() or TelaReal is None else TelaReal)(self.monitor)
             self.entrada = (EntradaTeste if modo_teste() or EntradaReal is None else EntradaReal)(self.tela)
             ow, oh = tamanho_saida(self.tela.w, self.tela.h, self.maximo)
@@ -721,10 +754,16 @@ class SessaoTela:
             self._mandar(b"\x80\x00\x00\x00" + struct.pack(">II", ow, oh))
             self.aviso = Aviso(self.quem, self.encerrar_pelo_dono)
             inicio, intervalo, primeiro = time.time(), 1.0 / self.fps, True
+            antes, iguais, mandou = None, 0, 0.0
             while not self.parar.is_set():
                 t = time.time()
                 bruto = self.tela.capturar()
-                quadro = quadro_de_bgra(av, bruto, self.tela.w, self.tela.h, ow, oh)
+                iguais = iguais + 1 if bruto == antes else 0
+                if iguais > 6 and t - mandou < 1 and not self.pedir_chave.is_set():  # tela parada: não gasta nada
+                    self.parar.wait(min(0.05, intervalo))
+                    continue
+                antes, mandou = bruto, t
+                quadro = quadro_de_bgra(av, bruto, self.tela.w, self.tela.h, ow, oh, rapido=PC_FRACO)
                 chave = primeiro or self.pedir_chave.is_set()
                 self.pedir_chave.clear()
                 primeiro = False
@@ -740,6 +779,7 @@ class SessaoTela:
         except Exception as e:  # nunca derruba o programa
             self.erro = f"{type(e).__name__}: {e}"
         finally:
+            aliviar_windows(self, False)
             if self.entrada:
                 try:
                     self.entrada.soltar_tudo()

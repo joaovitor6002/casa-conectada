@@ -94,7 +94,7 @@ def _cartao(p):
     u.ReleaseDC(None, dc)
     alt_msg = min(r.bottom, int(th * 0.6))
     alt = folga * 2 + int(34 * un) + alt_msg + int(40 * un)
-    cores = {"fundo": g.CreateSolidBrush(0x4A2316), "barra": g.CreateSolidBrush(0x97DC3D)}
+    cores = {"fundo": g.CreateSolidBrush(0x6B361F), "barra": g.CreateSolidBrush(0x97DC3D)}
     titulo = f"Mensagem de {p['de']}" if p["de"] else "Casa Conectada"
     fechar = [False]
 

@@ -2,7 +2,7 @@ name: Testes do site e dos aplicativos
 
 on:
   push:
-    paths: ["servidor/**", "site-online/**", "acesso-android/**", "docs/acesso/**", ".github/teste-site.py", ".github/workflows/testes-site.yml"]
+    paths: ["servidor/**", "site-online/**", "acesso-android/**", "docs/acesso/**", ".github/teste-site.py", ".github/teste-android.sh", ".github/workflows/testes-site.yml"]
   workflow_dispatch:
 
 permissions:
@@ -74,7 +74,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { api: [30, 34] }
+      matrix: { api: [31, 33, 34, 35] }  # a 30 não entra: o tradutor ARM desse simulador derruba o WebRTC
     steps:
       - uses: actions/checkout@v4
       - name: Ligar a virtualização

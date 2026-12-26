@@ -12,6 +12,10 @@
 
 ![Tela inicial do Casa Conectada no PC](docs/img/inicio-pc.png)
 
+No topo fica a casa: cada janela é um aparelho e acende quando ele está ligado. O céu acompanha a hora do dia.
+
+![Painel da casa em tela cheia, com relógio e a casa](docs/img/painel.png)
+
 ## Por dentro, em resumo
 
 | Parte | O que é | Feito com |
@@ -24,6 +28,8 @@
 
 ## O que ele faz
 
+- **Painel da casa:** relógio, tempo e a casa em tela cheia, pra deixar num tablet na parede.
+- **Lista de compras:** a mesma pra casa toda, e o assistente também põe itens nela.
 **Controle dos aparelhos**
 - Controle remoto completo das TVs Android pela rede (ADB, porta 5555): setas, volume, mídia, canais, teclado numérico, abrir apps, digitar e mostrar mensagens na tela.
 - Volume, mudo e desligar direto no card de cada aparelho, na tela inicial.
@@ -86,6 +92,7 @@
 - Ver e controlar o computador ou o celular de **qualquer lugar**, só com o ID de 9 números. A imagem vai direto entre os aparelhos (WebRTC), criptografada.
 - No PC: imagem comprimida pela **placa de vídeo** (NVIDIA, Intel ou AMD), som, área de transferência, mandar e pegar arquivos, chat, várias telas (ou todas juntas), suspender/reiniciar/desligar.
 - **Segurança:** o dono sempre aceita na tela ou define uma senha; **código de 6 dígitos** (app autenticador) opcional; aviso no **Telegram** quando alguém entra, com botão pra encerrar na hora; aviso sempre visível com "Encerrar".
+- **Janela própria:** o programa abre numa janela dele, com o ícone da casa, no Windows 7, 8, 10 e 11 (sem abrir o navegador).
 - **Modo serviço:** funciona na tela de bloqueio, no Ctrl+Alt+Del e nas janelas de administrador.
 - **Controle de videogame:** o controle ligado no celular/iPhone vira um controle de Xbox no computador.
 - Ligar o computador desligado de longe (Wake-on-LAN) com um "acordador" em casa: outro PC, uma Orange Pi ou um **ESP32** ([página de instalação](https://joaovitor6002.github.io/casa-conectada/acordador/)).
@@ -114,6 +121,15 @@ O projeto começou em **14/11/2026** como uma página simples com a lista de apa
 | ![Primeira versão](docs/img/antes.png) | ![Versão atual](docs/img/inicio-pc.png) |
 
 A primeira versão está guardada na pasta [`historia/`](historia/).
+
+## Testado de verdade
+
+Cada mudança passa sozinha por computadores na nuvem (GitHub Actions) antes de valer:
+
+- **Site:** Chrome, Edge, Firefox e Safari (WebKit), em Windows Server 2022 e 2025, Ubuntu 22.04 e 24.04 e macOS, com telas de computador, tablet, iPhone e Android.
+- **Programa do Windows:** abre a janela, manda imagem em H.264 e VP8 até o outro lado e confere o atalho.
+- **Pacote do Windows 7:** roda com o mesmo Python portátil dele. O GitHub não tem um Windows 7, então o teste final é no aparelho.
+- **App Android:** instala e abre em Android simulado.
 
 ## Como funciona
 

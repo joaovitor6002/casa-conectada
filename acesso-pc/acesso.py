@@ -42,6 +42,10 @@ try:
     import controle as controle_virtual  # noqa: E402  (controle de videogame virtual, Windows)
 except Exception:
     controle_virtual = None
+try:
+    import janela  # noqa: E402  (a janela própria do programa, Windows)
+except ImportError:
+    janela = None
 import rede  # noqa: E402  (ligar pela rede, endereços das placas)
 
 import av  # noqa: E402
@@ -97,6 +101,10 @@ _h264.MAX_BITRATE = 12_000_000
 _h264.DEFAULT_BITRATE = 3_000_000
 _vpx.MAX_BITRATE = 6_000_000  # VP8: só pra quem não aceita H.264
 _vpx.DEFAULT_BITRATE = 2_500_000
+PC_FRACO = (os.cpu_count() or 1) <= 2 or bool(os.environ.get("CASA_PC_FRACO"))  # notebook antigo: menos dados e imagem um pouco menor, pra responder rápido
+if PC_FRACO:
+    _h264.MAX_BITRATE, _h264.DEFAULT_BITRATE = 2_500_000, 1_500_000
+    _vpx.MAX_BITRATE, _vpx.DEFAULT_BITRATE = 2_000_000, 1_200_000
 
 
 # Placa de vídeo primeiro (NVIDIA, Intel, AMD): comprime a tela sem pesar no processador e com menos atraso.
@@ -344,6 +352,28 @@ class PontoDeEncontro:
 
 
 # ---------------------------------------------------------------- o vídeo da tela ----------
+_aliviando = set()
+
+
+def aliviar_windows(sessao, ligar):
+    """Durante o acesso: relógio do Windows mais fino (imagem no ritmo certo) e, no Windows 7, o vidro do Aero desligado,
+    que faz ler a tela ficar várias vezes mais lento. Volta tudo quando o último acesso termina (ou se o programa fechar)."""
+    if sys.platform != "win32":
+        return
+    antes = bool(_aliviando)
+    (_aliviando.add if ligar else _aliviando.discard)(id(sessao))
+    if antes == bool(_aliviando):
+        return
+    import ctypes
+    try:
+        winmm = ctypes.WinDLL("winmm")
+        (winmm.timeBeginPeriod if ligar else winmm.timeEndPeriod)(1)
+        if sys.getwindowsversion()[:2] < (6, 2):
+            ctypes.WinDLL("dwmapi").DwmEnableComposition(0 if ligar else 1)
+    except (OSError, AttributeError):
+        pass
+
+
 class TelaTrack(VideoStreamTrack):
     """Antes de liberar o acesso, manda só uma imagem preta pequena; depois, a tela de verdade."""
 
@@ -353,6 +383,7 @@ class TelaTrack(VideoStreamTrack):
         self.inicio = None
         self.ultimo = 0.0
         self.preto = None
+        self.saiu = self.dormiu = 0.0
 
     async def recv(self):
         s = self.s
@@ -361,10 +392,10 @@ class TelaTrack(VideoStreamTrack):
         if self.inicio is None:
             self.inicio = agora
         falta = self.ultimo + espera - agora
+        self.dormiu = max(0.0, falta)
         if falta > 0:
             await asyncio.sleep(falta)
         self.ultimo = time.monotonic()
-        pts = int((self.ultimo - self.inicio) * 90000)
         quadro = None
         if s.liberado and not MODO_SISTEMA and time.monotonic() - s.conferiu_bloqueio > 2:
             s.conferiu_bloqueio = time.monotonic()
@@ -374,7 +405,7 @@ class TelaTrack(VideoStreamTrack):
                 s.mandar({"t": "bloqueada", "sim": bloq})
         if s.liberado:
             try:
-                quadro = await asyncio.get_running_loop().run_in_executor(s.captura, s.capturar)
+                quadro = await self.proximo_quadro(espera)
             except Exception as e:  # tela de bloqueio, etc.: manda preto e avisa uma vez
                 s.avisar_erro(str(e))
         if quadro is None:
@@ -383,9 +414,24 @@ class TelaTrack(VideoStreamTrack):
                 for p in self.preto.planes:
                     p.update(bytes([0 if p is self.preto.planes[0] else 128]) * p.buffer_size)
             quadro = self.preto
+        pts = int((time.monotonic() - self.inicio) * 90000)
         quadro.pts = pts
         quadro.time_base = fractions.Fraction(1, 90000)
         return quadro
+
+
+    async def proximo_quadro(self, espera):
+        """Tela parada não gasta processador: só manda quando algo mudou (ou a cada meio segundo, pra quem acabou de chegar)."""
+        s, laco, inicio = self.s, asyncio.get_running_loop(), time.monotonic()
+        if self.saiu:  # quanto levou do quadro anterior até agora: captura + compressão + envio
+            s.medir(inicio - self.saiu - max(0.0, self.dormiu))
+        while True:
+            t = time.monotonic()
+            quadro = await laco.run_in_executor(s.captura, s.capturar)
+            if s.iguais <= 6 or time.monotonic() - inicio > 0.5 or not s.liberado:
+                self.saiu = t
+                return quadro
+            await asyncio.sleep(max(0.005, min(espera, 0.05) - (time.monotonic() - t)))
 
 
 # ---------------------------------------------------------------- o som do computador ----------
@@ -493,6 +539,7 @@ class SomTrack(MediaStreamTrack):
         self.s = sessao
         self.inicio = None
         self.amostras = 0
+        self.mudo = 0
         self.captura = None
 
     async def recv(self):
@@ -513,6 +560,16 @@ class SomTrack(MediaStreamTrack):
         elif falta < -0.5:  # ficou muito pra trás (computador ocupado): recomeça a contagem
             self.inicio, self.amostras = time.monotonic(), 0
         dados = self.captura.pegar(n * 4) if self.captura else None
+        self.mudo = 0 if dados else self.mudo + 1
+        while self.mudo > 100 and not dados and not s.encerrada:  # 2 s de silêncio: para de mandar até ter som de novo
+            await asyncio.sleep(0.05)
+            quer = s.liberado and s.perm.get("som")
+            if (self.captura is None) == bool(quer):
+                break  # ligou ou desligou o som: o próximo pedido resolve
+            dados = self.captura.pegar(n * 4) if self.captura else None
+            self.amostras = max(self.amostras, int((time.monotonic() - self.inicio) * taxa) // n * n)
+        if dados:
+            self.mudo = 0
         quadro = av.AudioFrame(format="s16", layout="stereo", samples=n)
         quadro.planes[0].update(dados or bytes(n * 4))
         quadro.sample_rate = taxa
@@ -558,8 +615,11 @@ class SessaoRemota:
         self.nonce = secrets.token_hex(16)
         self.erros_senha = 0
         self.qps = int(app.cfg.get("qps", 30))
-        self.teto = max(QUALIDADES.values())
-        self.maximo = QUALIDADES.get(app.cfg.get("qualidade"), QUALIDADES["normal"])
+        self.teto = QUALIDADES["rapida"] if PC_FRACO else max(QUALIDADES.values())
+        self.maximo = min(QUALIDADES.get(app.cfg.get("qualidade"), QUALIDADES["normal"]), self.teto)
+        self.bruto_antes, self.iguais, self.gasto = None, 0, collections.deque(maxlen=20)
+        self.fila_eventos, self.entregando = [], False
+        self.mouse = concurrent.futures.ThreadPoolExecutor(max_workers=1)  # o mouse não espera a foto da tela terminar
         self.perm = dict(app.cfg["permissoes"])
         self.monitor = 0
         self.controles = {}  # número do controle -> ControleVirtual
@@ -630,11 +690,56 @@ class SessaoRemota:
             tela = self.tela
             bruto = tela.capturar()
             ow, oh = ag.tamanho_saida(tela.w, tela.h, self.maximo)
-            return ag.quadro_de_bgra(av, bruto, tela.w, tela.h, ow, oh)
+            chave = (ow, oh, self.monitor)
+            if self.bruto_antes is not None and self.bruto_antes[0] == chave and self.bruto_antes[1] == bruto:
+                self.iguais += 1
+            else:
+                self.iguais = 0
+            if self.iguais > 1 and self.bruto_antes[2] is not None:  # igualzinha: nem converte de novo
+                return self.bruto_antes[2]
+            quadro = ag.quadro_de_bgra(av, bruto, tela.w, tela.h, ow, oh, rapido=PC_FRACO)
+            self.bruto_antes = (chave, bruto, quadro)
+            return quadro
+
+    def medir(self, segundos):
+        """Se este computador não está dando conta, diminui a imagem: melhor menor do que travando."""
+        if self.iguais or segundos <= 0:
+            return
+        self.gasto.append(segundos)
+        if len(self.gasto) == self.gasto.maxlen and sorted(self.gasto)[10] > 0.075:
+            menor = [q for q in sorted(QUALIDADES.values()) if q < self.maximo]
+            if menor:
+                self.teto = self.maximo = menor[-1]
+                self.app.registrar(f"Imagem diminuída pra {self.maximo} pra não travar.", so_arquivo=True)
+            self.gasto.clear()
+
+    async def entregar_eventos(self, lista):
+        """Junta os movimentos do mouse que chegaram enquanto o anterior era feito: vai direto pro lugar mais novo."""
+        self.fila_eventos.extend(lista)
+        if self.entregando:
+            return
+        self.entregando = True
+        try:
+            while self.fila_eventos:
+                lote, self.fila_eventos = self.fila_eventos, []
+                limpo = []
+                for e in lote:
+                    if limpo and e.get("t") == "mouse" and e.get("a") == "move" and limpo[-1].get("t") == "mouse" and limpo[-1].get("a") == "move":
+                        limpo[-1] = e
+                    else:
+                        limpo.append(e)
+                fio = self.captura if MODO_SISTEMA or self.entrada is None else self.mouse
+                for i in range(0, len(limpo), 80):
+                    await asyncio.get_running_loop().run_in_executor(fio, self.executar_eventos, limpo[i:i + 80])
+        except RuntimeError:
+            pass  # a sessão acabou no meio
+        finally:
+            self.entregando = False
 
     def executar_eventos(self, lista):
         """No fio da captura (o mesmo da tela): como sistema, o mouse e o teclado vão pra área de trabalho certa."""
-        self.preparar_tela()
+        if MODO_SISTEMA or self.entrada is None:
+            self.preparar_tela()
         if self.entrada is not None:
             sessao_fake = ag.SessaoTela.__new__(ag.SessaoTela)
             sessao_fake.entrada = self.entrada
@@ -666,7 +771,7 @@ class SessaoRemota:
                          "so": "windows" if sys.platform == "win32" else sys.platform,
                          "pede_senha": bool(self.app.cfg.get("chave")),
                          "pede_codigo": bool(self.app.cfg.get("chave") and self.app.cfg.get("totp")), "monitores": ag.listar_monitores(), "versao": VERSAO,
-                         "macs": self.app.macs(), "recursos": ["som", "pegar_arquivos", "energia", "ficha", "chat", "bloqueio"] + (["ctrl_alt_del"] if MODO_SISTEMA else [])
+                         "macs": self.app.macs(), "fraco": PC_FRACO, "recursos": ["som", "pegar_arquivos", "energia", "ficha", "chat", "bloqueio"] + (["ctrl_alt_del"] if MODO_SISTEMA else [])
                          + (["gamepad"] if controle_virtual is not None and sys.platform == "win32" else [])})
 
         @pc.on("connectionstatechange")
@@ -679,8 +784,8 @@ class SessaoRemota:
         aceita_h264 = " H264/" in self.oferta["sdp"].upper()
         h264 = [c for c in RTCRtpSender.getCapabilities("video").codecs if c.mimeType == "video/H264"] if aceita_h264 else []
         if not aceita_h264:
-            if (os.cpu_count() or 1) <= 2:  # VP8 é todo no processador: em PC fraco, tela um pouco menor pra não engasgar
-                self.teto = QUALIDADES["rapida"]
+            if PC_FRACO:  # VP8 é todo no processador: em PC fraco, tela um pouco menor pra não engasgar
+                self.teto = QUALIDADES["fluida"]
                 self.maximo = min(self.maximo, self.teto)
             self.app.registrar(f"{self.quem} não aceita H.264: imagem em VP8.", so_arquivo=True)
         for t in pc.getTransceivers():
@@ -758,7 +863,7 @@ class SessaoRemota:
                 self.mandar({"t": "aviso", "texto": "Ctrl+Alt+Del mandado." if ok else
                              "Ctrl+Alt+Del só dá com o modo serviço ligado no computador (Configurações > Segurança)."})
             if lista:
-                await asyncio.get_running_loop().run_in_executor(self.captura, self.executar_eventos, lista)
+                await self.entregar_eventos(lista)
         elif t == "gamepad":
             self.usar_controle(m)
         elif t == "gamepad_fim":
@@ -778,7 +883,7 @@ class SessaoRemota:
         elif t == "colar":
             ok = bool(self.perm.get("area")) and ag.escrever_area(str(m.get("texto", ""))[:100000])
             if ok and m.get("e_colar") and self.perm.get("controle"):
-                await asyncio.get_running_loop().run_in_executor(self.captura, self.executar_eventos, [{"t": "atalho", "nome": "ctrl_v"}])
+                await self.entregar_eventos([{"t": "atalho", "nome": "ctrl_v"}])
             self.mandar({"t": "colado", "ok": ok, "e_colar": bool(m.get("e_colar"))})
         elif t == "arquivo":
             if not self.perm.get("arquivos"):
@@ -930,6 +1035,7 @@ class SessaoRemota:
 
     def liberar(self, como):
         self.liberado = True
+        aliviar_windows(self, True)
         self.como = como
         self.inicio = time.time()
         self.ficha = self.app.nova_ficha(self)
@@ -983,6 +1089,8 @@ class SessaoRemota:
                 self.tela.fechar()
                 self.tela = None
         self.captura.shutdown(wait=False)
+        self.mouse.shutdown(wait=False)
+        aliviar_windows(self, False)
         for f, _c in self.arquivos.values():
             try:
                 f.close()
@@ -1040,8 +1148,40 @@ def calar_aviso_do_edge(perfil):
         pass  # é só a tarja
 
 
-def abrir_janela_app(url, largura=1120, altura=740):
-    """Abre a página como um aplicativo (janela do Edge sem barra de endereço). Sem Edge, no navegador padrão."""
+def abrir_janela_app(url, largura=1120, altura=740, nome="principal", titulo="Casa Conectada Acesso"):
+    """Abre a página na janela própria do programa. Sem o componente da Microsoft (Windows 7 novo), usa o Edge até ele instalar."""
+    if sys.platform == "win32" and janela is not None and not MODO_SISTEMA:
+        try:
+            if janela.abrir(nome, url, titulo, largura, altura, os.path.join(pasta_config(), "janela-propria"),
+                            lambda: abrir_janela_edge(url, largura, altura)):
+                return
+            preparar_janela_propria()
+        except Exception as e:
+            janela.registrar(f"Janela própria: {e!r}")
+    elif MODO_SISTEMA and servico and janela is not None and getattr(sys, "frozen", False) and janela.versao_do_motor():
+        if servico.abrir_como_usuario(f'"{sys.executable}" --janela "{url}" {largura} {altura}') is not False:
+            return
+    abrir_janela_edge(url, largura, altura)
+    if sys.platform == "win32" and janela is not None and not MODO_SISTEMA:
+        threading.Thread(target=janela.vestir_janela_do_edge, args=("Casa Conectada",), daemon=True).start()
+
+
+_preparando_janela = threading.Lock()
+
+
+def preparar_janela_propria():
+    """Uma vez por vez que o programa abre: instala em segundo plano o componente que desenha a nossa janela."""
+    if not _preparando_janela.acquire(blocking=False):
+        return
+
+    def instalar():
+        janela.registrar("Janela própria: instalando o componente da Microsoft (uma vez só, leva uns minutos)...")
+        if janela.instalar_motor(pasta_config()):
+            janela.registrar("Janela própria pronta: feche esta janela e abra o programa de novo.")
+    threading.Thread(target=instalar, daemon=True).start()
+
+
+def abrir_janela_edge(url, largura=1120, altura=740):
     if MODO_SISTEMA and servico:  # nunca abre navegador como sistema: abre como quem está logado
         edge = achar_edge()
         if edge:
@@ -1630,6 +1770,8 @@ class Programa:
         """Antes de abrir a versão nova: solta a porta da janela e o ID no ponto de encontro."""
         self.parar.set()
         self.sinal.parar.set()
+        if sys.platform == "win32" and janela is not None:
+            janela.fechar_todas()
         try:
             if self.sinal.ws:
                 self.sinal.ws.fechar()
@@ -1782,7 +1924,7 @@ class Programa:
         self.cfg["recentes"] = ([{"id": id_, "nome": str(nome_dele)[:40], "quando": int(time.time())}]
                                 + [r for r in self.cfg["recentes"] if r.get("id") != id_])[:12]
         salvar_config(self.cfg)
-        abrir_janela_app(f"{APP_CONTROLAR}?nome={nome}&auto=1#id={id_}", 1280, 800)
+        abrir_janela_app(f"{APP_CONTROLAR}?nome={nome}&auto=1#id={id_}", 1280, 800, "acesso-" + id_, nome_dele or id_bonito(id_))
 
     def estado_ui(self):
         self.ultima_visita_ui = time.time()
@@ -2452,6 +2594,16 @@ def vigiar_fechar(prog):
 
 
 def principal():
+    if "--janela" in sys.argv:  # só a janela, como a pessoa logada (o programa principal está rodando como sistema)
+        i = sys.argv.index("--janela")
+        url, larg, alt = (sys.argv[i + 1:i + 4] + ["", "1120", "740"])[:3]
+        if url.startswith((f"http://127.0.0.1:{PORTA_UI}/", APP_CONTROLAR)):
+            if hasattr(ag, "acertar_dpi"):
+                ag.acertar_dpi()
+            if janela is None or not janela.abrir_e_esperar(url, "Casa Conectada Acesso", int(larg), int(alt),
+                                                            os.path.join(pasta_config(), "janela-propria")):
+                abrir_janela_edge(url, int(larg), int(alt))
+        return
     if MODO_SERVICO:  # quem chamou foi o gerenciador de serviços do Windows
         sys.exit(servico.rodar_servico() if servico else 1)
     teste = "--teste" in sys.argv
@@ -2520,6 +2672,9 @@ def principal():
             return
     if hasattr(ag, "acertar_dpi"):
         ag.acertar_dpi()
+    if janela is not None:
+        janela.registrar = prog.registrar
+        janela.identificar_programa()
     ligar_bandeja(prog)
     threading.Thread(target=vigiar_fechar, args=(prog,), daemon=True).start()
     nativo = Nativo(prog)

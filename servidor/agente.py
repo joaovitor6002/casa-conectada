@@ -617,7 +617,7 @@ class Codificador:
         return [(bytes(p), bool(p.is_keyframe)) for p in self.c.encode(quadro)]
 
 
-def quadro_de_bgra(av, dados, w, h, ow, oh):
+def quadro_de_bgra(av, dados, w, h, ow, oh, rapido=False):
     """Imagem crua da tela (BGRA) -> quadro YUV já no tamanho do vídeo."""
     try:
         q = av.VideoFrame.from_bytes(dados, w, h, "bgra")
@@ -631,6 +631,8 @@ def quadro_de_bgra(av, dados, w, h, ow, oh):
             for i in range(h):
                 destino[i * linha:i * linha + passo] = mv[i * passo:(i + 1) * passo]
             q.planes[0].update(destino)
+    if rapido:
+        return q.reformat(width=ow, height=oh, format="yuv420p", interpolation="FAST_BILINEAR")
     return q.reformat(width=ow, height=oh, format="yuv420p")
 
 

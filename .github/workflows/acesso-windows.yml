@@ -41,6 +41,24 @@ jobs:
         run: |
           Start-Process msiexec -ArgumentList "/i vgamepad-0.2.0\vgamepad\win\vigem\install\x64\ViGEmBusSetup_x64.msi /qn /norestart" -Wait
           python .github/teste-controle.py
+      - name: Motor da janela própria (WebView2Loader.dll da Microsoft, SDK 1.0.1518.46, o último que serve no Windows 7)
+        shell: powershell
+        run: |
+          Invoke-WebRequest "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.1518.46" -OutFile wv.zip
+          $h = (Get-FileHash wv.zip -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne "63020b2d569d09a2098ae1ca20dd4cc281885f794aa00fc8812c6ab52dd49618") { throw "sha256 diferente: $h" }
+          Expand-Archive wv.zip wv
+          New-Item -ItemType Directory -Force acesso-pc\webview2 | Out-Null
+          Copy-Item wv\runtimes\win-x64\native\WebView2Loader.dll acesso-pc\webview2\
+          Copy-Item wv\LICENSE.txt acesso-pc\webview2\LICENSE-webview2.txt
+      - name: Testar a janela própria e a mensagem na tela
+        run: python -X utf8 .github/teste-janela.py
+      - name: Guardar as fotos do teste da janela
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fotos-janela-${{ github.job }}
+          path: foto-*.png
       - name: Versão
         shell: bash
         run: echo "2.2.${{ github.run_number }}" > acesso-pc/ui/versao.txt
@@ -55,7 +73,7 @@ jobs:
           pyinstaller --onefile --noconsole --name CasaConectadaAcesso --icon acesso-pc/icone.ico
           --paths servidor --paths acesso-pc --hidden-import agente --hidden-import rede --hidden-import pystray._win32
           --hidden-import pyaudiowpatch --hidden-import servico --hidden-import segno --hidden-import controle
-          --add-data "acesso-pc/ui;ui" --add-data "acesso-pc/vigem;vigem"
+          --hidden-import janela --add-data "acesso-pc/webview2;webview2" --add-data "acesso-pc/icone.ico;ui" --add-data "acesso-pc/ui;ui" --add-data "acesso-pc/vigem;vigem"
           --collect-all aiortc --collect-all av --collect-all aioice --collect-all pylibsrtp
           acesso-pc/acesso.py
       - name: Acordador (pra Orange Pi, Raspberry ou PC velho com Python)
@@ -118,6 +136,24 @@ jobs:
           New-Item -ItemType Directory -Force acesso-pc\vigem | Out-Null
           $pasta = if ("${{ matrix.arch }}" -eq "x86") { "x86" } else { "x64" }
           Copy-Item "vgamepad-0.2.0\vgamepad\win\vigem\client\$pasta\ViGEmClient.dll" acesso-pc\vigem\
+      - name: Motor da janela própria (WebView2Loader.dll da Microsoft, SDK 1.0.1518.46, o último que serve no Windows 7)
+        shell: powershell
+        run: |
+          Invoke-WebRequest "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.1518.46" -OutFile wv.zip
+          $h = (Get-FileHash wv.zip -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne "63020b2d569d09a2098ae1ca20dd4cc281885f794aa00fc8812c6ab52dd49618") { throw "sha256 diferente: $h" }
+          Expand-Archive wv.zip wv
+          New-Item -ItemType Directory -Force acesso-pc\webview2 | Out-Null
+          Copy-Item wv\runtimes\win-x64\native\WebView2Loader.dll acesso-pc\webview2\
+          Copy-Item wv\LICENSE.txt acesso-pc\webview2\LICENSE-webview2.txt
+      - name: Testar a janela própria e a mensagem na tela
+        run: python -X utf8 .github/teste-janela.py
+      - name: Guardar as fotos do teste da janela
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fotos-janela-${{ github.job }}
+          path: foto-*.png
       - name: Versão
         shell: bash
         run: echo "2.2.${{ github.run_number }}" > acesso-pc/ui/versao.txt
@@ -130,7 +166,7 @@ jobs:
           pyinstaller --onefile --noconsole --name ${{ matrix.nome }} --icon acesso-pc/icone.ico
           --paths servidor --paths acesso-pc --hidden-import agente --hidden-import rede --hidden-import pystray._win32
           --hidden-import pyaudiowpatch --hidden-import servico --hidden-import segno --hidden-import controle
-          --add-data "acesso-pc/ui;ui" --add-data "acesso-pc/vigem;vigem"
+          --hidden-import janela --add-data "acesso-pc/webview2;webview2" --add-data "acesso-pc/icone.ico;ui" --add-data "acesso-pc/ui;ui" --add-data "acesso-pc/vigem;vigem"
           --collect-all aiortc --collect-all av --collect-all aioice --collect-all pylibsrtp
           acesso-pc/acesso.py
       - name: Publicar junto

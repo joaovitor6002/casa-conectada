@@ -804,7 +804,24 @@ function recado(texto) {
   clearTimeout(recado.t); recado.t = setTimeout(function () { r.classList.add("escondido"); }, 4000);
 }
 function mandar(obj) { if (S.dc && S.dc.readyState === "open") S.dc.send(JSON.stringify(obj)); }
-function eventos(lista) { if (S.liberado && permite("controle")) mandar({ t: "eventos", eventos: lista }); }
+// movimento do mouse: manda no ritmo que o outro lado aguenta e sempre termina no último lugar; clique e tecla vão na hora
+const MV = { ev: null, relogio: null, ultimo: 0 };
+function soltarMovimento() {
+  clearTimeout(MV.relogio); MV.relogio = null;
+  const e = MV.ev; MV.ev = null;
+  if (e) { MV.ultimo = Date.now(); mandar({ t: "eventos", eventos: [e] }); }
+}
+function eventos(lista) {
+  if (!S.liberado || !permite("controle")) return;
+  if (lista.length === 1 && lista[0].t === "mouse" && lista[0].a === "move") {
+    MV.ev = lista[0];
+    const falta = (S.fraco ? 40 : 16) - (Date.now() - MV.ultimo);
+    if (falta <= 0) soltarMovimento(); else if (!MV.relogio) MV.relogio = setTimeout(soltarMovimento, falta);
+    return;
+  }
+  if (MV.ev) { lista = [MV.ev].concat(lista); MV.ev = null; clearTimeout(MV.relogio); MV.relogio = null; }
+  mandar({ t: "eventos", eventos: lista });
+}
 function mostrarStatus(texto, ok) { $("subSessao").textContent = texto; $("pontinho").classList.toggle("ok", !!ok); }
 
 // a conexão caiu sem ninguém encerrar: tenta voltar sozinho por uns minutos (com a "ficha", sem perguntar de novo)
@@ -859,6 +876,8 @@ async function conectar(id, senha, opcoes) {
   dc.onmessage = function (e) { if (typeof e.data === "string") mensagemDoHost(e.data); else pedacoDeArquivo(e.data); };
   dc.onclose = function () { if (S.dc === dc && (S.liberado || S.ficha) && !S.saindo && !S.fimPeloDono) { S.liberado = false; caiu("A conexão terminou."); } };
   pc.ontrack = function (e) {
+    try { e.receiver.jitterBufferTarget = 0; } catch (x) { /* */ }  // mostra assim que chega, sem guardar imagem de reserva
+    try { e.receiver.playoutDelayHint = 0; } catch (x) { /* */ }
     if (e.track.kind === "audio") {
       const a = $("som");
       a.srcObject = new MediaStream([e.track]);
@@ -943,7 +962,7 @@ async function mensagemDoHost(dados) {
   let m; try { m = JSON.parse(dados); } catch (e) { return; }
   if (m.t === "oi") {
     S.nonce = m.nonce; S.monitores = m.monitores || []; S.pedeSenha = !!m.pede_senha; S.recursos = m.recursos || [];
-    S.so = m.so || "windows";
+    S.so = m.so || "windows"; S.fraco = !!m.fraco;
     ajustarAoSistema(m);
     guardarMacs(S.alvo, m.macs);
     if (m.nome) { S.nomeHost = nomeDe(S.alvo) || m.nome; $("nomeSessao").textContent = S.nomeHost; S.nomeReal = m.nome; }
@@ -1236,7 +1255,7 @@ palco.addEventListener("pointermove", function (e) {
   if (!S.liberado) return;
   const agora = Date.now();
   if (e.pointerType === "mouse") {
-    if (!permite("controle") || agora - T.ultimo < 15 || foraDoVideo(e)) return;
+    if (!permite("controle") || foraDoVideo(e)) return;
     T.ultimo = agora;
     const p = pontoDe(e.clientX, e.clientY);
     if (p.dentro) eventos([ev("move", 0, p)]);
@@ -1274,11 +1293,11 @@ palco.addEventListener("pointermove", function (e) {
     T.cur.y = Math.max(0, Math.min(1, T.cur.y + (e.clientY - antes.y) * vel / a.h));
     if ((T.segurandoArraste || T.prontoArrastar) && !T.arrastando && longe) { T.arrastando = true; eventos([ev("down", 0, pontoCursor())]); }
     seguirCursor(); desenharCursor();
-    if (agora - T.ultimo >= 15) { T.ultimo = agora; eventos([ev("move", 0, pontoCursor())]); }
+    eventos([ev("move", 0, pontoCursor())]);
     return;
   }
   if (!T.arrastando && longe) { clearTimeout(T.longo); T.arrastando = true; eventos([ev("down", 0, T.inicio.p)]); }
-  if (T.arrastando && agora - T.ultimo >= 15) { T.ultimo = agora; eventos([ev("move", 0, pontoDe(e.clientX, e.clientY))]); }
+  if (T.arrastando) eventos([ev("move", 0, pontoDe(e.clientX, e.clientY))]);
 });
 function terminar(e) {
   if (!S.liberado) return;

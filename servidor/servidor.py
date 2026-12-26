@@ -4296,10 +4296,6 @@ def info_deste_pc():
     return info
 
 
-def texto_popup(texto):
-    return re.sub(r"[\x00-\x1f\"'`$\\%^&|<>]", "", str(texto)).strip()[:150]
-
-
 _FERRAMENTAS_STEAM = {"228980", "1070560", "1391110", "1628350", "1493710", "2180100", "250820", "1826330"}
 
 
@@ -4350,7 +4346,7 @@ def listar_jogos_steam():
     return sorted(jogos.values(), key=lambda j: (-j["jogado"], j["nome"].lower()))
 
 
-def executar_no_pc(acao, texto=""):
+def executar_no_pc(acao, texto="", quem=""):
     """Roda uma ação NESTE computador. Devolve (ok, resultado)."""
     if acao == "info":
         return True, info_deste_pc()
@@ -4389,12 +4385,8 @@ def executar_no_pc(acao, texto=""):
             threading.Thread(target=dormir, daemon=True).start()
             return True, "ok"
         if acao == "mensagem":
-            t = texto_popup(texto)
-            if not t:
-                return False, "Mensagem vazia"
-            script = f'vbscript:Execute("CreateObject(""WScript.Shell"").Popup ""{t}"",60,""Casa Conectada"",64:close")'
-            subprocess.Popen(["mshta.exe", script])
-            return True, "ok"
+            import avisotela  # cartão nosso, por cima de tudo (o popup antigo podia abrir escondido atrás das janelas)
+            return avisotela.mostrar(texto, quem)
         if acao == "atualizar":
             ok, msg = atualizar_agora("site")
             return ok, msg
@@ -4419,7 +4411,7 @@ def rota_sync_pc():
     acao = pedido.get("acao")
     if acao not in ACOES_PC:
         return jsonify({"erro": "ação desconhecida"}), 400
-    ok, resultado = executar_no_pc(acao, pedido.get("texto", ""))
+    ok, resultado = executar_no_pc(acao, pedido.get("texto", ""), str(pedido.get("quem", ""))[:30])
     if acao != "info":
         registrar("rede", str(pedido.get("quem", "outro servidor"))[:30], f"Computador: {acao}", ok,
                   "" if ok else str(resultado))
@@ -4430,7 +4422,7 @@ def rota_sync_pc():
 def pedir_acao_pc(aparelho, acao, texto, quem):
     """Faz a ação neste computador ou pede pro Casa Conectada do outro computador. Devolve (ok, resultado)."""
     if aparelho["ip"] in ("127.0.0.1", ip_da_rede()):
-        return executar_no_pc(acao, texto)
+        return executar_no_pc(acao, texto, quem)
     try:
         pedido = json.dumps({"acao": acao, "texto": str(texto)[:150], "quem": quem}).encode()
         resposta = json.loads(_postar_cifrado(f"http://{aparelho['ip']}:{PORTA}/api/sync/pc", pedido, 15).decode())

@@ -82,7 +82,8 @@ ARQ_INTERNET = PASTA_DADOS / "internet.json"  # testes de velocidade
 ARQ_REDE_CONHECIDOS = PASTA_DADOS / "rede_conhecidos.json"  # aparelhos já vistos no Wi-Fi e os nomes dados
 LISTAS_SYNC = (ARQ_DISPOSITIVOS, ARQ_CENAS, ARQ_AGENDAS, ARQ_NOTIFICACOES, ARQ_PRESENCA_SYNC, ARQ_ROTINAS, ARQ_INTERNET,
                ARQ_REDE_CONHECIDOS, PASTA_DADOS / "quedas.json", PASTA_DADOS / "mural.json", PASTA_DADOS / "compras.json",
-               PASTA_DADOS / "lembretes.json", PASTA_DADOS / "visitas.json", PASTA_DADOS / "energia.json", PASTA_DADOS / "jogo.json")
+               PASTA_DADOS / "lembretes.json", PASTA_DADOS / "visitas.json", PASTA_DADOS / "energia.json", PASTA_DADOS / "jogo.json",
+               PASTA_DADOS / "tvs_rg.json")
 ARQUIVOS_SINCRONIZADOS = set(LISTAS_SYNC)
 ARQ_HISTORICO = PASTA_DADOS / "historico.jsonl"
 ARQ_SEGREDO = PASTA_DADOS / "segredo.key"
@@ -1546,7 +1547,7 @@ def status_dispositivos():
             apps[d["id"]] = nome_app_bonito(info.get("app", "")) or "Ligada"
         elif info.get("ligada") is False and time.time() - info.get("quando", 0) < 400:
             apps[d["id"]] = "Tela desligada"
-    return jsonify({"status": {d["id"]: r for d, r in zip(lista, resultados)}, "apps": apps})
+    return jsonify({"status": {d["id"]: r for d, r in zip(lista, resultados)}, "apps": apps, "ips": {d["id"]: d["ip"] for d in lista}})
 
 
 # ---------- ADB (teclas, apps, texto) ----------
@@ -1597,54 +1598,113 @@ def ler_identidade(alvo):
     return info
 
 
+# O "RG" de cada TV: número de série e modelo. Fica separado do cadastro e só muda quando a pessoa diz qual TV é:
+# assim uma sincronização ou busca errada nunca mais troca uma TV pela outra.
+ARQ_RG_TVS = PASTA_DADOS / "tvs_rg.json"  # [{"id": aparelho, "serial", "modelo"}]
+trava_procura = threading.Lock()
+
+
+def ler_rg_tvs(lista):
+    """{id: {serial, modelo}}. TV que ainda não tem RG ganha o do cadastro, se ninguém mais tiver o mesmo número."""
+    rgs = {r["id"]: r for r in ler_json(ARQ_RG_TVS, []) if isinstance(r, dict) and r.get("id")}
+    usados, mudou = {r.get("serial") for r in rgs.values()}, False
+    for d in lista:
+        serial = d.get("serial")
+        if d.get("tipo") == "tv" and serial and d["id"] not in rgs and serial not in usados \
+                and sum(1 for x in lista if x.get("serial") == serial) == 1:
+            rgs[d["id"]] = {"id": d["id"], "serial": serial, "modelo": d.get("modelo", ""), "atualizado": 1}  # 1 = perde pra escolha da pessoa
+            usados.add(serial)
+            mudou = True
+    if mudou:
+        salvar_json(ARQ_RG_TVS, list(rgs.values()), carimbar=False)
+    return rgs
+
+
+def guardar_rg_tv(id_disp, achado):
+    """A pessoa disse qual TV é: vale mais que tudo."""
+    if achado.get("serial"):
+        rgs = [r for r in ler_json(ARQ_RG_TVS, []) if isinstance(r, dict) and r.get("id") != id_disp and r.get("serial") != achado["serial"]]
+        salvar_json(ARQ_RG_TVS, rgs + [{"id": id_disp, "serial": achado["serial"], "modelo": achado.get("modelo", "")}])
+
+
+def de_quem_e_a_tv(e, lista, rgs, achados=()):
+    """Qual aparelho cadastrado é a TV achada. Devolve (aparelho ou None, como reconheceu)."""
+    por_id = {d["id"]: d for d in lista}
+    if e.get("serial"):
+        dono = next((por_id[i] for i, r in rgs.items() if r.get("serial") == e["serial"] and i in por_id), None) \
+            or next((d for d in lista if d.get("serial") == e["serial"] and d["id"] not in rgs), None)
+        if dono:
+            return dono, "serial"
+    if e.get("mac"):
+        dono = next((d for d in lista if str(d.get("mac", "")).upper() == e["mac"]), None)
+        if dono and not (e.get("serial") and rgs.get(dono["id"], {}).get("serial")):
+            return dono, "mac"
+    if e.get("modelo") and sum(1 for x in achados if x.get("modelo") == e["modelo"]) <= 1:
+        # "Smart TV Pro" só tem uma na casa: é ela, a não ser que aquela já tenha outro número certo
+        iguais = [d for d in lista if d.get("tipo") == "tv" and (rgs.get(d["id"], {}).get("modelo") or d.get("modelo")) == e["modelo"]]
+        if len(iguais) == 1 and not (e.get("serial") and rgs.get(iguais[0]["id"], {}).get("serial")):
+            return iguais[0], "modelo"
+    dono = next((d for d in lista if d.get("ip") == e["ip"] and d.get("tipo") not in ("servidor", "notebook")  # um PC nunca vira TV
+                 and not (e.get("serial") and (rgs.get(d["id"], {}).get("serial") or d.get("serial")))), None)
+    return (dono, "ip") if dono else (None, "")
+
+
+def arrumar_cadastro_da_tv(dono, e, lista, como):
+    """Põe no cadastro o IP de agora e os dados lidos da TV. Devolve "Nome: IP velho → IP novo" se mudou."""
+    velho = dono.get("ip")
+    if e.get("serial"):
+        for d in lista:
+            if d is not dono and d.get("serial") == e["serial"]:  # o número é de uma TV só
+                d.pop("serial", None)
+                d.pop("modelo", None)
+        dono["serial"] = e["serial"]
+    if e.get("modelo"):
+        dono["modelo"] = e["modelo"]
+    if e.get("mac") and (como == "serial" or not dono.get("mac")):
+        dono["mac"] = e["mac"]
+    if velho == e["ip"]:
+        return ""
+    dono["ip"] = e["ip"]
+    fechar_shell(f"{velho}:5555")
+    cache_apps.pop(dono["id"], None)
+    return f"{dono['nome']}: {velho} → {e['ip']}"
+
+
 def identificar_aparelho(alvo):
-    """Quando conecta numa TV: confere quem ela é pelo número de série (o "RG" da TV).
-    - Se esse número já é de um aparelho cadastrado, é ele: corrige o IP dele se mudou.
-    - Se é a primeira vez (o aparelho daquele IP ainda não tem número), guarda.
-    - Nunca troca o número de um aparelho que já tem outro: o IP pode ter ido pra outra TV."""
+    """Quando conecta numa TV: confere quem ela é e corrige o cadastro se ela mudou de IP."""
     info = ler_identidade(alvo)
     if not info:
         identificados.discard(alvo)  # tenta de novo na próxima conexão
         return
-    ip = alvo.split(":")[0]
-    mudou_ip = None
+    e = dict(info, ip=alvo.split(":")[0])
+    e["mac"] = e["mac"] or tabela_arp().get(e["ip"], "")
     with trava_arquivos:
         lista = ler_json(ARQ_DISPOSITIVOS, [])
-        mudou = False
-        dono = next((d for d in lista if info["serial"] and d.get("serial") == info["serial"]), None)
-        if dono is None:
-            dono = next((d for d in lista if d.get("ip") == ip and not d.get("serial")
-                         and d.get("tipo") not in ("servidor", "notebook")), None)  # um PC nunca vira TV
-            if dono is not None and info["serial"]:
-                dono["serial"] = info["serial"]
-                mudou = True
-        if dono is not None:
-            if dono.get("ip") != ip:
-                mudou_ip = f"{dono['nome']}: {dono.get('ip')} → {ip}"
-                fechar_shell(str(dono.get("ip")) + ":5555")
-                cache_apps.pop(dono["id"], None)
-                dono["ip"] = ip
-                mudou = True
-            if info["modelo"] and dono.get("modelo") != info["modelo"]:
-                dono["modelo"] = info["modelo"]
-                mudou = True
-            if info["mac"] and not dono.get("mac"):
-                dono["mac"] = info["mac"]
-                mudou = True
-        if mudou:
+        antes = json.dumps(lista)
+        dono, como = de_quem_e_a_tv(e, lista, ler_rg_tvs(lista))
+        mudou = arrumar_cadastro_da_tv(dono, e, lista, como) if dono else ""
+        if json.dumps(lista) != antes:
             salvar_json(ARQ_DISPOSITIVOS, lista)
-    if mudou_ip:
-        registrar("servidor", "servidor", f"IP atualizado: {mudou_ip}", True)
+    if mudou:
+        registrar("servidor", "servidor", f"IP atualizado: {mudou}", True)
 
 
-def procurar_tvs():
-    """Varre a rede de casa atrás de aparelhos com ADB aberto (porta 5555).
-    Devolve a lista encontrada e atualiza o IP das TVs cadastradas que mudaram de endereço."""
+def ips_com_adb():
     base = ip_da_rede().rsplit(".", 1)[0]
     ips = [f"{base}.{n}" for n in range(1, 255)]
     with ThreadPoolExecutor(max_workers=64) as pool:
-        abertos = [ip for ip, ok in zip(ips, pool.map(lambda i: porta_aberta(i, 5555, 0.6), ips)) if ok]
+        return [ip for ip, ok in zip(ips, pool.map(lambda i: porta_aberta(i, 5555, 0.6), ips)) if ok]
 
+
+def procurar_tvs(abertos=None):
+    """Varre a rede de casa atrás de aparelhos com ADB aberto (porta 5555).
+    Devolve a lista encontrada e atualiza o IP das TVs cadastradas que mudaram de endereço."""
+    with trava_procura:
+        return _procurar_tvs(ips_com_adb() if abertos is None else abertos)
+
+
+def _procurar_tvs(abertos):
+    macs = tabela_arp() if abertos else {}  # o Android novo esconde o MAC, mas a rede sabe
     encontrados = []
     for ip in abertos:
         alvo = ip + ":5555"
@@ -1653,13 +1713,18 @@ def procurar_tvs():
             with trava_do_aparelho(alvo):
                 if alvo in conexoes or conectar(alvo)[0]:
                     info = ler_identidade(alvo)
+                    if info is None:  # a conexão guardada era do aparelho que tinha este IP antes
+                        conexoes.discard(alvo)
+                        subprocess.run([ADB, "disconnect", alvo], timeout=5, capture_output=True, creationflags=SEM_JANELA)
+                        if conectar(alvo)[0]:
+                            info = ler_identidade(alvo)
         except (OSError, subprocess.TimeoutExpired):
             pass
         encontrados.append({
             "ip": ip,
             "serial": (info or {}).get("serial", ""),
             "modelo": (info or {}).get("modelo", ""),
-            "mac": (info or {}).get("mac", ""),
+            "mac": (info or {}).get("mac", "") or macs.get(ip, ""),
             "autorizado": info is not None,
         })
 
@@ -1667,43 +1732,64 @@ def procurar_tvs():
     ultima_busca.clear()
     with trava_arquivos:
         lista = ler_json(ARQ_DISPOSITIVOS, [])
+        antes, rgs = json.dumps(lista), ler_rg_tvs(lista)
         for e in encontrados:
-            dono = None
-            e["como"] = ""
-            if e["serial"]:
-                dono = next((d for d in lista if d.get("serial") == e["serial"]), None)
-                e["como"] = "serial" if dono else ""
-            if dono is None and e["mac"]:
-                dono = next((d for d in lista if d.get("mac", "").upper() == e["mac"]), None)
-                e["como"] = "mac" if dono else ""
-            if dono is None:
-                # Só confia no IP se o aparelho cadastrado não tiver outro número de série
-                dono = next((d for d in lista if d.get("ip") == e["ip"] and d.get("tipo") not in ("servidor", "notebook")
-                             and (not d.get("serial") or not e["serial"] or d.get("serial") == e["serial"])), None)
-                if dono:
-                    e["como"] = "ip"
-                if dono and e["serial"] and not dono.get("serial"):
-                    dono["serial"] = e["serial"]
+            dono, e["como"] = de_quem_e_a_tv(e, lista, rgs, encontrados)
             ultima_busca[e["ip"]] = dict(e)
-            if dono is None:
-                e["cadastrado"] = None
-                continue
-            e["cadastrado"] = dono["id"]
-            e["nome"] = dono["nome"]
-            if dono.get("ip") != e["ip"]:
-                fechar_shell(dono["ip"] + ":5555")
-                cache_apps.pop(dono["id"], None)
-                atualizados.append(f"{dono['nome']}: {dono.get('ip')} → {e['ip']}")
-                dono["ip"] = e["ip"]
-            if e["mac"] and not dono.get("mac"):
-                dono["mac"] = e["mac"]
-            if e["modelo"]:
-                dono["modelo"] = e["modelo"]
-        salvar_json(ARQ_DISPOSITIVOS, lista)
+            e["cadastrado"] = dono["id"] if dono else None
+            if dono:
+                e["nome"] = dono["nome"]
+                mudou = arrumar_cadastro_da_tv(dono, e, lista, e["como"])
+                if mudou:
+                    atualizados.append(mudou)
+        if json.dumps(lista) != antes:
+            salvar_json(ARQ_DISPOSITIVOS, lista)
         achados = {e["cadastrado"] for e in encontrados if e.get("cadastrado")}
         sem_par = [{"id": d["id"], "nome": d["nome"], "ip": d.get("ip", "")}
                    for d in lista if d.get("tipo") == "tv" and d["id"] not in achados]
     return encontrados, atualizados, sem_par
+
+
+_ja_vistos = {}  # IP com ADB que não é de ninguém -> quando olhei (pra não ficar perguntando toda hora)
+
+
+def achar_tvs_perdidas():
+    """Se uma TV cadastrada não responde no IP dela, vê se ela ligou em outro. Devolve o que mudou."""
+    tvs = [d for d in listar_dispositivos_salvos() if d.get("tipo") == "tv"]
+    if not tvs:
+        return []
+    fora = [d for d in tvs if not porta_aberta(d["ip"], 5555)]
+    repetidos = len({d["ip"] for d in tvs}) < len(tvs)
+    if not fora and not repetidos:
+        return []
+    abertos = ips_com_adb()
+    certos = {d["ip"] for d in tvs if d not in fora} if not repetidos else set()
+    agora = time.time()
+    novos = [ip for ip in abertos if ip not in certos and agora - _ja_vistos.get(ip, 0) > 300]
+    for ip in list(_ja_vistos):
+        if ip not in abertos:
+            _ja_vistos.pop(ip)  # saiu da rede: quando voltar, olha na hora
+    if not novos:
+        return []
+    encontrados, atualizados, _sem_par = procurar_tvs(novos)
+    for e in encontrados:
+        if not e["cadastrado"] or repetidos:
+            _ja_vistos[e["ip"]] = agora
+    for a in atualizados:
+        registrar("rede", "automático", f"TV ligou em outro IP e já arrumei: {a}", True)
+    return atualizados
+
+
+def laco_tvs():
+    """De 20 em 20 segundos: TV que ligou com outro IP é achada sozinha, sem ninguém clicar em Procurar."""
+    time.sleep(12)
+    while True:
+        try:
+            if not principal_cuida_dos_horarios():
+                achar_tvs_perdidas()
+        except Exception as erro:  # nunca derruba o servidor
+            print("Achar TVs:", erro)
+        time.sleep(20)
 
 
 def vincular_tv(ip, id_disp):
@@ -1727,6 +1813,7 @@ def vincular_tv(ip, id_disp):
         for chave in ("serial", "mac", "modelo"):
             if achado.get(chave):
                 dono[chave] = achado[chave]
+        guardar_rg_tv(dono["id"], achado)
         salvar_json(ARQ_DISPOSITIVOS, lista)
     return f"{dono['nome']}: {ip_antigo} → {ip}", ""
 
@@ -3015,6 +3102,8 @@ def resumo_para_ia(dispositivos):
     except Exception:
         pass
     try:
+        achar_tvs_perdidas()  # antes de dizer que a TV está desligada, vê se ela não mudou de IP
+        dispositivos = listar_dispositivos_salvos()
         with ThreadPoolExecutor(max_workers=8) as pool:
             respondendo = list(pool.map(aparelho_respondendo, dispositivos))
         dados["aparelhos"] = [{"nome": d["nome"], "tipo": d.get("tipo"), "respondendo": r}
@@ -11027,6 +11116,7 @@ if __name__ == "__main__":
     threading.Thread(target=arrumar_atalho_pc, daemon=True).start()
     threading.Thread(target=laco_tunel, daemon=True).start()
     threading.Thread(target=laco_descanso, daemon=True).start()
+    threading.Thread(target=laco_tvs, daemon=True).start()
     threading.Thread(target=laco_teste_tela, daemon=True).start()
     if sys.platform == "win32" or os.environ.get("CASA_AGENTE_TESTE"):
         threading.Thread(target=laco_agente_local, daemon=True).start()

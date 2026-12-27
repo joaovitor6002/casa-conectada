@@ -121,5 +121,39 @@ assert c.post("/api/jogo", json={"acao": "salvar", "pc": "pc1", "tv": "tv1", "hd
 assert c.post("/api/jogo", json={"acao": "ligar"}, headers=A).get_json()["ligado"] and S.jogando("ana") and not S.jogando("bia")
 assert not c.post("/api/jogo", json={"acao": "parar"}, headers=A).get_json()["ligado"] and pedidos == ["steam", "steam_sair"]
 assert c.get("/api/jogo", headers=A).get_json()["config"]["hdmi"] == 2 and S.TECLAS["TV_INPUT_HDMI_2"] == 244
+# --- TVs que mudam de IP (o caso real: Smart TV Pro = quarto, Smart TV = sala)
+rede, S.fechar_shell, S.ip_da_rede = {}, lambda a: None, lambda: "192.168.0.5"
+S.porta_aberta = lambda ip, porta, limite=0.7: porta == 5555 and ip in rede
+S.conectar = lambda alvo: (True, "")
+S.ler_identidade = lambda alvo: rede.get(alvo.split(":")[0]) and dict(rede[alvo.split(":")[0]], mac="")
+S.tabela_arp = lambda: {ip: "AA:AA:AA:AA:AA:" + i["serial"][-2:].upper() for ip, i in rede.items()}
+PRO, SALA = {"serial": "PRO01", "modelo": "Smart TV Pro"}, {"serial": "SALA02", "modelo": "Smart TV"}
+def montar(q, s, rg=True):
+    S._ja_vistos.clear()
+    S.conexoes.clear()
+    S.salvar_json(S.ARQ_DISPOSITIVOS, [dict(q, id="q", nome="Quarto", tipo="tv"), dict(s, id="s", nome="Sala", tipo="tv"), {"id": "n", "nome": "PC", "tipo": "notebook", "ip": "192.168.0.9"}])
+    S.salvar_json(S.ARQ_RG_TVS, [dict(PRO, id="q"), dict(SALA, id="s")] if rg else [])
+ip_de = lambda i: S.achar_dispositivo(i)["ip"]
+montar(dict(SALA, ip="192.168.0.8"), dict(SALA, ip="192.168.0.8"))  # cadastro estragado como estava no PC dele
+rede["192.168.0.9"] = PRO
+assert S.achar_tvs_perdidas() == ["Quarto: 192.168.0.8 → 192.168.0.9"], "a Smart TV Pro tem que virar a do quarto sozinha"
+assert S.achar_dispositivo("q")["serial"] == "PRO01" and S.achar_dispositivo("q")["mac"] and ip_de("n") == "192.168.0.9"
+rede["192.168.0.3"] = SALA
+S.achar_tvs_perdidas()
+assert (ip_de("q"), ip_de("s")) == ("192.168.0.9", "192.168.0.3")
+rede.clear(); rede.update({"192.168.0.3": PRO, "192.168.0.9": SALA})  # o roteador trocou uma pela outra
+S.identificar_aparelho("192.168.0.3:5555"); S.identificar_aparelho("192.168.0.9:5555")
+assert (ip_de("q"), ip_de("s")) == ("192.168.0.3", "192.168.0.9")
+montar(dict(ip="192.168.0.20", modelo="Smart TV Pro"), dict(ip="192.168.0.21", modelo="Smart TV"), rg=False)  # sem número nenhum: vai pelo modelo
+rede.clear(); rede["192.168.0.30"] = PRO
+assert S.achar_tvs_perdidas() and ip_de("q") == "192.168.0.30" and ip_de("s") == "192.168.0.21"
+montar(dict(PRO, ip="192.168.0.20"), dict(SALA, ip="192.168.0.21"))
+rede.clear(); rede["192.168.0.40"] = {"serial": "OUTRA", "modelo": "Smart TV"}  # TV nova, mesmo modelo: não pode roubar o lugar da sala
+assert S.achar_tvs_perdidas() == [] and ip_de("s") == "192.168.0.21"
+r = c.post("/api/procurar", headers=A).get_json()
+assert r["encontrados"][0]["cadastrado"] is None and {x["id"] for x in r["sem_par"]} == {"q", "s"}
+assert c.post("/api/procurar/vincular", json={"ip": "192.168.0.40", "id": "s"}, headers=A).status_code == 200  # a pessoa mandou: vale
+assert {x["id"]: x["serial"] for x in S.ler_json(S.ARQ_RG_TVS, [])} == {"q": "PRO01", "s": "OUTRA"}
+assert c.get("/api/dispositivos/status", headers=A).get_json()["ips"]["s"] == "192.168.0.40"
 print("FUNÇÕES OK")
 os._exit(0)

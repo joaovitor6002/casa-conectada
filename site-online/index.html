@@ -2487,6 +2487,7 @@
         const dados = await api("/api/dispositivos/status");
         ultimoStatus = dados.status;
         ultimosApps = dados.apps || {};
+        if (dados.ips && aparelhos.some(function (a) { return dados.ips[a.id] && dados.ips[a.id] !== a.ip; })) { carregarDispositivos(); return; }  // o servidor achou a TV em outro IP
         aplicarStatus();
         desenharCasa();
         atualizarMiniaturas(true);
@@ -2812,7 +2813,7 @@
         if (dados.encontrados.length === 0) {
           lista.appendChild(criar("p", "detalhe", "Nenhuma TV encontrada. Confira se ela está ligada e com a depuração (ADB) ativa."));
         }
-        const COMO = { serial: "reconhecida pelo número de série", mac: "reconhecida pelo MAC", ip: "reconhecida pelo IP" };
+        const COMO = { serial: "reconhecida pelo número de série", mac: "reconhecida pelo MAC", modelo: "reconhecida pelo modelo", ip: "reconhecida pelo IP" };
         dados.encontrados.forEach(function (e) {
           const linha = criar("div", "achado");
           const texto = criar("div", "texto");
